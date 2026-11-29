@@ -4,6 +4,7 @@ import {
   chatLookOf,
   facesShown,
   firstUnreadId,
+  listStyleOf,
   mineOnRight,
   openAtOf,
   opensAtLastRead,
@@ -16,6 +17,12 @@ test("Tamanho do texto: five steps, smallest first, the middle one until the per
   expect(textSizeOf(undefined)).toBe("md");
   expect(textSizeOf({ dmStyle: "left" })).toBe("md");
   expect(textSizeOf({ textSize: "xs" })).toBe("xs");
+});
+
+test("the sidebar's list: detailed until the person picks", () => {
+  expect(listStyleOf(undefined)).toBe("detailed");
+  expect(listStyleOf({ textSize: "xs" })).toBe("detailed");
+  expect(listStyleOf({ listStyle: "compact" })).toBe("compact");
 });
 
 const said = (id: string, author: { type: "person" | "agent"; id: string }, createdAt: string) => ({

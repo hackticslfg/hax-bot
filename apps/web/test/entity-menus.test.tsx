@@ -51,7 +51,7 @@ const pick = async (name: string) => {
 const sidebarLink = (name: string) => within(nav()).getByRole("link", { name: new RegExp(`^#?${name}\\b`) });
 
 describe("a channel", () => {
-  test("its sidebar row: mark read when unread, edit, favorite, a section of mine, copy link, archive; the browser's menu stays shut", async () => {
+  test("its sidebar row: mark read when unread, edit, duplicate, favorite, a section of mine, copy link, archive; the browser's menu stays shut", async () => {
     const state = seedState();
     const eng = state.channels.find((c) => c.id === ENG_ID);
     if (eng) eng.unreadCount = 3;
@@ -62,6 +62,7 @@ describe("a channel", () => {
       "Marcar como lida",
       "Silenciar canal",
       "Editar canal",
+      "Duplicar canal",
       "Adicionar aos favoritos",
       "Nova seção",
       "Copiar link",
@@ -107,12 +108,24 @@ describe("a channel", () => {
     expect(state.calls.some((c) => c.method === "chat.leave" && c.args[1] === ENG_ID)).toBe(true);
   });
 
+  test("Duplicar canal: the copy opens on its details, named by the server, and the toast says so", async () => {
+    const state = seedState();
+    const { router } = await go(`c/${ENG_ID}`, state);
+    await rightClick(sidebarLink("eng"));
+    await pick("Duplicar canal");
+    expect(state.calls.some((c) => c.method === "chat.duplicate" && c.args[1] === ENG_ID)).toBe(true);
+    const copy = state.channels.find((c) => c.name === "eng-2");
+    expect(router.state.location.pathname).toContain(`/c/${copy?.id}`);
+    expect(screen().getByText("#eng-2 criado com as mesmas configurações.")).toBeTruthy();
+  });
+
   test("the channel's header has the same menu", async () => {
     await go();
     await rightClick(screen().getByRole("heading", { level: 1, name: "eng" }));
     expect(items()).toEqual([
       "Silenciar canal",
       "Editar canal",
+      "Duplicar canal",
       "Adicionar aos favoritos",
       "Fundo da conversa…",
       "Copiar link",

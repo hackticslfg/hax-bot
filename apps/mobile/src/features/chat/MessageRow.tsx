@@ -16,12 +16,15 @@ import {
   type ThreadInfo,
   useApi,
   useContinuedRun,
-  useReactions,
-  useToggleReaction,
   useWaiting,
 } from "@agenteschat/client";
-import { actionCardOf, costlyProposalOf, stretchCardOf } from "@agenteschat/client/lib/action-cards";
-import { foldTalk, TALK_LINE_CHARS, talksToAgent } from "@agenteschat/client/lib/agent-talk";
+import {
+  actionCardOf,
+  agentProposalOf,
+  costlyProposalOf,
+  stretchCardOf,
+  teamProposalOf,
+} from "@agenteschat/client/lib/action-cards";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { channelRefsOf } from "@agenteschat/client/lib/channel-refs";
@@ -30,7 +33,6 @@ import { mineOnRight } from "@agenteschat/client/lib/chat-look";
 import { choiceReplyLine, choiceReplyRows } from "@agenteschat/client/lib/choices";
 import type { RelayedAnswer } from "@agenteschat/client/lib/consult-group";
 import { spilledText } from "@agenteschat/client/lib/devices";
-import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import {
   CONTINUE_ERRORS,
   errorCode,
@@ -40,34 +42,33 @@ import {
   sendFailureText,
   sendNeedsEdit,
 } from "@agenteschat/client/lib/errors";
-import { mentionsReader } from "@agenteschat/client/lib/everyone";
 import { feedbackOfferOf } from "@agenteschat/client/lib/feedback-offer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { issueWorkOf } from "@agenteschat/client/lib/issues";
-import { workAnchorBody, workContinuable, workIsOver } from "@agenteschat/client/lib/long-work";
+import { handedTasksOf, issueWorkOf } from "@agenteschat/client/lib/issues";
+import { workContinuable, workIsOver } from "@agenteschat/client/lib/long-work";
 import { brainUnavailableOf, messageToolOff } from "@agenteschat/client/lib/machine-outages";
-import { hasWideBlock } from "@agenteschat/client/lib/markdown";
 import { isMediaAfterReply, messageMediaOf } from "@agenteschat/client/lib/media";
 import { memberRoleColor } from "@agenteschat/client/lib/member-groups";
-import { serverBody } from "@agenteschat/client/lib/message-body";
 import { missionSetupOf } from "@agenteschat/client/lib/missions";
-import { isStandInLine, noAiCardOf } from "@agenteschat/client/lib/no-ai";
+import { noAiCardOf } from "@agenteschat/client/lib/no-ai";
 import { isTalkerReply, routineReportText, talkerWaited } from "@agenteschat/client/lib/notices";
 import { modelStandInText } from "@agenteschat/client/lib/plan-usage";
-import { reachHandoffs } from "@agenteschat/client/lib/reach";
+import { messageProposalCards } from "@agenteschat/client/lib/proposals";
+import { reachHandoffs, reachOf } from "@agenteschat/client/lib/reach";
 import { replyOf } from "@agenteschat/client/lib/reply";
-import { isReminderMessage, reminderBody, routineReplyOf } from "@agenteschat/client/lib/routines";
+import { isReminderMessage, routineReplyOf } from "@agenteschat/client/lib/routines";
+import { teamChecksOf } from "@agenteschat/client/lib/team-checks";
 import { replyChipsOf } from "@agenteschat/client/lib/team-plan";
+import { teamWeekCardOf } from "@agenteschat/client/lib/team-week";
 import { usagePauseCardOf, usageWaitOf } from "@agenteschat/client/lib/usage-pause";
 import { appAuthor, appVia } from "@agenteschat/client/lib/via";
-import { listedText, voiceOf } from "@agenteschat/client/lib/voice";
-import { type ReplyStop, splitCanceled } from "@agenteschat/client/lib/work";
+import { voiceOf } from "@agenteschat/client/lib/voice";
+import type { ReplyStop } from "@agenteschat/client/lib/work";
 import { useShowsWork } from "@agenteschat/client/lib/work-context";
 import { type AgentColorName, mixHex } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_LIFT } from "@agenteschat/ui/sky/wallpaper";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { type GestureResponderEvent, Keyboard, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
@@ -125,9 +126,16 @@ import { AwayPill, BrainWait } from "../outages/WaitCard";
 import { SettingsProposals } from "../right-hand/SettingsCard";
 import { ReplyChips, TeamCard } from "../right-hand/TeamCard";
 import { TeamWeek } from "../right-hand/TeamWeekCard";
-import { type BubbleHead, BubbleHeadContext, type BubblePart, BubblePartContext } from "../shared/bubble-part";
+import {
+  type BubbleHead,
+  BubbleHeadContext,
+  type BubblePart,
+  BubblePartContext,
+  MY_BUBBLE_CORNERS,
+  THEIR_BUBBLE_CORNERS,
+} from "../shared/bubble-part";
 import { AgentFace, Face, withAgentFaces } from "../shared/Face";
-import { useColors, useOrgId, useWhen } from "../shared/hooks";
+import { useColors, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { tapHaptic } from "../shared/parts";
@@ -154,7 +162,6 @@ import {
   consultationsOf,
   DOUBLE_TAP_MS,
   hangsUnder,
-  hidesBody,
   MSG_AVATAR,
   MSG_GAP,
   MSG_INSET,
@@ -183,10 +190,13 @@ import {
   useRowNamesComputers,
   useRowRoles,
 } from "./row-data";
+import { useRowEnv } from "./row-env";
+import { useCachedReactions, useRowReactionToggle } from "./row-reactions";
+import { rowMentionsMe, rowTalkOf, rowWideOf, rowWordsOf } from "./row-text";
 import { SecretCard } from "./SecretCard";
 import { ModelStandInLine, SpeedFallbackLine, SpilledLine, StopPill } from "./StoppedLine";
 import { useStopMovedOn, useStoppedRun } from "./stopped-runs";
-import { SwipeSlide, SwipeTime, useGiveWay, useSwipeSlide } from "./swipe-time";
+import { RowLanes, SwipeSlide, SwipeTime } from "./swipe-time";
 import { TeamChecks } from "./TeamChecks";
 import { SavedTools, TurnTools } from "./ToolCalls";
 import { ThreadBubbleVeil, ThreadRootMark, useLandingEntrance } from "./thread-open";
@@ -233,7 +243,7 @@ interface RowProps {
   grouped: boolean;
   /** Next in its turn, but under something else: it takes a turn's gap. */
   newTurn?: boolean | undefined;
-  /** My own row's place in a run of my rows (`runPosition`): the corners it shares square off, the time ends it. */
+  /** My own row's place in a run of my rows (`runPosition`): the time ends it (every bubble keeps one shape). */
   run?: RunPosition;
   /** The message it groups under, and whether that one shows its thread's link: what hangs under it ends the run. */
   above?: Message;
@@ -279,7 +289,8 @@ function RowBody({
   aboveThread = false,
   relay,
 }: RowProps) {
-  const { t, i18n } = useTranslation();
+  // The app's words, language and clock, read once for every row (`RowEnv`).
+  const { t, language, when } = useRowEnv();
   // Mine and not sent for lack of a connection: it waits and goes by itself when the connection is back.
   const offline = useWaiting(m.local === "failed" ? m.clientId : null);
   // The moment a send fails (not a row drawn already failed, nor one waiting for the connection): the row shakes
@@ -303,7 +314,6 @@ function RowBody({
   const shaking = (row: ReactNode) => (shakes ? <Shake when={shook}>{row}</Shake> : row);
   const dir = useRowDirectory();
   const c = useColors();
-  const when = useWhen();
   const isAgent = m.author.type === "agent";
   const agent = isAgent && m.author.id ? dir.agentById.get(m.author.id) : undefined;
   const accent = agent ? agentLook(agent).color : undefined;
@@ -341,34 +351,20 @@ function RowBody({
   // Written on the outside chat surface (ADR 0187): "via <surface>", or that it was forwarded there.
   const surfaceTag =
     m.author.type === "person"
-      ? surfaceTagText(t, meta, name, qc.getQueryData<SurfaceLinks>(keys.surfaceLinks), i18n.language)
+      ? surfaceTagText(t, meta, name, qc.getQueryData<SurfaceLinks>(keys.surfaceLinks), language)
       : null;
-  // What the server wrote itself is said in the person's language; a stopped reply drops the server's note. Where a
-  // task ran is said only where the workspace has more than one computer.
+  // The words it shows, in the person's language, worked out once for the message (`rowWordsOf`): where a task ran is
+  // said only where the workspace has more than one computer.
   const names = useRowNamesComputers();
-  const said = hidesBody(m)
-    ? ""
-    : reminderBody(splitCanceled(serverBody(t, listedText(m.body, meta), meta, i18n.language, names), meta).body, meta);
-  // A long work's anchor once it's over: no promise left, and dimmed (its line says how it ended).
-  // The right hand's stand-in line is its pill's sentence (`NoAiCard`): no text above it too.
-  const body = isStandInLine(meta) ? "" : m.longWork ? workAnchorBody(t, said, meta, m.longWork) : said;
+  const { body } = rowWordsOf(m, t, language, names);
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's picks on a choice card (ADR 0124): compact lines, not a bubble.
   const choiceReply = meta?.choiceReply && body ? <ChoiceReply body={body} meta={meta} /> : null;
   const consulted = isAgent && m.author.id ? consultationsOf(meta) : [];
   // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
-  // place. On its thread's screen, and where it is read only, it stays whole.
-  const talk = useMemo(
-    () =>
-      isAgent &&
-      !inThread &&
-      !readOnly &&
-      !m.local &&
-      talksToAgent(m, (handle) => agentsByAnyHandle([...dir.agentById.values()]).get(handle)?.id)
-        ? foldTalk(body, TALK_LINE_CHARS.phone)
-        : null,
-    [isAgent, inThread, readOnly, m, body, dir.agentById],
-  );
+  // place. On its thread's screen, and where it is read only, it stays whole. Who it talks to is found among every
+  // agent, unlisted ones too, by their handles, once per directory (`rowTalkOf`).
+  const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.agentById) : null;
   // A GIF or a sticker (ADR 0091); with no words, the message is the picture alone (no empty bubble).
   const media = messageMediaOf(meta);
   // The one an agent adds after its own reply carries the reply's run: the run's tools, questions and stop line
@@ -419,10 +415,11 @@ function RowBody({
   // finger was and the pill grows in under the words; holding still opens the menu with every reaction. The line
   // "Toque duplo = 👍" sits under one agent's message until it has been seen once.
   const reduced = useReducedMotion();
-  // Read once for the row: its pills (`Reactions`), the double tap and the run's corners all take these.
-  const cachedReactions = useReactions(orgId, m.id, false);
-  const reactions = cachedReactions.data ?? m.reactions;
-  const toggle = useToggleReaction(orgId, m.id);
+  // Read once for the row: its pills (`Reactions`) and the double tap take these. The cache's (`useCachedReactions`,
+  // no query of its own) over the message's; the toggle mounts with the row's first reaction (`useRowReactionToggle`).
+  const cachedReactions = useCachedReactions(orgId, m.id);
+  const reactions = cachedReactions ?? m.reactions;
+  const reacting = useRowReactionToggle(m.id);
   const lastTap = useRef(0);
   const [pop, setPop] = useState<{ x: number; y: number; at: number } | null>(null);
   const canReact = !readOnly && !m.local;
@@ -439,7 +436,7 @@ function RowBody({
     lastTap.current = 0;
     haptics.light();
     const mine = reactionPills(reactions, meId).find((p) => p.reaction === THUMBS)?.mine ?? false;
-    toggle.mutate({ reaction: THUMBS, on: !mine });
+    reacting.toggle({ reaction: THUMBS, on: !mine });
     setPop({ x: e.nativeEvent.locationX, y: e.nativeEvent.locationY, at });
     teachDoubleTap();
   };
@@ -500,29 +497,25 @@ function RowBody({
   const files = artifactsOf(meta);
   // Mine, just sent: drawn from the phone while they upload.
   const localFiles = localFilesOf(meta);
-  // The message above's reactions as `useReactions` reads them (cached, never fetched here); with no message above,
-  // nothing to follow.
-  const api = useApi();
-  const aboveId = above?.id ?? "";
-  const aboveReactions = useQuery({
-    queryKey: keys.reactions(orgId, aboveId),
-    queryFn: () => api.chat.reactions(orgId, aboveId),
-    enabled: false,
-    staleTime: 30_000,
-    subscribed: above !== undefined,
-  }).data;
+  // The message above's reactions as the cache has them (never fetched here); with no message above, nothing to follow.
+  const aboveReactions = useCachedReactions(orgId, above?.id);
   const run = runAround(
     runAt,
     above ? hangsUnder(above, aboveThread, aboveReactions, meId) : false,
-    hangsUnder(m, Boolean(thread || replying), cachedReactions.data, meId),
+    hangsUnder(m, Boolean(thread || replying), cachedReactions, meId),
   );
   // A card in a row of its own under the same author's words stands as far off them as in the same row.
   const cardRow = !body && !media && postedCard;
   // Settings it proposes, or a workspace action it asks for: their card (`SettingsProposals`).
   const actionKind = actionCardOf(meta)?.kind;
   const settingsCard = actionKind === "settings_proposal" || actionKind === "workspace_action";
-  const rowGap = !grouped || newTurn ? rhythm.turn : cardRow ? rhythm.card : rhythm.part;
-  const cardTop = body || media ? rhythm.card - rhythm.part : 0;
+  const look = useRowLook();
+  // In bubbles every part of a message (a bubble, a card, its thread, its reactions) stands the one gap off the part
+  // above it, as consecutive bubbles do, and so does a card in a row of its own: nothing joins closer, nothing stands
+  // further. The other looks give a card more room under loose words (`CHAT_RHYTHM.card`).
+  const cardGap = look.style === "bubbles" ? rhythm.part : rhythm.card;
+  const rowGap = !grouped || newTurn ? rhythm.turn : cardRow ? cardGap : rhythm.part;
+  const cardTop = body || media ? cardGap - rhythm.part : 0;
   // Where it browsed, or what it did on its desktop, after the run (as on the web): the steps' card.
   // Step summaries, no picture: activity, so the person's setting hides them like the tool block.
   const trails =
@@ -547,7 +540,6 @@ function RowBody({
   // My own message. In the styles that keep it apart, a bubble on the right with no face or name; in the others, a row
   // like anyone's.
   const mine = m.author.type === "person" && Boolean(meId) && m.author.id === meId;
-  const look = useRowLook();
   // The name over the words and its time follow the person's Tamanho do texto, as the words do.
   const nameSize = look.text ? chatNameOf(look.text) : undefined;
   const timeSize = look.text ? chatTimeOf(look.text) : undefined;
@@ -576,7 +568,7 @@ function RowBody({
   // A comment with a pin on a picture, a video or a PDF, resolved (ADR 0208): who did it, under it.
   const resolved = liveRef && !m.local && isPinnedSelection(liveRef.selection) ? resolvedOf(meta) : null;
   const myHandle = useRowMyHandle();
-  const mentionsMe = !mine && mentionsReader({ body, meta }, myHandle);
+  const mentionsMe = !mine && rowMentionsMe(m, t, language, names, myHandle);
 
   // The cards it carries: above an agent's tools, which come last.
   const cards = (
@@ -615,7 +607,7 @@ function RowBody({
         </View>
       ) : null}
       {readOnly ? null : (
-        <Reactions message={m} reactions={reactions} meId={meId} end={onRight} onToggle={toggle.mutate} />
+        <Reactions message={m} reactions={reactions} meId={meId} end={onRight} onToggle={reacting.toggle} />
       )}
       {m.local === "pending" && meta?.voiceAccepted === true ? null : m.local === "pending" ||
         (m.local === "failed" && offline) ? (
@@ -629,7 +621,7 @@ function RowBody({
           style={({ pressed }) => pressed && styles.pressedDim}
         >
           <Text variant="caption" tone="danger" style={onRight ? styles.meStatus : undefined}>
-            {sendFailureText(t, m.sendFailure, i18n.language)}
+            {sendFailureText(t, m.sendFailure, language)}
           </Text>
           <Text variant="caption" tone="ink" style={[styles.retry, onRight ? styles.meStatus : undefined]}>
             {t(sendNeedsEdit(m.sendFailure) ? "channel.editSend" : "channel.retrySend")}
@@ -644,16 +636,11 @@ function RowBody({
       ) : null}
     </>
   );
-  // Someone else's bubble gives way to the times only when it is too wide for them (`useGiveWay`): its bubbles end
-  // sooner than mine at the screen's edge, so that much room is there before it moves.
-  const giveWay = useGiveWay(ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE);
   // Someone else's bubble never taller than what it holds (`useBubbleCap`).
   const bubbleCap = useBubbleCap();
-  // A compact row runs to the screen's edge: its face and words slide over with the pull, for its time.
-  const slide = useSwipeSlide(compact);
   // A table or code in someone else's bubble takes the conversation's width, out to the screen's margin: at a bubble's
   // own width a table showed two of its columns on a phone (the web's bubble widens the same way).
-  const wide = useMemo(() => bubbled && Boolean(body) && hasWideBlock(body ?? ""), [bubbled, body]);
+  const wide = bubbled && rowWideOf(m, t, language, names);
 
   if (onRight) {
     // In bubbles the time and what became of the message are never in it (a mark coming in or swapping changed the
@@ -682,14 +669,12 @@ function RowBody({
         style={[
           bubbled ? lookRows.bubble : styles.bubble,
           styles.bubbleEnd,
-          BUBBLE_RUN[run],
+          MY_BUBBLE_CORNERS,
           { backgroundColor: (bubbled && look.fill) || c.bubble },
           bubbleEdge,
         ]}
       >
-        <ThreadBubbleVeil
-          corners={{ borderRadius: (bubbled ? lookRows.bubble : styles.bubble).borderRadius, ...BUBBLE_RUN[run] }}
-        />
+        <ThreadBubbleVeil corners={MY_BUBBLE_CORNERS} />
         {quote ? <QuotePlate reply={quote} onJump={onQuote} {...(solidInk ? { ink: solidInk } : {})} /> : null}
         <ClippedMessage id={m.id} behind={[(bubbled && look.fill) || c.bubble]} ink={solidInk}>
           <MessageText
@@ -785,6 +770,7 @@ function RowBody({
         </SwipeSlide>
         {swipeTime}
         {popNode}
+        {reacting.node}
       </Pressable>,
     );
   }
@@ -954,8 +940,10 @@ function RowBody({
       {saying(body)}
     </ClippedMessage>
   ) : null;
-  // The bubble holds its words, the tags of its name line and, at its end, the time; a row with none keeps its line.
-  const inBubble = bubbled && Boolean(body) && !brainWait && !deviceWait && !choiceReply;
+  // The bubble holds its words, the tags of its name line and, at its end, the time; a row with none keeps its line. A
+  // voice message is said in a bubble too: its player (and its words) inside it, under the name, as a message's words.
+  const voiced = bubbled && Boolean(voiceOf(meta)) && !brainWait && !deviceWait && !choiceReply;
+  const inBubble = (bubbled && Boolean(body) && !brainWait && !deviceWait && !choiceReply) || voiced;
   const tagged = Boolean(app || reminder || via || surfaceTag || routine || talker || helping || m.pinned);
   const opener = opened?.said ? <MessageText body={opened.said} selectable={false} accent={accent} /> : null;
   // Outside a bubble the line it opened with is a part of its own, as the web's second text.
@@ -991,10 +979,9 @@ function RowBody({
     [approvalId, question, secret].filter(Boolean).length === 1;
   const bubbleHead = askAlone ? { who: who(true), time: when.time(m.createdAt) } : null;
   const nameOrWords = Boolean(inBubble || (nameLine && !askAlone) || pinLine || reportOpened || opener || words);
-  // In bubbles, the cards under these words are bubbles of the same message: its fill, 3 points under it, joined
-  // (`BubblePartContext`, `BUBBLE_JOIN`).
+  // In bubbles, the cards under these words are bubbles of the same message: its fill (`BubblePartContext`), the one
+  // gap under it (`cardTop`).
   const bubblePart = bubbled ? { fill: otherFill, edge: bubbleEdge } : null;
-  const partTop = bubbled && (body || media) ? BUBBLE_JOIN - rhythm.part : cardTop;
   return (
     <>
       {pairRow && m.author.id ? (
@@ -1034,186 +1021,197 @@ function RowBody({
           pressed && press && { backgroundColor: c.sunken },
         ]}
       >
-        {look.faces ? (
-          <Animated.View
-            style={[
-              styles.avslot,
-              bubbled && lookRows.bubblesSlot,
-              compact && lookRows.compactSlot,
-              inBubble && giveWay.style,
-              compact && slide,
-            ]}
-          >
-            {grouped ? (
-              // A grouped row's receipt in its face's place, on its first line: a tap opens who it went to.
-              (receipt || seenBy) && !m.local && !inBubble ? (
-                <View style={[styles.slotMark, { height: look.text?.lineHeight ?? 24 }]}>
-                  <ReceiptMark message={m} mine={mine} receipt={receipt} seenBy={seenBy} />
-                </View>
-              ) : null
-            ) : app ? (
-              <AppMark color={app.color} name={app.name} size={compact ? 18 : bubbled ? 30 : 34} />
-            ) : (
-              <Face who={m.author} size={compact ? 18 : bubbled ? 30 : 34} live={false} />
-            )}
-          </Animated.View>
-        ) : null}
-        {/* Its face and its body give way together (`useGiveWay`), so the bubble never runs under the face. */}
-        <Animated.View style={[styles.body, { gap: rhythm.part }, inBubble && giveWay.style, compact && slide]}>
-          <RowParts top={partTop} part={bubblePart} head={bubbleHead}>
-            {nameOrWords ? (
-              <View onLayout={inBubble ? giveWay.onArea : undefined}>
-                {inBubble ? (
-                  <>
-                    {pinLine}
-                    {reportOpened}
-                    <View
-                      onLayout={(e) => {
-                        giveWay.onBubble(e);
-                        bubbleCap.onBubble(e);
-                      }}
-                      style={[
-                        lookRows.bubble,
-                        wide && styles.wideBubble,
-                        OTHER_RUN[run],
-                        { backgroundColor: otherBubble },
-                        bubbleEdge,
-                        bubbleCap.capStyle,
-                      ]}
-                    >
-                      <ThreadBubbleVeil corners={{ borderRadius: lookRows.bubble.borderRadius, ...OTHER_RUN[run] }} />
-                      {!grouped && (look.names || tagged) ? who(true) : null}
-                      {quoteInWords}
-                      {quote ? <QuotePlate reply={quote} onJump={onQuote} /> : null}
-                      {opener}
-                      {words}
-                    </View>
-                  </>
-                ) : compact && !grouped ? (
-                  <>
-                    <View style={styles.compactLine}>
-                      {who(false)}
-                      {!reportOpened && !opener && !quoteInWords ? words : null}
-                    </View>
-                    {quoteInWords}
-                    {reportOpened}
-                    {openerPart}
-                    {reportOpened || opener || quoteInWords ? words : null}
-                  </>
-                ) : (
-                  <>
-                    {nameLine && !askAlone ? who(false) : null}
-                    {quoteInWords}
-                    {pinLine}
-                    {reportOpened}
-                    {openerPart}
-                    {words}
-                  </>
-                )}
-              </View>
-            ) : null}
-            {media ? <ChatMedia media={media} liveId={m.id} /> : null}
-            {voiceOf(meta) ? <VoiceMessage message={m} /> : null}
-            {isAgent && meta?.speedFallback === true ? <SpeedFallbackLine message={m} /> : null}
-            {isAgent && standIn ? <ModelStandInLine message={m} text={standIn} /> : null}
-            {spilled ? <SpilledLine text={spilled} /> : null}
-            {(stopped || atLimit || providerCut) && m.agentRunId ? (
-              <StoppedLine
-                message={m}
-                runId={m.agentRunId}
-                stopped={
-                  stopped ?? {
-                    byUserId: null,
-                    byAgentId: null,
-                    code: null,
-                    continuedRunId: atLimit?.continuedRunId ?? providerCut?.continuedRunId ?? null,
-                  }
+        {/* Its face and its body move together with the pull to the times (`RowLanes`): in bubbles they give way only
+            when the bubble is too wide for them (its bubbles end sooner than mine at the screen's edge, so that much
+            room is there before it moves), so the bubble never runs under the face; a compact row runs to the screen's
+            edge, and its face and words slide over, for its time. The other looks hold still, with nothing to move. */}
+        <RowLanes
+          move={bubbled ? "giveWay" : compact ? "slide" : null}
+          on={inBubble}
+          spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}
+          slot={
+            look.faces
+              ? {
+                  style: [styles.avslot, bubbled && lookRows.bubblesSlot, compact && lookRows.compactSlot],
+                  face: grouped ? (
+                    // A grouped row's receipt in its face's place, on its first line: a tap opens who it went to.
+                    (receipt || seenBy) && !m.local && !inBubble ? (
+                      <View style={[styles.slotMark, { height: look.text?.lineHeight ?? 24 }]}>
+                        <ReceiptMark message={m} mine={mine} receipt={receipt} seenBy={seenBy} />
+                      </View>
+                    ) : null
+                  ) : app ? (
+                    <AppMark color={app.color} name={app.name} size={compact ? 18 : bubbled ? 30 : 34} />
+                  ) : (
+                    <Face who={m.author} size={compact ? 18 : bubbled ? 30 : 34} live={false} />
+                  ),
                 }
-                limit={providerCut ? "failed" : atLimit ? (atLimit.stuck ? "stuck" : "steps") : undefined}
-              />
-            ) : null}
-            {isAgent && m.actions?.length ? <Receipts message={m} onTap={onTap} onLongPress={press} /> : null}
-            {isAgent ? <HandedTaskChips message={m} /> : null}
-            {isAgent ? <TeamChecks message={m} /> : null}
-            {isAgent ? <ReachLines message={m} /> : null}
-            {isAgent && feedbackOfferOf(meta) ? <FeedbackOfferRow message={m} /> : null}
-            {isAgent && m.longWork ? <MessageWorkLine message={m} threaded={Boolean(thread)} /> : null}
-            {isAgent && !m.local ? <HandedWorkLines message={m} /> : null}
-            {files.length > 0 ? <MessageFiles files={files} /> : null}
-            {localFiles.length > 0 ? <LocalFiles files={localFiles} sending={m.local === "pending"} /> : null}
-            {trails && m.author.id && trails.browser.length > 0 ? (
-              <TrailCard
-                agentId={m.author.id}
-                runId={m.agentRunId ?? null}
-                steps={trails.browser}
-                stopped={stopped}
-                recent={trails.recent}
-              />
-            ) : null}
-            {trails && m.author.id && trails.desktop.length > 0 ? (
-              <TrailCard
-                agentId={m.author.id}
-                runId={m.agentRunId ?? null}
-                steps={trails.desktop}
-                stopped={stopped}
-                screen="desktop"
-              />
-            ) : null}
-            {cards}
-            {/* Its tools after its words, what it changed and its cards: the same place live, kept and saved. Left
-            open, they come back open (`keptOpen`). */}
-            {kept ? (
-              <TurnTools
-                items={opened?.lines ?? kept.items}
-                agentName={agent?.name ?? name}
-                color={color}
-                done
-                settled
-                keep={`tools:${m.id}`}
-              />
-            ) : steps && m.agentRunId && !meta?.workUpdate ? (
-              <SavedTools
-                runId={m.agentRunId}
-                messageId={m.id}
-                meta={meta}
-                agentName={agent?.name ?? name}
-                color={color}
-                skipScreens={onCards}
-                keep={`tools:${m.id}`}
-              />
-            ) : null}
-            {/* What waits for a person's click comes last, after the words and the tools. Each card with work of its
-            own before it knows it has nothing to show (queries, the directory, a clock) is drawn only on a
-            message that carries it: under every agent's message, a scroll paid for all of them on each row. */}
-            {isAgent && noAiCardOf(meta) ? <NoAiCard message={m} /> : null}
-            {isAgent && stretchCardOf(meta) ? <StretchCard message={m} /> : null}
-            {isAgent && costlyProposalOf(meta) ? <CostlyProposalCard message={m} /> : null}
-            {isAgent && usagePauseCardOf(meta) ? <UsagePauseCard message={m} /> : null}
-            {isAgent && usageWaitOf(meta) ? <UsageWaitCancel message={m} /> : null}
-            {isAgent && messageToolOff(meta) ? <WaitToolOffAction message={m} /> : null}
-            {isAgent ? <ProposalCard message={m} /> : null}
-            {isAgent ? <TeamCard message={m} /> : null}
-            {isAgent && replyChipsOf(meta) ? <ReplyChips message={m} /> : null}
-            {isAgent ? <OfferCard message={m} /> : null}
-            {isAgent && filesTextOnlyOf(meta) ? <FilesTextOnlyFix message={m} /> : null}
-            {isAgent ? <InstructionProposals message={m} /> : null}
-            {isAgent && settingsCard ? <SettingsProposals message={m} /> : null}
-            {isAgent ? <TeamWeek message={m} /> : null}
-            {approvalId ? <ApprovalInline approvalId={approvalId} messageId={m.id} /> : null}
-            {handoff ? <HandoffCard handoff={handoff} /> : null}
-            {question ? (
-              <QuestionCard
-                key={`${question.id}:${question.status}`}
-                question={question}
-                asker={helping ? (agent?.name ?? name) : undefined}
-              />
-            ) : null}
-            {secret ? <SecretCard key={`${secret.id}:${secret.status}`} request={secret} /> : null}
-            {missionDecision}
-            {foot}
-          </RowParts>
-          {hintNode}
-        </Animated.View>
+              : null
+          }
+          bodyStyle={[styles.body, { gap: rhythm.part }]}
+        >
+          {(lane) => (
+            <>
+              <RowParts top={cardTop} part={bubblePart} head={bubbleHead}>
+                {nameOrWords ? (
+                  <View onLayout={inBubble ? lane.onArea : undefined}>
+                    {inBubble ? (
+                      <>
+                        {pinLine}
+                        {reportOpened}
+                        <View
+                          onLayout={(e) => {
+                            lane.onBubble?.(e);
+                            bubbleCap.onBubble(e);
+                          }}
+                          style={[
+                            lookRows.bubble,
+                            wide && styles.wideBubble,
+                            THEIR_BUBBLE_CORNERS,
+                            { backgroundColor: otherBubble },
+                            bubbleEdge,
+                            bubbleCap.capStyle,
+                          ]}
+                        >
+                          <ThreadBubbleVeil corners={THEIR_BUBBLE_CORNERS} />
+                          {!grouped && (look.names || tagged) ? who(true) : null}
+                          {quoteInWords}
+                          {quote ? <QuotePlate reply={quote} onJump={onQuote} /> : null}
+                          {opener}
+                          {words}
+                          {voiced ? (
+                            <VoiceMessage message={m} bare {...(nameColor ? { tone: nameColor } : {})} />
+                          ) : null}
+                        </View>
+                      </>
+                    ) : compact && !grouped ? (
+                      <>
+                        <View style={styles.compactLine}>
+                          {who(false)}
+                          {!reportOpened && !opener && !quoteInWords ? words : null}
+                        </View>
+                        {quoteInWords}
+                        {reportOpened}
+                        {openerPart}
+                        {reportOpened || opener || quoteInWords ? words : null}
+                      </>
+                    ) : (
+                      <>
+                        {nameLine && !askAlone ? who(false) : null}
+                        {quoteInWords}
+                        {pinLine}
+                        {reportOpened}
+                        {openerPart}
+                        {words}
+                      </>
+                    )}
+                  </View>
+                ) : null}
+                {media ? <ChatMedia media={media} liveId={m.id} /> : null}
+                {voiceOf(meta) && !voiced ? <VoiceMessage message={m} /> : null}
+                {isAgent && meta?.speedFallback === true ? <SpeedFallbackLine message={m} /> : null}
+                {isAgent && standIn ? <ModelStandInLine message={m} text={standIn} /> : null}
+                {spilled ? <SpilledLine text={spilled} /> : null}
+                {(stopped || atLimit || providerCut) && m.agentRunId ? (
+                  <StoppedLine
+                    message={m}
+                    runId={m.agentRunId}
+                    stopped={
+                      stopped ?? {
+                        byUserId: null,
+                        byAgentId: null,
+                        code: null,
+                        continuedRunId: atLimit?.continuedRunId ?? providerCut?.continuedRunId ?? null,
+                      }
+                    }
+                    limit={providerCut ? "failed" : atLimit ? (atLimit.stuck ? "stuck" : "steps") : undefined}
+                  />
+                ) : null}
+                {isAgent && m.actions?.length ? <Receipts message={m} onTap={onTap} onLongPress={press} /> : null}
+                {isAgent && handedTasksOf(meta).length > 0 ? <HandedTaskChips message={m} /> : null}
+                {isAgent && teamChecksOf(meta).length > 0 ? <TeamChecks message={m} /> : null}
+                {isAgent && reachOf(meta).length > 0 ? <ReachLines message={m} /> : null}
+                {isAgent && feedbackOfferOf(meta) ? <FeedbackOfferRow message={m} /> : null}
+                {isAgent && m.longWork ? <MessageWorkLine message={m} threaded={Boolean(thread)} /> : null}
+                {isAgent && !m.local && m.handedWorks?.length ? <HandedWorkLines message={m} /> : null}
+                {files.length > 0 ? <MessageFiles files={files} /> : null}
+                {localFiles.length > 0 ? <LocalFiles files={localFiles} sending={m.local === "pending"} /> : null}
+                {trails && m.author.id && trails.browser.length > 0 ? (
+                  <TrailCard
+                    agentId={m.author.id}
+                    runId={m.agentRunId ?? null}
+                    steps={trails.browser}
+                    stopped={stopped}
+                    recent={trails.recent}
+                  />
+                ) : null}
+                {trails && m.author.id && trails.desktop.length > 0 ? (
+                  <TrailCard
+                    agentId={m.author.id}
+                    runId={m.agentRunId ?? null}
+                    steps={trails.desktop}
+                    stopped={stopped}
+                    screen="desktop"
+                  />
+                ) : null}
+                {cards}
+                {/* Its tools after its words, what it changed and its cards: the same place live, kept and saved.
+                    Left open, they come back open (`keptOpen`). */}
+                {kept ? (
+                  <TurnTools
+                    items={opened?.lines ?? kept.items}
+                    agentName={agent?.name ?? name}
+                    color={color}
+                    done
+                    settled
+                    keep={`tools:${m.id}`}
+                  />
+                ) : steps && m.agentRunId && !meta?.workUpdate ? (
+                  <SavedTools
+                    runId={m.agentRunId}
+                    messageId={m.id}
+                    meta={meta}
+                    agentName={agent?.name ?? name}
+                    color={color}
+                    skipScreens={onCards}
+                    keep={`tools:${m.id}`}
+                  />
+                ) : null}
+                {/* What waits for a person's click comes last, after the words and the tools. Each card with work of its
+                    own before it knows it has nothing to show (queries, the directory, a clock) is drawn only on a
+                    message that carries it: under every agent's message, a scroll paid for all of them on each row.
+                    A card that draws nothing for a message without it isn't mounted on one either. */}
+                {isAgent && noAiCardOf(meta) ? <NoAiCard message={m} /> : null}
+                {isAgent && stretchCardOf(meta) ? <StretchCard message={m} /> : null}
+                {isAgent && costlyProposalOf(meta) ? <CostlyProposalCard message={m} /> : null}
+                {isAgent && usagePauseCardOf(meta) ? <UsagePauseCard message={m} /> : null}
+                {isAgent && usageWaitOf(meta) ? <UsageWaitCancel message={m} /> : null}
+                {isAgent && messageToolOff(meta) ? <WaitToolOffAction message={m} /> : null}
+                {isAgent && agentProposalOf(meta) ? <ProposalCard message={m} /> : null}
+                {isAgent && teamProposalOf(meta) ? <TeamCard message={m} /> : null}
+                {isAgent && replyChipsOf(meta) ? <ReplyChips message={m} /> : null}
+                {isAgent && actionCardOf(meta) ? <OfferCard message={m} /> : null}
+                {isAgent && filesTextOnlyOf(meta) ? <FilesTextOnlyFix message={m} /> : null}
+                {isAgent && messageProposalCards(meta).length > 0 ? <InstructionProposals message={m} /> : null}
+                {isAgent && settingsCard ? <SettingsProposals message={m} /> : null}
+                {isAgent && teamWeekCardOf(meta) ? <TeamWeek message={m} /> : null}
+                {approvalId ? <ApprovalInline approvalId={approvalId} messageId={m.id} /> : null}
+                {handoff ? <HandoffCard handoff={handoff} /> : null}
+                {question ? (
+                  <QuestionCard
+                    key={`${question.id}:${question.status}`}
+                    question={question}
+                    asker={helping ? (agent?.name ?? name) : undefined}
+                  />
+                ) : null}
+                {secret ? <SecretCard key={`${secret.id}:${secret.status}`} request={secret} /> : null}
+                {missionDecision}
+                {foot}
+              </RowParts>
+              {hintNode}
+            </>
+          )}
+        </RowLanes>
         {/* A bubble holds no time (its words alone set its width), nor does a compact row: a pull to the left shows it,
             in the row's gutter (a compact row's mark stays on its first line). */}
         {inBubble || compact ? (
@@ -1227,6 +1225,7 @@ function RowBody({
           </SwipeTime>
         ) : null}
         {popNode}
+        {reacting.node}
       </Pressable>
     </>
   );
@@ -1279,7 +1278,7 @@ const SLOW_SEND_MS = 2000;
  * really slow to take it (`SLOW_SEND_MS`); offline, a clock and when it will go.
  */
 function Sending({ offline, end }: { offline: boolean; end: boolean }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -1319,7 +1318,7 @@ function StoppedLine({
    */
   limit?: "steps" | "stuck" | "failed";
 }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
@@ -1507,7 +1506,7 @@ function SurfaceMark({ tag, color }: { tag: { label: string; hint: string; mark:
 
 /** On a card this agent posted while answering another agent's question: "ajudando o Theo · Ver conversa". */
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const dir = useRowDirectory();
   const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("mobile.chat.someone"));
   return (
@@ -1533,7 +1532,7 @@ function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultat
 
 /** Pinned: a small neutral pin (no colored dot). */
 function PinMark() {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   return (
     <View style={styles.pin} accessible accessibilityLabel={t("mobile.pins.mark")}>
@@ -1559,7 +1558,7 @@ function Reactions({
   end: boolean;
   onToggle: (input: { reaction: string; on: boolean }) => void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const { colors: c, reducedMotion: reduced } = useTheme();
   const pills = reactionPills(reactions, meId);
   const shown = pills.length > 0 && !m.local;
@@ -1645,24 +1644,13 @@ const POP_IN: EntryExitAnimationFunction = () => {
 };
 const POP_OUT = FadeOut.duration(160);
 
-/** The turn's last corner, cut as a card's is, on the side my bubble stands. */
-const BUBBLE_CUT = RADIUS.sm;
-
 /** A row under the quote it answers: they read as one. */
 const QUOTE_GAP = 2;
 /** A pin's caption stays on its message, as a name on its words. */
 const PIN_GAP = 2;
 
-/** The bubble's corners by its place in a run of my rows: the sides it shares with its neighbours square off. */
 /** A mention's amber over a lifted bubble, as much as its tint (`21`, hex) shows over the gray. */
 const AMBER_TINT = 0x21 / 0xff;
-
-const BUBBLE_RUN: Record<RunPosition, { borderTopRightRadius?: number; borderBottomRightRadius?: number }> = {
-  solo: { borderBottomRightRadius: BUBBLE_CUT },
-  start: { borderBottomRightRadius: RADIUS.sm },
-  mid: { borderTopRightRadius: RADIUS.sm, borderBottomRightRadius: RADIUS.sm },
-  end: { borderTopRightRadius: RADIUS.sm, borderBottomRightRadius: BUBBLE_CUT },
-};
 
 /**
  * A row's parts' context: how far a card stands off what is above it (`RowPartContext`), and in bubbles that it is a
@@ -1688,17 +1676,6 @@ function RowParts({
     </RowPartContext.Provider>
   );
 }
-
-/** How far under a bubble its cards sit in `bubbles`: one group of the same message, as a run of bubbles. */
-const BUBBLE_JOIN = 3;
-
-/** Anyone else's bubble in `bubbles`: the same, on the left. */
-const OTHER_RUN: Record<RunPosition, { borderTopLeftRadius?: number; borderBottomLeftRadius?: number }> = {
-  solo: {},
-  start: { borderBottomLeftRadius: RADIUS.sm },
-  mid: { borderTopLeftRadius: RADIUS.sm, borderBottomLeftRadius: RADIUS.sm },
-  end: { borderTopLeftRadius: RADIUS.sm },
-};
 
 /** Words and time on my solid bubble. */
 const ON_SOLID = "#ffffff";

@@ -112,8 +112,11 @@ test("it can't be archived, deleted or given other instructions; its name, model
     monthlyBudgetNanoUsd: 5_000_000_000,
   });
   expect(renamed).toMatchObject({ name: "Nina", monthlyBudgetNanoUsd: 5_000_000_000, archivedAt: null });
-  // Never exported, so never imported elsewhere.
-  expect((await exportBundle(f.db, f.owner.id, f.org.id)).agents.map((a) => a.handle)).toEqual(["dev"]);
+  // Exported marked, so an import lands what it brings on the other workspace's own (exports.test.ts).
+  expect((await exportBundle(f.db, f.owner.id, f.org.id)).agents.map((a) => [a.handle, a.builtin])).toEqual([
+    ["lodi", "right_hand"],
+    ["dev", undefined],
+  ]);
 });
 
 test("it holds every built-in scope an agent can be given, a computer's as rows it is made with, and its grant rows count on top", async () => {

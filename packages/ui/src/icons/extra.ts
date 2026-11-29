@@ -113,7 +113,7 @@ export const extraIcons = {
     ["circle", { cx: "13", cy: "6", r: "2" }],
     ["circle", { cx: "7", cy: "14", r: "2" }],
   ],
-  /** A channel's settings (the header and the open channel's row, like Discord's): a cog with its hole. */
+  /** A channel's settings (the header and the open channel's row): a cog with its hole. */
   cog: [
     [
       "path",

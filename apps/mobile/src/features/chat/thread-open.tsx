@@ -102,11 +102,22 @@ const VEIL = 0.07;
  */
 export function ThreadBubbleVeil({ corners }: { corners: ViewStyle }) {
   const mark = useContext(MarkContext);
+  // Every bubble has one, and nearly none is a thread's root: the theme, the claim and the style on the UI thread only
+  // where there is a mark to take.
+  return mark ? <Veil mark={mark} corners={corners} /> : null;
+}
+
+function Veil({
+  mark,
+  corners,
+}: {
+  mark: { opacity: SharedValue<number>; claim: () => () => void };
+  corners: ViewStyle;
+}) {
   const { colors: c } = useTheme();
-  useLayoutEffect(() => mark?.claim(), [mark]);
-  const opacity = mark?.opacity;
-  const style = useAnimatedStyle(() => ({ opacity: opacity ? opacity.get() * VEIL : 0 }));
-  if (!mark) return null;
+  useLayoutEffect(() => mark.claim(), [mark]);
+  const { opacity } = mark;
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() * VEIL }));
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, corners, { backgroundColor: c.ink }, style]} />
   );

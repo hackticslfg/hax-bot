@@ -19,8 +19,8 @@ export const barsIn = (width: number) => Math.max(1, Math.floor((width + VOICE_B
 
 /**
  * A played wave's bars on `width`: how many, and where the first starts. They leave the handle's width and 2 at both
- * ends, centred on whole pixels, so at 0:00 the handle stands before the first bar and at the end after the last, as
- * WhatsApp's dot does.
+ * ends, centred on whole pixels, so at 0:00 the handle stands before the first bar and at the end after the last: the
+ * handle never covers a bar it hasn't played.
  */
 export function playedBars(width: number): { count: number; start: number } {
   const count = barsIn(width - 2 * (2 * VOICE_HANDLE + 2));

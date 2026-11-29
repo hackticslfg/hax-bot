@@ -55,17 +55,17 @@ function inbox(): AppNotification[] {
 }
 
 const nav = () => document.getElementById("app-nav") as HTMLElement;
-/** The sidebar's entry for what waits: Não lidas, the list's first row (ADR 0218, ADR 0260). */
-const entry = () => within(nav()).getByRole("link", { name: /^Não lidas/ });
+/** The sidebar's entry for what waits: the inbox, the list's first row (ADR 0218). */
+const entry = () => within(nav()).getByRole("link", { name: /^Caixa de entrada/ });
 const rowIds = () => [...document.querySelectorAll<HTMLElement>(".ib-list [data-n]")].map((r) => r.dataset.n);
 
 describe("Esperando você", () => {
-  test("the sidebar's entry is Não lidas, with the count of what waits: the notifications", async () => {
+  test("the sidebar's entry is the inbox, with the count of what waits: the notifications", async () => {
     // Two notifications wait; the seed's two proposals add nothing, as nobody decides them (ADR 0219).
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState({ notifications: inbox() })) });
     await settle(8);
     const row = entry();
-    expect(row.getAttribute("href")).toBe(`/org/${ORG_ID}/unreads`);
+    expect(row.getAttribute("href")).toBe(`/org/${ORG_ID}/notifications`);
     expect(row.closest(".sidebar__tools")).toBeTruthy();
     const count = row.querySelector(".ac-count") as HTMLElement;
     expect(count.textContent).toBe("2");

@@ -379,7 +379,7 @@ describe("imports and the export", () => {
     );
     const exported = (await res.json()) as typeof BUNDLE & { agents: { key: string; handle: string }[] };
     expect(exported.source).toMatchObject({ app: "agenteschat", ref: orgId, name: "Acme" });
-    expect(exported.agents.map((a) => a.handle)).toEqual(["dev", "scout"]);
+    expect(exported.agents.map((a) => a.handle)).toEqual(["lodi", "dev", "scout"]);
     expect(JSON.stringify(exported).includes("sk-ant-api-secret-9876")).toBe(false);
 
     const other = browser(t as TestServer);
@@ -389,7 +389,9 @@ describe("imports and the export", () => {
     };
     const into = `/api/app/organizations/${created.organization.id}/imports`;
     const plan = (await (await other(into, { json: { bundle: exported, dryRun: false } })).json()) as Plan;
+    // The right hand lands on the one this workspace has.
     expect(plan.items.filter((i) => i.action !== "create").map((i) => [i.kind, i.action, i.reason])).toEqual([
+      ["agent", "unchanged", undefined],
       ["channel", "update", "exists"],
     ]);
     // The channel it found here was joined, not brought: it isn't counted as what came.

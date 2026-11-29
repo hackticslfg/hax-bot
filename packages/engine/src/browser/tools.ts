@@ -639,6 +639,10 @@ function trailOf(report: PlanReport) {
     });
 }
 
+/** Before the browser: a connected app's own tools, when they can do it. */
+const APP_TOOLS_FIRST =
+  "When a connected app's tools can do the task (its API), use them instead: they take seconds where its site takes minutes.";
+
 /** A CSS selector rather than words (`#avatar`, `.dropzone input`, `input[type=file]`). */
 const CSS_SELECTOR = /^[\w-]*(?:[#.][\w-]+|\[[^\]]+\])/;
 
@@ -1494,7 +1498,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   const definitions: ToolDefinition[] = [
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
       {
         type: "object",
         properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA } },
@@ -1517,7 +1521,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     tool(
       "browser_open",
-      `${BROWSER_TOOL_INFO.browser_open.description} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
+      `${BROWSER_TOOL_INFO.browser_open.description} ${APP_TOOLS_FIRST} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
       {
         type: "object",
         properties: {

@@ -104,6 +104,9 @@ export function loadedBuild(doc: Document = document): string | null {
   return doc.querySelector<HTMLMetaElement>('meta[name="agentes-build"]')?.content ?? null;
 }
 
+/** A build's number from its time (`agentes-build`): "2026-11-28T22:21:09Z" is 20261128.2221, in UTC. */
+export const buildNumber = (iso: string) => iso.slice(0, 16).replace(/[-:]/g, "").replace("T", ".");
+
 /** The server's index.html now (revalidated: never the browser's cached copy). */
 export async function fetchIndexHtml(): Promise<string> {
   const res = await fetch("/index.html", { cache: "no-store", credentials: "same-origin" });

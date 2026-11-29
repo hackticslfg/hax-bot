@@ -32,6 +32,7 @@ import {
   reconcileGitHubAppInstallations,
   removeGitHubAppInstallation,
   requirePermission,
+  settleConnectCards,
   startGitHubAppInstall,
   validGitHubAppSignature,
 } from "@agenteschat/engine";
@@ -124,6 +125,7 @@ export function githubAppInstallDeps(deps: AppDeps): GitHubAppInstallDeps {
     },
     oauthApps: connectorOAuthApps(deps.config),
     http: deps.extras?.http ? { fetch: deps.extras.http, apiUrl: "https://api.github.com" } : undefined,
+    onConnected: (connection) => void settleConnectCards({ db: deps.db, pubsub: deps.adapters.pubsub }, connection),
   };
 }
 

@@ -18,6 +18,7 @@ import installScript from "../../../install.sh" with { type: "text" };
 import { registerAppLinks } from "./app-links";
 import { authHandler, signInPageUrl } from "./auth";
 import { apiBodyLimit } from "./http/body-limit";
+import { compressJson } from "./http/compress";
 import { errorPages, isPageRequest } from "./http/error-page";
 import { apiError, domainErrorResponse, routeOf, validationHook } from "./http/errors";
 import { busyResponse } from "./load-shed";
@@ -29,12 +30,14 @@ import { accessRoutes } from "./routes/app/access";
 import { accountRoutes } from "./routes/app/account";
 import { actionRoutes } from "./routes/app/actions";
 import { agentImportRoutes } from "./routes/app/agent-imports";
+import { agentProxyRoutes } from "./routes/app/agent-proxies";
 import { agentRoutes } from "./routes/app/agents";
 import { approvalRoutes } from "./routes/app/approvals";
 import { appRoutes } from "./routes/app/apps";
 import { artifactRoutes } from "./routes/app/artifacts";
 import { auditRoutes } from "./routes/app/audit";
 import { billingRoutes } from "./routes/app/billing";
+import { bootRoutes } from "./routes/app/boot";
 import { browserRoutes } from "./routes/app/browser";
 import { browserProfileRoutes } from "./routes/app/browser-profiles";
 import { calendarRoutes } from "./routes/app/calendar";
@@ -50,6 +53,7 @@ import { desktopRoutes } from "./routes/app/desktop";
 import { deviceWaitRoutes } from "./routes/app/device-waits";
 import { dmRoutes } from "./routes/app/dms";
 import { feedbackRoutes, registerFeedbackFiles, registerFeedbackInbox } from "./routes/app/feedback";
+import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
 import { gifRoutes } from "./routes/app/gifs";
 import { imageRoutes } from "./routes/app/images";
@@ -206,6 +210,11 @@ export function createApp(options: AppOptions) {
     api.use("/app/organizations/:orgId/agents/:agentId/:part", agentDetailsGate(deps));
     api.use("/app/organizations/:orgId/*", readOnlyWhileDeleting(deps));
     api.route("/app", accountRoutes(deps));
+    // A workspace's first screen in one read, each part through its own route on this app (ADR 0268).
+    api.route(
+      "/app",
+      bootRoutes(deps, async (request) => app.request(request)),
+    );
     api.route("/app", accessRoutes(deps));
     api.route("/app", agentRoutes(deps));
     api.route("/app", chatRoutes(deps));
@@ -226,6 +235,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", questionRoutes(deps));
     api.route("/app", browserRoutes(deps));
     api.route("/app", browserProfileRoutes(deps));
+    api.route("/app", agentProxyRoutes(deps));
     api.route("/app", desktopRoutes(deps));
     api.route("/app", notificationRoutes(deps));
     api.route("/app", waitingRoutes(deps));
@@ -261,6 +271,8 @@ export function createApp(options: AppOptions) {
     api.route("/app", planUsageRoutes(deps));
     api.route("/app", personUsageRoutes(deps));
     api.route("/app", teamWeekRoutes(deps));
+    // The first agents a person's own AI proposes on the onboarding (ADR 0264).
+    api.route("/app", firstAgentRoutes(deps));
     api.route("/app", dashboardRoutes(deps));
     api.route("/app", telemetryRoutes(deps));
     api.route("/app", problemReportRoutes(deps));
@@ -375,6 +387,9 @@ export function createApp(options: AppOptions) {
   // Each route's p95 over the minute, on the operator's `GET /vitals` (`route-times.ts`, `process-health.ts`).
   app.use("/api/*", timeRoutes);
   app.use("/api/*", apiBodyLimit);
+  // The apps' JSON gzipped (`http/compress.ts`): registered before the middlewares that finish an answer, so it sees
+  // the answer as it leaves. Only the app's API: the operator's has its own listener.
+  app.use("/api/app/*", compressJson);
   // Security headers on every response: the app may not be framed (clickjacking of approval, merge and deploy
   // cards), <base> is pinned to our own origin, and HSTS is sent where the instance is served over TLS. `frame-src`
   // keeps a frame on our pages from navigating itself to another site with what it holds: an agent's page has no

@@ -366,7 +366,9 @@ describe("Conectar uma IA: one picker, plans first", () => {
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
     // Right under the select: nothing comes between a choice and its steps.
     expect(select.closest(".ac-select")?.nextElementSibling).toBe(panel);
-    expect(panel.textContent).toContain("Pro, Max, Ultra, Team ou Enterprise");
+    // Named alone: no plans under its name (`planTiers`).
+    expect(panel.querySelector(".ai-panel__sub")).toBeNull();
+    expect(panel.textContent).not.toContain("Pro, Max");
     expect(within(panel).getByRole("button", { name: "Entrar com Claude" })).toBeTruthy();
     // The sign-in step is its title, its ⓘ and its button: the title names the account, the button the sign-in,
     // and the ⓘ says what to do on the wrong account and where the account stays. Its one step takes no number.
@@ -535,7 +537,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
     await settle(4);
     expect(calls(state, "machines.beginAccountLogin")).toHaveLength(0);
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-    expect(panel.textContent).toContain("Plus, Pro, Business ou Enterprise");
+    expect(panel.textContent).not.toContain("Plus, Pro, Business");
     expect(panel.textContent).toContain("Permita o login com código no ChatGPT");
     expect(within(panel).getByRole("link", { name: "Abrir as configurações do ChatGPT" }).getAttribute("href")).toBe(
       "https://chatgpt.com/#settings/Security",
@@ -1360,7 +1362,7 @@ describe("Conectar uma IA: one picker, plans first", () => {
     expect(panel.textContent).not.toContain("sendo instalado");
   });
 
-  test("on the Cloud, a program that never arrived: no promise of an install, and a key is the way on", async () => {
+  test("on the Cloud, a program that never arrived: not installed, on our side, and a key is the way on", async () => {
     const options = fakeAgentBrain(ADA_ID).options.map((o) =>
       o.kind === "codex" ? { ...o, available: false, reason: "not_installed" as const } : o,
     );
@@ -1371,7 +1373,9 @@ describe("Conectar uma IA: one picker, plans first", () => {
     });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
-    expect(panel.textContent).toContain("não vai mudar sozinho");
+    expect(panel.textContent).toContain(
+      "O Codex não está instalado no Computador da Acme. Isso é do nosso lado, não do seu plano.",
+    );
     expect(panel.textContent).not.toContain("sendo instalado");
     expect(within(panel).getByRole("button", { name: "Usar uma chave de API agora" })).toBeTruthy();
   });

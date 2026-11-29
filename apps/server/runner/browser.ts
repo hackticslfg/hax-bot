@@ -100,6 +100,7 @@ import {
   VaultOpening,
   VaultRefusal,
   vaultFieldScript,
+  vaultFrameScript,
 } from "./vault";
 
 /**
@@ -4300,9 +4301,15 @@ export class BrowserManager {
     const guard = await this.guardBeforeTyping(session, value);
     if (!guard) return refused("unguarded", UNGUARDED);
     const result = await this.fillChecked(session, [{ ref, text: value }], want, timeoutMs, signal);
+    // The top frame saw the frame the field is in: checked and typed in that frame itself.
+    const framed = !result.ok && result.verdict === "in_frame" ? await this.fillInFrame(session, want, value) : null;
+    if (framed === "typed") {
+      this.typed(session, actor, VAULT_PASSWORD, value);
+      return { success: true, data: { typed: "vault", into: ref, origin: top } };
+    }
     if (!result.ok) {
       guard.release();
-      switch (result.verdict) {
+      switch (framed ?? result.verdict) {
         case "wrong_site":
           return refused(
             "wrong_site",
@@ -4311,7 +4318,7 @@ export class BrowserManager {
         case "in_frame":
           return refused(
             "in_frame",
-            `${ref} is inside an embedded frame, where a Vault login isn't typed. It wasn't typed.`,
+            `${ref} is inside an embedded frame where its field couldn't be checked. It wasn't typed.`,
           );
         case "not_password_field":
         case "not_code_field":
@@ -4327,6 +4334,30 @@ export class BrowserManager {
     }
     this.typed(session, actor, VAULT_PASSWORD, value);
     return { success: true, data: { typed: "vault", into: ref, origin: top } };
+  }
+
+  /**
+   * A Vault login for a field inside a frame (`vaultFrameScript`), once `ref` has the focus: the frame whose focused
+   * element is a field is found through this Chrome's DevTools (the one that holds the focus, when several have one),
+   * checked there by the same rule and typed there. `typed`, or the verdict that refused it; null when no single frame
+   * has a focused field, or this Chrome has no DevTools socket of ours.
+   */
+  private async fillInFrame(
+    session: Session,
+    want: VaultFieldWant,
+    value: string,
+  ): Promise<VaultFieldVerdict | "typed" | null> {
+    const counter = session.chrome ? this.counters.get(session.chrome) : undefined;
+    if (!counter) return null;
+    const found = (await counter.eachFrame(vaultFrameScript(want))).filter((f) => isRecord(f.value));
+    const focused = found.filter((f) => isRecord(f.value) && f.value.focus === true);
+    const [one, other] = focused.length > 0 ? focused : found;
+    if (!one || other) return null;
+    const asked = isRecord(one.value) ? fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(one.value.refusal)}`) : null;
+    if (asked) return asked;
+    const done = await counter.inFrame(one.at, vaultFrameScript(want, value));
+    if (!isRecord(done)) return null;
+    return done.typed === true ? "typed" : fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(done.refusal)}`);
   }
 
   /**

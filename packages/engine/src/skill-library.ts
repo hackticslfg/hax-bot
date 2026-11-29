@@ -8,10 +8,12 @@ import { type ContextDeps, resolveSummaryModel } from "./context/summaries";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { skillMarkdown } from "./exports";
 import { cutText, cutTextEnd, trimEdges } from "./format";
+import type { MachineCaller } from "./machine-hub";
 import { ownTypedSql } from "./message-origin";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { rightHandId } from "./right-hand";
+import { answerOnPlan } from "./router-plan";
 import {
   maySkill,
   type SkillDeps,
@@ -540,8 +542,9 @@ async function appsFor(db: Database, orgId: string, names: string[], agentIds: s
 
 /**
  * "Teach something new": the skill written from the person's words by the workspace's summary model (the right hand's
- * call, through the Model Gateway), or that draft with the change they asked. Nothing is saved: the person reads it,
- * then saves it (`saveSkill`). The draft says which of the chosen agents lack an app it uses.
+ * call, through the Model Gateway), or that draft with the change they asked. A workspace with no key for it writes it
+ * on a plan instead (`answerOnPlan`, given `plans`): the person's own, else the chosen agents'. Nothing is saved: the
+ * person reads it, then saves it (`saveSkill`). The draft says which of the chosen agents lack an app it uses.
  */
 export async function draftSkill(
   deps: ContextDeps,
@@ -554,6 +557,7 @@ export async function draftSkill(
     draft?: Pick<SkillDraft, "name" | "description" | "body">;
     change?: string;
   },
+  plans?: Pick<MachineCaller, "call" | "status">,
 ): Promise<SkillDraft> {
   const membership = await requirePermission(deps.db, actorId, orgId, input.personal ? "read" : "manage_agents");
   if (!input.personal && !can(membership, "manage_agents"))
@@ -563,7 +567,10 @@ export async function draftSkill(
   if (looksLikeSecret(words))
     throw new ValidationError("This looks like a credential, so it can't go in a skill.", "skill.secret");
   const model = await resolveSummaryModel(deps, orgId).catch(() => null);
-  if (!model) throw new ValidationError("No AI model can write it now.", "skill.draft_unavailable");
+  const keyed =
+    model !== null && (await deps.gateway.hasModelCredential({ orgId, model, credentialId: null }).catch(() => false));
+  if (!keyed && !plans) throw new ValidationError("No AI model can write it now.", "skill.draft_unavailable");
+  const agentIds = await activeAgents(deps.db, orgId, input.agentIds ?? []);
   const apps = await teamApps(deps.db, orgId);
   const language = await languageOf(deps.db, actorId);
   const parts = [
@@ -577,22 +584,38 @@ export async function draftSkill(
       `<draft>\nName: ${input.draft.name}\nWhen: ${cutText(input.draft.description, 1024)}\n\n${cutText(input.draft.body, 12000)}\n</draft>`,
       `<change>\n${cutText(input.change.trim(), 2000)}\n</change>`,
     );
-  const result = await deps.gateway.complete({
-    orgId,
-    agentId: await rightHandId(deps.db, orgId),
-    kind: "summary",
-    model,
-    system: DRAFT_SYSTEM,
-    messages: [{ role: "user", content: parts.join("\n\n") }],
-    maxTokens: 3000,
-    effort: "low",
-    outputSchema: DRAFT_SCHEMA,
-  });
   let raw: Record<string, unknown> = {};
-  try {
-    raw = JSON.parse(result.text) as Record<string, unknown>;
-  } catch {
-    throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
+  if (keyed && model) {
+    const result = await deps.gateway.complete({
+      orgId,
+      agentId: await rightHandId(deps.db, orgId),
+      kind: "summary",
+      model,
+      system: DRAFT_SYSTEM,
+      messages: [{ role: "user", content: parts.join("\n\n") }],
+      maxTokens: 3000,
+      effort: "low",
+      outputSchema: DRAFT_SCHEMA,
+    });
+    try {
+      raw = JSON.parse(result.text) as Record<string, unknown>;
+    } catch {
+      throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
+    }
+  } else if (plans) {
+    const answer = await answerOnPlan(
+      { db: deps.db, hub: plans },
+      orgId,
+      { userId: actorId, agentIds },
+      { system: DRAFT_SYSTEM, prompt: parts.join("\n\n"), schema: DRAFT_SCHEMA },
+    );
+    if (answer === "none")
+      throw new ValidationError(
+        "The workspace has no AI to write it: connect a plan or an API key.",
+        "skill.draft_no_ai",
+      );
+    if (answer === "busy") throw new ValidationError("No AI model can write it now.", "skill.draft_unavailable");
+    raw = answer.json;
   }
   const draft = {
     name: kebab(String(raw.name ?? "")) || "new-skill",
@@ -606,7 +629,6 @@ export async function draftSkill(
     throw new ValidationError("The skill couldn't be written. Try again.", "skill.draft_failed");
   validateSkill(draft);
   const named = Array.isArray(raw.apps) ? raw.apps.filter((a): a is string => typeof a === "string").slice(0, 8) : [];
-  const agentIds = await activeAgents(deps.db, orgId, input.agentIds ?? []);
   return { ...draft, apps: await appsFor(deps.db, orgId, named, agentIds) };
 }
 

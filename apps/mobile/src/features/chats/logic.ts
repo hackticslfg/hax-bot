@@ -116,6 +116,12 @@ export function isListedThread(t: Pick<ThreadInfo, "mission" | "title" | "contex
 
 export const threadTitle = (t: Pick<ThreadInfo, "title" | "rootText">) => t.title?.trim() || previewOf(t.rootText);
 
+/**
+ * Two of the server's times (ISO, all written the same way), the later first: compared as plain text, which orders
+ * them as a language's collation does at a fraction of its cost (the home sorts every row on each change).
+ */
+export const latestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+
 export { hiddenAgentIds };
 
 /**
@@ -223,7 +229,7 @@ export function buildConversations(input: {
     });
   }
   return rows.sort((a, b) => {
-    if (a.at && b.at) return b.at.localeCompare(a.at);
+    if (a.at && b.at) return latestFirst(a.at, b.at);
     if (a.at) return -1;
     if (b.at) return 1;
     return rowName(a).localeCompare(rowName(b));

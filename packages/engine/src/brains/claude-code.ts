@@ -724,7 +724,7 @@ export async function recordPlanUsage(
     orgId: string;
     agentId: string;
     runId?: string;
-    kind?: "agent" | "router";
+    kind?: "agent" | "router" | "summary";
     /** The person behind the run (ADR 0141): the row names them and their month counts the API-equivalent. */
     personId?: string | null;
     /** `claude_code` or `codex`. */

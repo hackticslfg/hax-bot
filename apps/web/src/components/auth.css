@@ -515,3 +515,43 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth__line-copy {
   margin-left: -4px;
 }
+/* What a crash leaves under its way out (`CrashFacts`): the report's code, the version, the error's words folded. */
+.auth__facts {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.auth__details {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.auth__details > summary {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.auth__details > summary::-webkit-details-marker {
+  display: none;
+}
+.auth__details > summary:hover {
+  color: var(--ink);
+}
+.auth__details > code {
+  display: block;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

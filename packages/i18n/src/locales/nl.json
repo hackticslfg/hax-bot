@@ -920,7 +920,6 @@
     }
   },
   "onboarding": {
-    "stepsLabel": "Stappen om te beginnen",
     "deleteLink": "Deze werkruimte verwijderen",
     "optionalTag": "optioneel",
     "stepDone": "(klaar)",
@@ -940,63 +939,21 @@
       "theo": "Leuk je te ontmoeten, ik ben Theo. Ik organiseer de taken van het team.",
       "atlas": "Hé, Atlas hier. Ik zorg voor de computers."
     },
-    "progress": {
-      "left_one": "Nog {{count}} stap",
-      "left_other": "Nog {{count}} stappen",
-      "done": "Alles klaar"
-    },
     "flow": {
       "steps": {
         "name": "Naam van de werkruimte",
         "business": "Wat jullie doen",
-        "you": "Over jou",
         "team": "Je team",
-        "plan": "Team aanzetten",
-        "ai": "Een AI koppelen",
-        "people": "Mensen uitnodigen",
-        "namePersonal": "Waarvoor je het gebruikt",
-        "teamPersonal": "Je agents",
-        "planPersonal": "Agents aanzetten",
-        "aiPersonal": "Een AI koppelen"
+        "plan": "Team aanzetten"
       },
       "stepOf": "Stap {{n}} van {{total}}",
       "lodi": {
         "name": "Hoi {{first}}. Ik ben {{name}}. Ik stel het team in zo'n twee minuten met je samen.",
         "business": "Daarmee weet ik wie ik bij het team haal.",
         "team": "Dit is het team dat ik zou samenstellen. Je kunt later alles veranderen.",
-        "teamMade": "Het team staat al. We gaan verder wanneer je wilt.",
-        "teamMadePersonal": "Je agents zijn er al. We gaan verder wanneer je wilt.",
         "plan": "Na het abonnement hoef je alleen nog een AI te koppelen. Ik laat je zien waar.",
-        "planThen": "Zodra het abonnement aanstaat, koppel je op het volgende scherm je AI.",
-        "you": "Voor het team, eerst iets over jou.",
-        "youPersonal": "Voor je agents, eerst iets over jou.",
-        "ask": "Heb je al een team ergens anders? Ik haal het in zijn geheel hierheen.",
-        "start": "Ik heb een team klaar voor wat jullie doen. Of we beginnen met z'n tweeën.",
-        "askPersonal": "Gebruik je al agents ergens anders? Ik haal ze allemaal hierheen.",
-        "bring": "Kopieer het verzoek, plak het in {{app}} en breng het antwoord terug. De rest doe ik.",
-        "bringFiles": "Zet hier neer wat de app heeft geëxporteerd. De rest doe ik.",
-        "bringMcp": "Volg de stappen in de app, dan maakt die de agents hier zelf aan. Ik houd het in de gaten.",
-        "found": "Ik heb je team gevonden. Kijk of iedereen er is.",
-        "foundPersonal": "Ik heb je agents gevonden. Kijk of ze er allemaal zijn.",
-        "ai": "Laatste stap. Kies de AI die je al gebruikt en het team wordt wakker.",
-        "aiPersonal": "Laatste stap. Kies de AI die je al gebruikt en ik word wakker.",
-        "aiThen": "Kies de AI die je al gebruikt en het team wordt wakker. Daarna hoef je alleen nog mensen uit te nodigen.",
-        "aiThenAlone": "Kies de AI die je al gebruikt en ik word wakker. Daarna hoef je alleen nog mensen uit te nodigen.",
-        "connected": "Zo. Roep me in de werkruimte en ik laat je de rest zien.",
-        "connectedThen": "Zo. Je hoeft alleen nog de mensen uit te nodigen met wie je werkt.",
         "people": "Nu de mensen. Geef me hun e-mailadressen en ik stuur de uitnodigingen.",
         "peopleLink": "Nu de mensen. Stuur ze de link en ik laat je elk verzoek zien."
-      },
-      "you": {
-        "title": "Nu over jou",
-        "lead": "Je naam en je foto zijn zichtbaar voor het team en de agents.",
-        "leadPersonal": "Je naam en je foto zijn zichtbaar voor je agents.",
-        "photo": "Je foto",
-        "build": "Avatar maken",
-        "edit": "Avatar bewerken",
-        "upload": "Foto uploaden",
-        "area": "Waar werk je aan?",
-        "areaHint": "Optioneel. Alleen zodat we weten wie agentes.chat gebruikt."
       },
       "area": {
         "options": {
@@ -1009,118 +966,31 @@
           "other": "Iets anders"
         }
       },
-      "preview": {
-        "label": "Je werkruimte, terwijl je antwoordt",
-        "name": "Je werkruimte",
-        "ghost": "Hier verschijnt je team",
-        "ghostPersonal": "Hier verschijnen je agents"
-      },
       "team": {
-        "title": "Je team",
-        "madeLead": "Ze staan al in de werkruimte. Je kunt ze later een voor een aanpassen.",
-        "start": {
-          "title": "Hoe wil je het team beginnen?",
-          "lead": "Je kunt later alles veranderen, er gaat niets verloren.",
-          "template": "Beginnen met een kant-en-klaar team",
-          "templateText_one": "{{count}} agent uit het sjabloon {{template}}, in een eigen kanaal, met de routine al klaar.",
-          "templateText_other": "{{count}} agents uit het sjabloon {{template}}, elk in een eigen kanaal, met de routines al klaar.",
-          "scratch": "Vanaf nul beginnen",
-          "scratchText": "Alleen {{name}}, je rechterhand. Elke agent maak je later, op jouw manier.",
-          "scratchWho": "{{name}} en wie je zelf maakt",
-          "see": "Het kant-en-klare team bekijken",
-          "scratchGo": "Verder met alleen {{name}}"
-        },
-        "ask": {
-          "title": "Heb je al agents in een andere app?",
-          "lead": "Zo ja, dan haal ik het hele team: instructies, skills en routines.",
-          "leadPersonal": "Zo ja, dan haal ik ze allemaal: instructies, skills en routines.",
-          "none": "Ik gebruik er nog geen",
-          "noneText": "Ik stel een team samen voor {{org}} op basis van wat jullie doen.",
-          "noneTextPersonal": "We beginnen met z'n tweeën. Agents komen later, wanneer je wilt.",
-          "from": "Ophalen uit {{app}}",
-          "fresh": "Een nieuw team samenstellen",
-          "freshPersonal": "Doorgaan zonder agents",
-          "skip": "Deze stap overslaan",
-          "skipText": "Je kunt de agents later een voor een aanmaken."
-        },
-        "bring": {
-          "title": "Haal je team uit {{app}}",
-          "titlePersonal": "Haal je agents uit {{app}}",
-          "titleOther": "Haal je team uit een andere app",
-          "titleOtherPersonal": "Haal je agents uit een andere app",
-          "lead": "Het duurt een minuut. Daar verandert niets.",
-          "ask": "Vraag {{app}} om te exporteren",
-          "paste": "Plak het in je chat met {{app}}.",
-          "reply": "Het antwoordt met een JSON: kopieer het hele antwoord en plak het in het veld hieronder.",
-          "field": "Plak hier het antwoord van {{app}}",
-          "placeholder": "De JSON van het antwoord",
-          "read": "Antwoord lezen",
-          "fresh": "Ik stel liever een nieuw team samen"
-        },
-        "found": {
-          "title_one": "{{count}} agent gevonden in {{app}}",
-          "title_other": "{{count}} agents gevonden in {{app}}",
-          "lead": "Ze komen met de instructies, skills en routines die ze al hebben. Je kunt later alles veranderen.",
-          "bring": "Team ophalen",
-          "bringPersonal": "Agents ophalen"
-        }
+        "title": "Je team"
       },
       "plan": {
         "title": "Zet je team aan",
-        "lead": "Je team is klaar. Met het abonnement en een AI begint het vandaag.",
-        "leadAlone": "Met het abonnement en een AI begint je rechterhand vandaag. De andere agents kun je later aanmaken.",
-        "asleep": "Slaapt tot het abonnement",
-        "price": "<b>Abonnement {{name}}</b> · {{price}} per maand",
-        "name": "<b>Abonnement {{name}}</b>",
         "generic": "Een agentes.chat-abonnement",
-        "cancel": "Altijd opzegbaar",
-        "cta": "Team aanzetten",
         "all": "Alle abonnementen bekijken",
-        "skip": "Later aanzetten en eerst de werkruimte bekijken",
-        "next": "Daarna: je AI koppelen.",
-        "titlePersonal": "Zet je agents aan",
-        "leadPersonal": "Met het abonnement en een AI beginnen ze vandaag.",
-        "asleepPersonal": "Slapen tot het abonnement",
-        "ctaPersonal": "Agents aanzetten"
+        "skipTitle": "Doorgaan zonder abonnement?",
+        "skipText": "Zonder abonnement begint {{agent}} niet met werken en wacht de eerste levering. Je kunt later abonneren, in de workspace.",
+        "skipGo": "Doorgaan zonder abonnement"
       },
       "ai": {
-        "titlePersonal": "Koppel een AI zodat je agents kunnen denken",
-        "titleAlone": "Koppel een AI zodat {{name}} kan denken",
+        "title": "Nu de AI waar je al voor betaalt",
+        "lead": "{{name}} denkt ermee, zonder extra kosten hier. Zodra je die koppelt, begint de eerste levering.",
         "later": "Later koppelen",
-        "doneTitle": "Klaar. Het team van {{org}} denkt nu mee.",
-        "doneTitlePersonal": "Klaar. {{name}} denkt nu mee.",
-        "doneLead": "Je {{label}} antwoordt voor alle agents. Je kunt het later per agent veranderen.",
-        "doneLeadAny": "De AI die je hebt gekoppeld antwoordt voor alle agents. Je kunt het later per agent veranderen.",
-        "connected": "Gekoppeld",
-        "enter": "Naar de werkruimte",
-        "awake": "Je team is wakker",
-        "answer_one": "{{names}} antwoordt nu.",
-        "answer_other": "{{names}} antwoorden nu.",
-        "readyPersonal": "Je agents staan klaar",
-        "readyAlone": "{{name}} staat klaar",
-        "wakePersonal": "Alleen nog een AI om wakker te worden.",
-        "awakePersonal": "Je agents zijn wakker",
-        "awakeAlone": "{{name}} is wakker"
+        "skipTitle": "Doorgaan zonder AI?",
+        "skipText": "Zonder AI maakt {{name}} de eerste levering niet en antwoordt niet. Hij wacht tot je er een koppelt.",
+        "skipText_female": "Zonder AI maakt {{name}} de eerste levering niet en antwoordt niet. Zij wacht tot je er een koppelt.",
+        "skipGo": "Doorgaan zonder AI",
+        "connectNow": "Nu koppelen"
       },
-      "people": {
-        "title": "Wie werkt er met je samen?",
-        "lead": "Nodig de mensen van je team uit. Iedereen krijgt een e-mail om mee te doen.",
-        "send": "Uitnodigingen sturen",
-        "later": "Later uitnodigen"
-      },
-      "account": "Je account"
-    },
-    "railValue": {
-      "context": "Geschreven",
-      "skipped": "Overgeslagen",
-      "later": "Later",
-      "on": "Aan",
-      "ai": "Gekoppeld",
-      "invites_one": "{{count}} uitnodiging",
-      "invites_other": "{{count}} uitnodigingen"
+      "account": "Je account",
+      "switchNote": "Je kunt later wisselen zonder iets te verliezen."
     },
     "back": "Terug",
-    "leave": "Terug naar {{name}}",
     "leaveLater": "Terug naar {{name}}, later afmaken",
     "actions": {
       "continue": "Doorgaan",
@@ -1497,6 +1367,13 @@
         "pass": "Als je klaar bent, geef dan je antwoord door aan @{{handle}}: {{instruction}}",
         "passPlain": "Als je klaar bent, geef dan je antwoord door aan @{{handle}}."
       },
+      "one": {
+        "who": "Wie begint?",
+        "later_one": "{{names}} blijft voor later. Neem die mee wanneer je wilt.",
+        "later_other": "{{names}} blijven voor later. Neem ze mee wanneer je wilt.",
+        "laterMany": "De andere {{count}} blijven voor later. Neem ze mee wanneer je wilt.",
+        "bring": "{{name}} meenemen"
+      },
       "choose": {
         "who": "Wie er meekomt",
         "with": "Wat er met ze meekomt",
@@ -1590,7 +1467,6 @@
       "go_other": "{{count}} items importeren",
       "nothingNew": "Dit staat hier allemaal al.",
       "nothingToBring": "Niets hiervan kan mee. Bij elk item staat waarom.",
-      "withTeam": "Het komt binnen als je het team ophaalt.",
       "applying": "Importeren… {{done}} van {{total}}",
       "files": {
         "copy": "De bestanden naar de Drive kopiëren",
@@ -1716,7 +1592,11 @@
     },
     "jev": {
       "title": "Help je agents samenwerken als team",
-      "lead": "Jev, van TypeSafe, neemt snelle beslissingen voor ze."
+      "lead": "agentes.chat werkt het best met Jev, een snel model van TypeSafe dat de kleine beslissingen van het team neemt.",
+      "without": "Zonder hem blijven de agents werken, en roep je elk met @.",
+      "viaOpenRouter": "Liever OpenRouter",
+      "viaTypesafe": "Liever TypeSafe",
+      "later": "Later doen"
     },
     "budget": {
       "title": "Uitgavenlimiet per agent",
@@ -1827,6 +1707,298 @@
     "confirmation": {
       "sent": "We hebben een bevestigingslink gestuurd naar {{email}}.",
       "first": "Al uitgenodigd? Bevestig eerst je e-mailadres."
+    },
+    "ask": {
+      "title": "Vraag om je eerste agent",
+      "titleMember": "Vraag om je agent",
+      "lead": "Je AI kent je werk al. Met agentes.chat gekoppeld vindt hij de taken die je het vaakst herhaalt en stelt voor elke taak een agent voor. Jij kiest waarmee je begint.",
+      "leadPersonal": "Je AI kent je dagelijkse routine al. Met agentes.chat gekoppeld vindt hij de taken die je het vaakst herhaalt, op het werk of daarbuiten, en stelt voor elke taak een agent voor. Jij kiest waarmee je begint.",
+      "apps": "Je assistent",
+      "connect": "Koppel agentes.chat",
+      "connected": "Gekoppeld",
+      "paste": "Plak dit verzoek in een nieuw gesprek",
+      "pasteJson": "Plak dit verzoek in een nieuw gesprek met {{app}}",
+      "copy": "Verzoek kopiëren",
+      "waiting": "Wachten op het voorstel van {{app}}…",
+      "noConnector": "Geen connector? Plak het antwoord",
+      "useConnector": "De connector gebruiken",
+      "answer": "Plak hier het volledige antwoord van {{app}}",
+      "answerPlaceholder": "De JSON waarmee hij antwoordde",
+      "read": "Antwoord lezen",
+      "notJson": "Er staat geen JSON in dit antwoord. Kopieer het hele antwoord en plak het opnieuw.",
+      "later": "Niet nu",
+      "say": "Ik luister. Het voorstel verschijnt hier.",
+      "stuck": "Na een paar minuten nog niets? Controleer of de connector in dat gesprek aan staat en stuur het verzoek opnieuw.",
+      "prompt": {
+        "team": {
+          "open": "Ik wil beginnen met agentes.chat, dat ik hier net heb gekoppeld, met een AI-agent die me terugkerend werk uit handen neemt.",
+          "know": "1. Gebruik, voordat je me iets vraagt, wat je al over me weet: onze eerdere gesprekken, je geheugen en de bestanden en apps waar je toegang toe hebt. Begrijp wat {{org}} doet, voor wie, welke apps we gebruiken en welke taken ik elke week herhaal.",
+          "send": "4. Stuur de 3 opties met de tool propose_first_agents van agentes.chat, samen met een samenvatting in twee of drie zinnen van wat {{org}} doet. Maak niets aan: ik kies waarmee ik begin."
+        },
+        "member": {
+          "open": "Ik ben net lid geworden van de werkruimte van {{org}} op agentes.chat, die ik hier heb gekoppeld, en ik wil beginnen met een AI-agent die me terugkerend werk uit mijn rol in het team uit handen neemt.",
+          "know": "1. Gebruik, voordat je me iets vraagt, wat je al over me weet: onze eerdere gesprekken, je geheugen en de bestanden en apps waar je toegang toe hebt. Begrijp wat mijn rol bij {{org}} is, met wie ik werk, welke apps ik gebruik en welke taken ik elke week herhaal.",
+          "send": "4. Stuur de 3 opties met de tool propose_first_agents van agentes.chat, samen met een samenvatting in twee of drie zinnen van wat ik bij {{org}} doe. Maak niets aan: ik kies waarmee ik begin."
+        },
+        "personal": {
+          "open": "Ik wil beginnen met agentes.chat, dat ik hier net heb gekoppeld, met een AI-agent die me terugkerend werk uit handen neemt, op het werk of daarbuiten.",
+          "know": "1. Gebruik, voordat je me iets vraagt, wat je al over me weet: onze eerdere gesprekken, je geheugen en de bestanden en apps waar je toegang toe hebt. Begrijp wat ik doe, hoe mijn week eruitziet, welke apps ik gebruik en welke taken ik herhaal.",
+          "send": "4. Stuur de 3 opties met de tool propose_first_agents van agentes.chat, samen met een samenvatting over mij in twee of drie zinnen. Maak niets aan: ik kies waarmee ik begin."
+        },
+        "interview": "2. Als er iets belangrijks ontbreekt, interview me dan: één vraag tegelijk, hooguit 3, te beginnen met de vraag die de aanbeveling het meest verandert. Als ik een antwoord niet weet, ga dan verder met je beste inschatting en zeg welke dat was.",
+        "design": "3. Kies de 3 terugkerende taken die me de meeste tijd kosten. Ontwerp voor elke taak een agent zoals een vacature: een korte naam, de rol, 3 verantwoordelijkheden (wat hij zelf doet, wanneer hij draait en wanneer hij me erbij haalt), de apps die hij nodig heeft, zijn routine met dag en tijd en wat hij op de eerste dag al kan opleveren. Zet ze op volgorde van de taak die me de meeste tijd kost naar die met de minste, en zeg in één zin, op basis van wat je zag, waarom je elke taak koos.",
+        "json": {
+          "team": "Ik wil beginnen met agentes.chat, met een AI-agent die me terugkerend werk uit handen neemt.",
+          "member": "Ik ben net lid geworden van de werkruimte van {{org}} op agentes.chat en ik wil beginnen met een AI-agent die me terugkerend werk uit mijn rol in het team uit handen neemt.",
+          "personal": "Ik wil beginnen met agentes.chat, met een AI-agent die me terugkerend werk uit handen neemt, op het werk of daarbuiten.",
+          "cron": "Geef ook de dag en tijd van elke routine als cron met 5 velden, in mijn tijdzone.",
+          "send": "4. Antwoord alleen met een JSON in dit formaat, zonder tekst ervoor of erna:",
+          "example": "{\"about\":\"…\",\"options\":[{\"name\":\"…\",\"role\":\"…\",\"why\":\"…\",\"tasks\":[\"…\",\"…\",\"…\"],\"apps\":[\"…\"],\"routine\":{\"title\":\"…\",\"schedule\":\"elke maandag om 8:00\",\"cron\":\"0 8 * * 1\",\"prompt\":\"…\"},\"today\":[\"…\",\"…\"],\"instructions\":\"…\"}]}"
+        }
+      }
+    },
+    "areas": {
+      "title": "Wat gaat je eerste agent doen?",
+      "lead": "Kies één taak. Meer agents maak je later.",
+      "other": "Iets anders",
+      "otherLine": "Maak je agent en kies de apps",
+      "ask": "Je AI vragen",
+      "askLine": "Je AI stelt de eerste agent voor. Of haal agents op uit een andere app.",
+      "askLineAlone": "Je AI stelt de eerste agent voor op basis van wat je al doet.",
+      "askTitle": "Vraag je AI om je eerste agent",
+      "startTitle": "Begin met wat je al gebruikt",
+      "startAi": "Je AI",
+      "startAiLine": "Stelt de eerste agent voor op basis van wat je al doet",
+      "startApps": "Agents uit een andere app",
+      "startAppsLine": "Haalt de agents op met hun instructies en routines",
+      "startMoreAi": "Een andere AI",
+      "startMoreApp": "Een andere app",
+      "startMore": "{{names}} en meer",
+      "place": "{{name}} · {{zone}}",
+      "change": "Wijzigen",
+      "changeTitle": "Naam en tijdzone",
+      "list": {
+        "support": {
+          "title": "Klantenservice",
+          "line": "Beantwoordt e-mails en tickets van klanten",
+          "role": "Klantenservice",
+          "heading": "{{name}}, voor de klantenservice",
+          "does": "Beantwoordt e-mails en tickets van klanten, met voor elk een concept klaar. Niets gaat de deur uit zonder je akkoord.",
+          "connect": "Koppel waar klanten je schrijven",
+          "today": "de e-mails die een antwoord nodig hebben",
+          "working": "{{name}} leest je e-mails",
+          "instructions": "Je zorgt voor de klantenservice: je leest e-mails en tickets van klanten, zoekt uit wat een antwoord nodig heeft en zet voor elk een concept klaar. Er wordt niets verstuurd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Lees de e-mails van de afgelopen 7 dagen, zeg hoeveel er een antwoord nodig hebben en zet een concept klaar voor die van vandaag."
+        },
+        "sales": {
+          "title": "Verkoop",
+          "line": "Volgt nieuwe leads en vastgelopen deals op",
+          "role": "Verkoop",
+          "heading": "{{name}}, voor de verkoop",
+          "does": "Volgt nieuwe leads en vastgelopen deals op, met voor elk het volgende bericht klaar. Niets gaat de deur uit zonder je akkoord.",
+          "connect": "Koppel waar je klanten zitten",
+          "today": "de deals die aandacht nodig hebben",
+          "working": "{{name}} bekijkt je deals",
+          "instructions": "Je zorgt voor de verkoop: je volgt nieuwe leads en vastgelopen deals op en zet voor elk het volgende bericht klaar. Er wordt niets verstuurd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Bekijk nieuwe leads en deals die al meer dan 7 dagen stilliggen, zeg hoeveel er aandacht nodig hebben en zet het volgende bericht klaar voor de belangrijkste."
+        },
+        "finance": {
+          "title": "Financiën",
+          "line": "Meldt betalingen met een probleem",
+          "role": "Financiën",
+          "heading": "{{name}}, voor de financiën",
+          "does": "Vindt betalingen met een probleem en zet de herinnering voor de klant klaar. Niets gaat de deur uit zonder je akkoord.",
+          "connect": "Koppel waar je betalingen binnenkomen",
+          "today": "een lijst van de betalingen met een probleem",
+          "working": "{{name}} bekijkt je betalingen",
+          "instructions": "Je zorgt voor de financiën: je vindt betalingen die mislukt of te laat zijn en zet voor elke klant de herinnering klaar. Er wordt niets verstuurd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Bekijk de betalingen van de afgelopen 7 dagen, zeg hoeveel er mislukt of te laat zijn en zet voor elke klant de herinnering klaar."
+        },
+        "marketing": {
+          "title": "Marketing",
+          "line": "Vindt wat mensen over het bedrijf zeggen, en ideeën voor content",
+          "role": "Marketing",
+          "heading": "{{name}}, voor de marketing",
+          "does": "Vindt wat mensen online over {{org}} zeggen en brengt wat een antwoord nodig heeft.",
+          "connect": "Hij begint al op het web. Koppel apps om verder te gaan",
+          "connect_female": "Zij begint al op het web. Koppel apps om verder te gaan",
+          "today": "een overzicht van wat mensen online over {{org}} zeggen",
+          "working": "{{name}} zoekt wat mensen over {{org}} zeggen",
+          "instructions": "Je zorgt voor de marketing: je vindt wat mensen online en op sociale media over {{org}} zeggen, brengt wat een antwoord nodig heeft en stelt ideeën voor content voor. Er wordt niets gepubliceerd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Zoek wat mensen de afgelopen 7 dagen online over {{org}} zeiden, zeg wat een antwoord nodig heeft en kom met 3 ideeën voor content."
+        },
+        "day": {
+          "title": "Mijn dag",
+          "line": "E-mails, afspraken en taken van vandaag",
+          "role": "Je dag",
+          "heading": "{{name}}, voor je dag",
+          "does": "Zet elke ochtend de e-mails, afspraken en taken van vandaag in één overzicht.",
+          "connect": "Koppel waar je je dagen plant",
+          "today": "het overzicht van je dag",
+          "working": "{{name}} zet je dag op een rij",
+          "instructions": "Je zorgt voor de dag van degene die je de opdracht gaf: elke ochtend zet je de e-mails die een antwoord nodig hebben, de afspraken en de taken van vandaag in één kort overzicht.",
+          "task": "Maak het overzicht van vandaag: de afspraken, de taken met een deadline en de e-mails die een antwoord nodig hebben."
+        },
+        "tech": {
+          "title": "Ontwikkeling",
+          "line": "Vindt PRs die op review wachten en nieuwe fouten",
+          "role": "Ontwikkeling",
+          "heading": "{{name}}, voor de ontwikkeling",
+          "does": "Vindt de PRs die op review wachten en de nieuwe fouten, en zegt wat je het eerst moet bekijken.",
+          "connect": "Koppel waar het team werkt",
+          "today": "de PRs en fouten die aandacht nodig hebben",
+          "working": "{{name}} bekijkt de PRs en fouten",
+          "instructions": "Je zorgt voor de ontwikkeling: je vindt de PRs die op review wachten en de nieuwe fouten, en zegt waar het team het eerst naar moet kijken. Er wordt niets veranderd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Zet de PRs die op review wachten en de nieuwe fouten van de afgelopen 7 dagen op een rij, en zeg wat het eerst bekeken moet worden."
+        },
+        "life": {
+          "title": "Leven op orde",
+          "line": "Agenda, herinneringen en rekeningen",
+          "role": "Leven op orde",
+          "heading": "{{name}}, om je leven op orde te houden",
+          "does": "Zet de afspraken, taken en e-mails van vandaag in één overzicht.",
+          "connect": "Koppel waar je je dagen plant",
+          "today": "het overzicht van je dag",
+          "working": "{{name}} zet je dag op een rij",
+          "instructions": "Je houdt het leven van degene die je de opdracht gaf op orde: agenda, herinneringen en rekeningen. Elke ochtend zet je de afspraken, taken en e-mails van vandaag in één overzicht.",
+          "task": "Maak het overzicht van vandaag: de afspraken, de taken, de e-mails die een antwoord nodig hebben en de rekeningen die deze week betaald moeten worden."
+        },
+        "freelance": {
+          "title": "Voor mezelf werken",
+          "line": "Klanten, facturen en agenda",
+          "role": "Werk",
+          "heading": "{{name}}, voor je werk",
+          "does": "Houdt je klanten, facturen en agenda bij en zegt waar je vandaag nodig bent.",
+          "connect": "Koppel waar je werkt",
+          "today": "een overzicht van wat jouw aandacht nodig heeft",
+          "working": "{{name}} bekijkt je klanten",
+          "instructions": "Je zorgt voor het werk van degene die je de opdracht gaf en voor zichzelf werkt: klanten, facturen en agenda. Je meldt wat aandacht nodig heeft en zet klaar wat al klaargezet kan worden. Er wordt niets verstuurd zonder akkoord van degene die je de opdracht gaf.",
+          "task": "Bekijk de e-mails van klanten, de openstaande facturen en de agenda van deze week, en zeg wat vandaag aandacht nodig heeft."
+        },
+        "study": {
+          "title": "Studie en ideeën",
+          "line": "Studieplan, herhalingen en schrijven",
+          "role": "Studie",
+          "heading": "{{name}}, voor je studie",
+          "does": "Maakt je studieplan, herinnert je aan herhalingen en helpt je je ideeën te ordenen.",
+          "connect": "Koppel waar je aantekeningen staan",
+          "today": "het studieplan voor de week",
+          "working": "{{name}} maakt je plan",
+          "instructions": "Je zorgt voor de studie en ideeën van degene die je de opdracht gaf: je maakt het studieplan, herinnert aan herhalingen en helpt ordenen wat diegene schrijft.",
+          "task": "Lees de recente aantekeningen, maak het studieplan voor deze week en zeg wat het eerst herhaald moet worden."
+        },
+        "travel": {
+          "title": "Reizen",
+          "line": "Reizen tot in de details gepland",
+          "role": "Reizen",
+          "heading": "{{name}}, voor je reizen",
+          "does": "Houdt boekingen, tijden en wat er voor elke reis nog ontbreekt op één plek bij.",
+          "connect": "Koppel waar je boekingen binnenkomen",
+          "today": "een overzicht van wat er nog ontbreekt voor je volgende reizen",
+          "working": "{{name}} bekijkt je reizen",
+          "instructions": "Je zorgt voor de reizen van degene die je de opdracht gaf: je verzamelt boekingen, vluchten en tijden en meldt wat er voor elke reis nog ontbreekt.",
+          "task": "Zoek de boekingen en reizen in de komende 60 dagen en zeg wat er voor elke reis nog ontbreekt."
+        },
+        "home": {
+          "title": "Thuis",
+          "line": "Boodschappen, klusjes en rekeningen",
+          "role": "Thuis",
+          "heading": "{{name}}, voor je huishouden",
+          "does": "Houdt de boodschappenlijst, de klusjes en de rekeningen van de maand bij.",
+          "connect": "Koppel waar je lijsten staan",
+          "today": "een overzicht van wat het huis deze week nodig heeft",
+          "working": "{{name}} bekijkt je huishouden",
+          "instructions": "Je zorgt voor het huishouden van degene die je de opdracht gaf: boodschappenlijst, klusjes en de rekeningen van de maand. Je herinnert aan wat betaald moet worden en wat er ontbreekt.",
+          "task": "Bekijk de lijsten en de agenda en zeg wat het huis deze week nodig heeft: boodschappen, klusjes en rekeningen die betaald moeten worden."
+        },
+        "health": {
+          "title": "Gezondheid",
+          "line": "Sporten en eten",
+          "role": "Gezondheid",
+          "heading": "{{name}}, voor je gezondheid",
+          "does": "Plant de trainingen en maaltijden van de week in je agenda en herinnert je op het juiste moment.",
+          "connect": "Koppel waar je agenda staat",
+          "today": "je trainingsschema voor de week",
+          "working": "{{name}} plant je week",
+          "instructions": "Je zorgt voor de gezondheid van degene die je de opdracht gaf: sporten en eten. Je plant de week in de agenda en herinnert op het juiste moment.",
+          "task": "Bekijk de agenda van deze week en stel tijden voor trainingen en maaltijden voor."
+        }
+      }
+    },
+    "meet": {
+      "eyebrow": "{{step}} · Je eerste agent",
+      "eyebrowAlone": "Je eerste agent",
+      "apps": "Koppel de apps waarin hij werkt",
+      "apps_female": "Koppel de apps waarin zij werkt",
+      "connect": "Koppelen",
+      "connected": "Gekoppeld",
+      "account": "{{account}} · {{when}}",
+      "customTitle": "Maak je agent",
+      "name": "Naam",
+      "does": "Wat doet je agent?",
+      "appsUsed": "Apps die hij gebruikt",
+      "search": "Apps zoeken"
+    },
+    "hire": {
+      "the": "{{name}}",
+      "title": "Het team van {{org}} begint met {{agent}}",
+      "titlePersonal": "Je agents beginnen met {{agent}}",
+      "lead": "Vandaag levert hij {{today}}.",
+      "lead_female": "Vandaag levert zij {{today}}.",
+      "leadAny": "Hij begint vandaag aan zijn eerste levering.",
+      "leadAny_female": "Zij begint vandaag aan haar eerste levering.",
+      "plan": "Abonnement {{name}}",
+      "perMonth": "per maand",
+      "fine_one": "Onbeperkt veel agents en tot {{count}} persoon. Opzeggen met één klik.",
+      "fine_other": "Onbeperkt veel agents en tot {{count}} mensen. Opzeggen met één klik.",
+      "finePersonal": "Onbeperkt veel agents, alleen voor jou. Opzeggen met één klik.",
+      "fineAny": "Onbeperkt veel agents. Opzeggen met één klik.",
+      "later": "Niet nu",
+      "subscribe": "Abonnement {{name}} nemen",
+      "subscribeAny": "Abonnement nemen"
+    },
+    "celebrate": {
+      "say": "Hoi {{first}}. We beginnen vandaag.",
+      "sayAny": "Hoi, we beginnen vandaag.",
+      "eyebrow": "Team van {{org}} · sinds {{date}}",
+      "eyebrowPersonal": "Je agents · sinds {{date}}",
+      "title": "Welkom in het team van {{org}}",
+      "titlePersonal": "Welkom in je team",
+      "you": "Jij",
+      "lead": "{{you}} en {{agent}}, de eerste van het team. Vanaf vandaag samen aan het werk, dag en nacht.",
+      "leadNoPlan": "{{you}} en {{agent}}, de eerste van het team. Vanaf vandaag samen aan het werk.",
+      "leadPersonal": "{{you}} en {{agent}}, je eerste agent. Vanaf vandaag zorgen jullie samen voor je dagen.",
+      "plan": "Abonnement {{name}} actief",
+      "planAny": "Abonnement actief",
+      "planLater": "Abonnement {{name}} nemen",
+      "planLaterAny": "Een abonnement nemen",
+      "aiDone": "{{label}} gekoppeld",
+      "aiDoneAny": "AI gekoppeld",
+      "connect": "De AI koppelen",
+      "working": "{{name}} werkt aan de eerste levering",
+      "workingLine": "De eerste levering komt over een paar minuten.",
+      "waiting": "De eerste levering van {{name}}",
+      "enter": "De werkruimte verkennen",
+      "download": "Teamfoto downloaden",
+      "downloadPersonal": "Foto van je team downloaden",
+      "yourPhoto": "Je foto wijzigen",
+      "photoFile": "team-{{slug}}.png",
+      "photoFileAny": "teamfoto.png",
+      "photoFilePersonal": "mijn-team.png",
+      "photoFailed": "De foto kon niet worden gemaakt. Probeer het opnieuw."
+    },
+    "member": {
+      "title": "Welkom bij {{org}}, {{first}}",
+      "titleNoName": "Welkom bij {{org}}",
+      "titlePersonal": "Welkom, {{first}}",
+      "titleNoNamePersonal": "Welkom",
+      "intro": "Hier brengt iedereen de agent mee die een eigen probleem oplost.",
+      "noPermission": "Vraag een beheerder om toestemming om agents te maken, zodat je je agent kunt maken.",
+      "enter": "{{org}} openen",
+      "enterPersonal": "De werkruimte openen",
+      "later": "Nu niet, {{org}} openen",
+      "laterPersonal": "Nu niet, de werkruimte openen",
+      "laterShort": "Niet nu"
     }
   },
   "desktopNotice": {
@@ -2320,6 +2492,8 @@
     "missionsWaiting_one": "{{count}} missie wacht op jou",
     "missionsWaiting_other": "{{count}} missies wachten op jou",
     "threads": "Threads",
+    "resizeSidebar": "Breedte van de zijbalk",
+    "resizeSidebarHint": "Sleep om de breedte te wijzigen. Dubbelklik om terug te gaan naar de standaardbreedte.",
     "routines": "Routines",
     "team": "Team",
     "dashboards": "Dashboards",
@@ -2431,7 +2605,8 @@
     "invited": "Uitnodiging verstuurd",
     "invitedTip": "{{email}} heeft de uitnodiging nog niet geaccepteerd",
     "agentTag": "AI",
-    "agentTip": "AI-agent"
+    "agentTip": "AI-agent",
+    "noMessages": "Nog geen berichten"
   },
   "sidebarColumn": {
     "label": "Tools",
@@ -2882,6 +3057,11 @@
     "nameTaken": "Er is al een #{{name}}.",
     "nameTakenPersonal": "Er is al een groepsgesprek met de naam ‘{{name}}’.",
     "generalName": "#general houdt zijn naam.",
+    "duplicate": "Kanaal dupliceren",
+    "duplicated": "#{{channel}} gemaakt met dezelfde instellingen.",
+    "duplicatedPersonal": "‘{{channel}}’ gemaakt met dezelfde instellingen.",
+    "duplicatedLeft_one": "1 agent of recht is weggelaten: alleen de eigenaar of een admin kan het toevoegen.",
+    "duplicatedLeft_other": "{{count}} agents of rechten zijn weggelaten: alleen hun eigenaars of een admin kunnen ze toevoegen.",
     "archive": "Kanaal archiveren",
     "archived": "#{{channel}} gearchiveerd. Het gesprek blijft bewaard.",
     "archivedPersonal": "‘{{channel}}’ gearchiveerd. Het gesprek blijft bewaard.",
@@ -4004,6 +4184,14 @@
     "switchAi": "AI van {{name}} wijzigen"
   },
   "actionCard": {
+    "proxy": {
+      "title": "De proxy {{proxy}} gebruiken",
+      "save": "Opslaan",
+      "for": "Voor {{where}}",
+      "everyComputer": "alle computers van de workspace",
+      "saved": "{{proxy}} opgeslagen voor {{where}}",
+      "adminOnly": "Een admin slaat het op"
+    },
     "connect_ai": {
       "title": "Koppel een AI voor {{agents}}",
       "title_claude": "Koppel een Claude-abonnement voor {{agents}}",
@@ -4015,7 +4203,12 @@
     "connect_app": {
       "title": "{{name}} koppelen",
       "mcp": "Een MCP-server toevoegen",
-      "adminOnly": "Een admin koppelt het"
+      "adminOnly": "Een admin koppelt het",
+      "whoCan": "Wie het koppelt: {{names}}",
+      "signIn_oauth": "Inloggen met een account",
+      "signIn_key": "Vraagt om een API-sleutel",
+      "signIn_open": "Geen inloggen nodig",
+      "scopes": "Vraagt om: {{scopes}}"
     },
     "invite": {
       "title_one": "{{count}} persoon uitnodigen",
@@ -5587,6 +5780,7 @@
       "adminAskCreate": "<b>{{name}}</b> vraagt om agents te mogen maken",
       "adminAskWebhook": "<b>{{name}}</b> vraagt je de {{service}}-webhook voor routines in te stellen",
       "adminAskVoice": "<b>{{name}}</b> vraagt je spraakberichten aan te zetten",
+      "adminAskConnector": "<b>{{name}}</b> vraagt je {{service}} te koppelen",
       "invitationAccepted": "<b>{{name}}</b> heeft je uitnodiging geaccepteerd en doet mee in {{org}}",
       "invitationAcceptedAny": "<b>{{name}}</b> heeft je uitnodiging geaccepteerd",
       "reaction_one": "<b>{{names}}</b> heeft op je bericht gereageerd",
@@ -6902,6 +7096,14 @@
     }
   },
   "agentSetup": {
+    "rest": {
+      "title": "{{names}} meenemen",
+      "titleMany": "De andere {{count}} meenemen",
+      "desc_one": "De andere uit {{app}}, met zijn routines en skills.",
+      "desc_other": "De andere {{count}} uit {{app}}, elk met zijn routines en skills.",
+      "action": "Meenemen",
+      "later": "Niet nu"
+    },
     "greeting": "Hoi {{person}}. Ik ben {{name}}.",
     "greeting_female": "Hoi {{person}}. Ik ben {{name}}.",
     "greetingRole": "Hoi {{person}}. Ik ben {{name}}, de nieuwe {{role}}-agent.",
@@ -7804,7 +8006,8 @@
       "memberHint": "Wat iedereen kan doen",
       "member": "zit al in {{org}}",
       "memberPersonal": "al hier",
-      "invited": "al uitgenodigd"
+      "invited": "al uitgenodigd",
+      "sent": "uitgenodigd"
     },
     "dialog": {
       "title": "Uitnodigen voor {{org}}",
@@ -8136,6 +8339,8 @@
     "crashTitle": "Er ging iets mis",
     "crashText": "Herlaad de pagina om verder te gaan.",
     "supportCode": "Code voor support",
+    "appVersion": "Versie {{version}}",
+    "crashDetails": "Details",
     "unreachableTitle": "agentes.chat is niet bereikbaar",
     "unreachableText": "Misschien wordt het opnieuw opgestart. Deze pagina opent vanzelf zodra het weer werkt.",
     "offlineTitle": "Je bent offline",
@@ -11299,7 +11504,8 @@
         "toolOff": "{{program}} is nog niet toegestaan op {{computer}}. Dat ligt aan ons: probeer het later opnieuw.",
         "preparing": "{{computer}} wordt klaargemaakt. Dit verandert vanzelf als het klaar is.",
         "stuck": "{{program}} is nog niet klaar op {{computer}}, en dit verandert niet vanzelf. Gebruik voorlopig een API-sleutel en probeer dit abonnement later opnieuw.",
-        "away": "{{computer}} is langer weg dan een herstart duurt. Gebruik voorlopig een API-sleutel en probeer dit abonnement later opnieuw."
+        "away": "{{computer}} is langer weg dan een herstart duurt. Gebruik voorlopig een API-sleutel en probeer dit abonnement later opnieuw.",
+        "notInstalled": "{{program}} is niet geïnstalleerd op {{computer}}. Dat ligt aan ons, niet aan je abonnement. Gebruik voorlopig een API-sleutel en probeer dit abonnement later opnieuw."
       }
     },
     "done": {
@@ -16445,6 +16651,14 @@
     "teamProposal": {
       "undoExpired": "Er is meer dan een dag verstreken sinds dit team is gemaakt, dus het kan hier niet ongedaan worden gemaakt. Archiveer de agents op hun pagina's."
     },
+    "firstAgents": {
+      "needsAdmin": "Voor agents maken in deze werkruimte is een beheerder nodig. Vraag een beheerder om hem voor je te maken.",
+      "invalid": "Dit antwoord heeft niet het gevraagde formaat. Kopieer het verzoek opnieuw en plak het hele antwoord van je AI.",
+      "picking": "Deze agent wordt al gemaakt. Wacht even.",
+      "rateLimited": "Te veel pogingen voor nu. Probeer het zo opnieuw.",
+      "kept": "Je eerste agent is al gemaakt, dus deze is niet gemaakt.",
+      "failed": "De agent is niet gemaakt. Probeer het opnieuw."
+    },
     "proposal": {
       "changed": "Dit is gewijzigd nadat het werd toegepast: pas het met de hand aan.",
       "notApplied": "Deze wijziging is niet toegepast, dus er valt niets ongedaan te maken.",
@@ -16653,6 +16867,9 @@
       "notOwner": "Alleen wie deze computer heeft gekoppeld zet de tools aan. Vraag het die persoon.",
       "askSelf": "Het is jouw computer: zet het aan met de knop.",
       "adminAskSelf": "Dat kun je hier zelf doen.",
+      "proxyInvalid": "Gebruik een proxyadres zoals socks5://gebruiker:wachtwoord@host:1080 of http://host:3128.",
+      "proxyForbidden": "Alleen wie deze computer heeft gekoppeld, of een admin, stelt de proxy in.",
+      "proxySourceGone": "Het bericht met het proxyadres is weg. Stuur het opnieuw.",
       "accountMethodUnsupported": "Deze computer kan Claude nog niet op deze manier koppelen. Werk het agentes.chat-programma erop bij, of gebruik een API-sleutel.",
       "windowsOneGemini": "Op Windows gebruikt een computer één Gemini-account tegelijk. Verwijder het andere Gemini-account van deze computer om met dit account in te loggen.",
       "brainUnavailable": "Deze AI is nog niet ingesteld op {{computer}}. Stel hem daar in, of kies een andere.",
@@ -16690,6 +16907,7 @@
       "noPendingUpdate": "Er wacht geen update van deze skill.",
       "pickedTwice": "Twee van de gekozen skills heten {{name}}. Kies er maar één.",
       "draftUnavailable": "Er is nu geen AI-model dat de skill kan schrijven. Probeer het zo nog eens.",
+      "draftNoAi": "De workspace heeft nog geen AI om de skill te schrijven. Koppel een abonnement of een API-sleutel.",
       "draftFailed": "De skill kon niet worden geschreven. Probeer het opnieuw.",
       "draftEmpty": "Vertel hoe het werk gedaan wordt.",
       "changeEmpty": "Zeg wat er anders moet.",
@@ -16776,6 +16994,29 @@
     "feedback": {
       "filesGone": "Een bestand dat je hebt toegevoegd is weg. Voeg het opnieuw toe.",
       "filesPending": "Er wachten te veel bestanden om verstuurd te worden. Verstuur of verwijder er een paar en probeer het opnieuw."
+    }
+  },
+  "agentProxy": {
+    "title": "Proxy voor agents",
+    "uses": "Agents gaan naar buiten via {{proxy}}",
+    "usesWorkspace": "Agents gaan naar buiten via de proxy van de workspace, {{proxy}}",
+    "none": "Geen proxy: agents gaan via het geleende internet van iemand naar buiten als dat er is, anders via de gewone weg.",
+    "noneWorkspace": "Geen proxy voor alle computers. Elke computer kan op zijn eigen pagina ook een eigen hebben.",
+    "withSignIn": "met gebruiker en wachtwoord",
+    "order": "De volgorde: de proxy van deze computer, anders die van de workspace, dan het geleende internet van iemand, dan de gewone weg. Zolang er een proxy is ingesteld, gaan browsers en websites van agents alleen daarlangs: valt hij uit, dan mislukken die sites tot hij terug is of verwijderd.",
+    "address": "Proxyadres",
+    "example": "socks5://gebruiker:wachtwoord@host:1080",
+    "replace": "Nieuw proxyadres",
+    "addressHint": "HTTP, HTTPS of SOCKS5, met gebruiker en wachtwoord erin als dat nodig is. Versleuteld bewaard: alleen host en poort worden weer getoond.",
+    "save": "Opslaan",
+    "test": "Testen",
+    "remove": "Verwijderen",
+    "exit": "Agents komen naar buiten op {{ip}}",
+    "exitIn": "Agents komen naar buiten op {{ip}}, in {{country}}",
+    "failed": {
+      "unreachable": "De proxy was niet bereikbaar. Controleer host en poort.",
+      "auth": "De proxy weigerde de gebruiker of het wachtwoord.",
+      "refused": "De proxy antwoordde maar bereikte de testsite niet."
     }
   },
   "machines": {
@@ -18570,6 +18811,10 @@
         "textMd": "Standaard",
         "textLg": "Groot",
         "textXl": "Groter",
+        "list": "Lijst met gesprekken",
+        "listHelp": "Hoe personen en agents in de zijbalk staan: met het laatste bericht onder de naam, of op één regel",
+        "list_detailed": "Uitgebreid",
+        "list_compact": "Beknopt",
         "sample": {
           "ask": "Hoeveel nog?",
           "answer": "Nog 14. Zal ik het laten weten?",
@@ -19146,7 +19391,13 @@
       "queued": "in de wachtrij",
       "failed": "niet afgemaakt",
       "stopped": "gestopt",
-      "step": "stap {{current}} van {{total}}"
+      "step": "stap {{current}} van {{total}}",
+      "failedGroup_one": "{{count}} agent is niet klaar gekomen",
+      "failedGroup_other": "{{count}} agents zijn niet klaar gekomen",
+      "failedGroupWhy_one": "{{count}} agent is niet klaar gekomen: {{why}}",
+      "failedGroupWhy_other": "{{count}} agents zijn niet klaar gekomen: {{why}}",
+      "noAi": "geen AI beschikbaar",
+      "hide": "Verbergen"
     },
     "duration": {
       "minutes_one": "{{count}} min",
@@ -19842,12 +20093,14 @@
       "redacted": "[verwijderd: leek op inloggegevens of een sleutel]",
       "action_connect_ai": "AI koppelen",
       "action_connect_app": "{{name}} koppelen",
+      "action_proxy": "De proxy {{name}} gebruiken",
       "action_add_mcp": "Een MCP-server toevoegen",
       "action_invite_people": "Mensen uitnodigen",
       "action_install_skill": "Een skill installeren",
       "action_update_skills": "Skills bijwerken",
       "action_approvals": "Goedkeuringen die op jou wachten",
       "welcome_member": "Je bent net bij {{org}} gekomen. **Waar houd je je hier mee bezig?** Vertel het me en ik stel samen met jou je eerste agent in.",
+      "welcome_member_agent": "Je bent net bij {{org}} gekomen, en je eerste agent zit al in het team. Als je me nodig hebt, roep me gewoon.",
       "action_open_page": "Een scherm openen",
       "action_voice_setup": "Spraakberichten aanzetten",
       "calendar_proposal": "Voorstel voor een afspraak: {{title}}",
@@ -20147,6 +20400,10 @@
     "offer_open_page": {
       "label": "Aanbieden een scherm te openen",
       "description": "Plaatst een kaart met een knop die een scherm van de app opent, zoals facturering, rollen of de pagina van een agent."
+    },
+    "offer_proxy": {
+      "label": "Aanbieden een proxy te gebruiken",
+      "description": "Plaatst een kaart die een door iemand getypte proxy opslaat, voor de agents van de workspace of van één computer."
     },
     "offer_voice_setup": {
       "label": "Aanbieden om spraakberichten aan te zetten",
@@ -22512,23 +22769,175 @@
     }
   },
   "arrival": {
-    "beta": {
-      "word": "BETA",
-      "title": "Je bent er vroeg bij. Fijn dat je er bent.",
-      "text": "agentes.chat is in bèta: je kunt er al echt mee werken, en we schaven er nog aan.",
-      "weekly": {
-        "title": "Het wordt elke week beter",
-        "text": "Nieuwe dingen en verbeteringen komen voortdurend uit."
+    "welcome": {
+      "stepOf": "Stap {{n}} van {{total}}",
+      "next": "Volgende",
+      "start": "Aan de slag",
+      "hello": {
+        "title": "Welkom bij {{org}}, {{first}}",
+        "titleNoName": "Welkom bij {{org}}",
+        "titlePersonal": "Welkom, {{first}}",
+        "titleNoNamePersonal": "Welkom",
+        "text": "Hier werken jullie en de agents samen, overdag en 's nachts. In een minuut het belangrijkste.",
+        "textPersonal": "Hier werken jij en je agents samen, overdag en 's nachts. In een minuut het belangrijkste.",
+        "say": "Hoi {{first}}. Ik ben {{name}}, de HR van de agents.",
+        "sayNoName": "Hoi, ik ben {{name}}, de HR van de agents."
       },
-      "fails": {
-        "title": "Soms gaat er iets mis",
-        "text": "Als het vastloopt of er vreemd uitziet, ligt dat aan ons, niet aan jou."
+      "computer": {
+        "title": "Elke agent heeft een eigen computer",
+        "text": "Daarop openen ze sites, gebruiken ze apps en voeren ze code uit, helemaal zelf. Wanneer je wilt, kijk je live mee of neem je het over.",
+        "tab": "Taken",
+        "rows": {
+          "a": {
+            "name": "Klant antwoorden",
+            "when": "Gisteren",
+            "state": "Te laat"
+          },
+          "b": {
+            "name": "Weekrapport",
+            "when": "Vandaag",
+            "state": "Te doen"
+          },
+          "c": {
+            "name": "Prijzen bijwerken",
+            "when": "9:00",
+            "state": "Klaar"
+          }
+        },
+        "say": "Eén antwoord is te laat. Het concept wacht op je akkoord.",
+        "tabPersonal": "Rekeningen van deze maand",
+        "rowsPersonal": {
+          "a": {
+            "name": "Stroom",
+            "amount": "€ 89",
+            "state": "Vandaag te betalen"
+          },
+          "b": {
+            "name": "Telefoon",
+            "amount": "€ 45",
+            "state": "Over 5 dagen"
+          },
+          "c": {
+            "name": "Huur",
+            "amount": "€ 1.400",
+            "state": "Betaald"
+          }
+        },
+        "sayPersonal": "De stroomrekening moet vandaag betaald worden. De betaling wacht op je akkoord."
       },
-      "feedback": {
-        "title": "Jouw feedback bepaalt wat er komt",
-        "text": "Vertel ons wat er ontbrak of in de weg zat. We lezen alles."
+      "channels": {
+        "title": "Elk onderwerp in een eigen kanaal",
+        "titlePersonal": "Elk onderwerp in een eigen gesprek",
+        "text": "Schrijf zoals je iemand uit het team zou schrijven. Wie verstand heeft van het onderwerp antwoordt, mens of agent. Wil je een agent spreken, noem hem dan gewoon bij naam.",
+        "textPersonal": "Schrijf zoals je iemand zou schrijven die je vertrouwt. Elke agent zorgt voor zijn onderwerp, en wil je er een spreken, noem hem dan gewoon bij naam.",
+        "list": {
+          "a": "verkoop",
+          "b": "klantenservice",
+          "c": "financiën",
+          "d": "projecten"
+        },
+        "listPersonal": {
+          "a": "Thuis",
+          "b": "Rekeningen",
+          "c": "Reizen",
+          "d": "Gezondheid"
+        },
+        "ask": "Heeft iemand de klant van gisteren al geantwoord?",
+        "answer": "Ik heb vanochtend om 9:10 geantwoord en de vraag in de wiki gezet.",
+        "askPersonal": "Is de stroomrekening betaald?",
+        "answerPersonal": "Gisteren om 14:20. Ik heb het bewijs bewaard."
       },
-      "where": "Gebruik Feedback sturen, onderaan de zijbalk, om ons te schrijven."
+      "wiki": {
+        "title": "De wiki is de documentatie van {{org}}",
+        "titlePersonal": "De wiki bewaart wat ertoe doet",
+        "text": "De gedeelde documentatie van het bedrijf: processen, prijzen, hoe je met klanten praat. De agents lezen hem voordat ze antwoorden en schrijven erin als ze iets nieuws leren.",
+        "textPersonal": "Je notities op één plek: rekeningen, documenten, hoe je dingen graag gedaan ziet. Je agents lezen ze voordat ze antwoorden en schrijven als ze iets nieuws leren.",
+        "pages": {
+          "left": "Prijzen",
+          "right": "Wat {{org}} doet",
+          "front": "Klantenservice"
+        },
+        "pagesPersonal": {
+          "left": "Documenten",
+          "right": "Over mij",
+          "front": "Rekeningen thuis"
+        }
+      },
+      "memory": {
+        "title": "Ze onthouden wat ertoe doet",
+        "text": "Bij elk gesprek bewaren ze voorkeuren, beslissingen en wie waarvoor zorgt. Jij bekijkt wat in het geheugen komt.",
+        "notes": {
+          "a": "{{org}} sluit om 18 uur",
+          "b": "{{first}} houdt van korte samenvattingen",
+          "c": "Herinneringen alleen op werkdagen",
+          "d": "Teamoverleg op maandag"
+        },
+        "notesPersonal": {
+          "a": "Sporten om 18 uur, drie keer per week",
+          "b": "{{first}} houdt van korte samenvattingen",
+          "c": "Herinneringen alleen op werkdagen",
+          "d": "De huur moet op de 10e betaald zijn"
+        },
+        "likes": "Houdt van korte samenvattingen"
+      },
+      "routines": {
+        "title": "Werk dat vanzelf gebeurt",
+        "text": "Routines draaien op het tijdstip dat je vraagt, zoals ‘elke dag om 9 uur’. En alles wat ernstig is, zoals versturen, betalen of verwijderen, wacht op je akkoord.",
+        "routine": "Samenvatting van de dag",
+        "routineText": "5 nieuwe berichten, 1 antwoord te laat",
+        "ask": "Het antwoord naar de klant sturen?",
+        "routinePersonal": "Je dag",
+        "routineTextPersonal": "3 e-mails wachten op antwoord, 1 rekening moet vandaag betaald",
+        "askPersonal": "De stroomrekening van € 89 betalen?",
+        "asks": "{{name}} vraagt om je akkoord",
+        "refuse": "Weigeren",
+        "approve": "Goedkeuren"
+      },
+      "ready": {
+        "title": "Alles klaar om te beginnen",
+        "word": "BETA",
+        "left_one": "Nog maar één ding.",
+        "left_other": "Nog {{count}} dingen.",
+        "later": "Als je het voor later bewaart, blijft deze lijst in je gesprek met {{name}}, zodat je hem afmaakt wanneer je wilt.",
+        "none": "Alles staat klaar. Nu gewoon met het team praten.",
+        "nonePersonal": "Alles staat klaar. Nu gewoon met je agents praten.",
+        "noAi": "{{name}} heeft nog geen AI om mee te denken. Koppel er een, dan begint de eerste levering.",
+        "beta": "We zijn in bèta.",
+        "betaText": "Het wordt elke week beter, en als er iets misgaat, ligt het aan ons.",
+        "feedback": "Vertel ons wat er mist via {{where}}, onderaan de zijbalk.",
+        "delivery": {
+          "done": "De eerste levering van {{name}} is klaar",
+          "working": "{{name}} is nog bezig",
+          "workingLine": "Hij laat het in dit gesprek weten als hij klaar is.",
+          "workingLine_female": "Zij laat het in dit gesprek weten als ze klaar is.",
+          "see": "De levering bekijken",
+          "open": "Naar het gesprek"
+        },
+        "rows": {
+          "plan": "Abonnement {{plan}} actief",
+          "planAny": "Abonnement actief",
+          "planTodo": "Zet het team aan",
+          "planTodoPersonal": "Zet je agents aan",
+          "planAction": "Abonnementen bekijken",
+          "ai": "{{label}} gekoppeld",
+          "aiAny": "Er is een AI gekoppeld",
+          "aiTodo": "Koppel een AI",
+          "aiAction": "Koppelen",
+          "people_one": "{{count}} persoon in het team",
+          "people_other": "{{count}} mensen in het team",
+          "invited_one": "{{count}} persoon uitgenodigd",
+          "invited_other": "{{count}} mensen uitgenodigd",
+          "peopleNone": "Voorlopig alleen jij",
+          "peopleTodo": "Nodig de mensen uit met wie je werkt",
+          "peopleAction": "Uitnodigen",
+          "apps_one": "{{apps}} gekoppeld",
+          "apps_other": "{{apps}} gekoppeld",
+          "appsNone": "Voorlopig geen apps",
+          "appsTodo": "Koppel je werk-apps",
+          "appsTodoPersonal": "Koppel je apps",
+          "appsAction": "Kiezen"
+        }
+      }
     },
     "stage": {
       "ready": "Je team staat klaar",
@@ -22541,8 +22950,7 @@
       "text": "Gebruik een abonnement dat je al hebt. Aan je abonnement verandert niets.",
       "others": "Ander abonnement",
       "free": "Gratis beginnen",
-      "freeText": "Met de gratis modellen van OpenCode",
-      "noPlan": "Zonder abonnement",
+      "freeText": "Zonder abonnement, met de gratis modellen van OpenCode",
       "without": "Zonder AI antwoorden de agents niet.",
       "later": "Niet nu"
     }

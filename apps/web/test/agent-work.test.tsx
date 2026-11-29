@@ -120,7 +120,7 @@ describe("the sidebar's agents", () => {
     expect(atlas.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("away");
     expect(atlas.querySelector(".ac-avatar__badge")?.getAttribute("title")).toBe("Inativo");
     expect(atlas.querySelector(".work-line")).toBeNull();
-    expect(atlas.querySelector(".sidebar__item-role.ac-tag")?.textContent).toBe("Ops");
+    expect(atlas.querySelector(".sidebar__lines-top .sidebar__kind")?.textContent).toBe("Ops");
   });
 });
 
@@ -205,7 +205,7 @@ describe("two blues on small faces", () => {
     expect(agentRow(ATLAS_ID).querySelector(".ac-orbit > .ac-avatar--agent")).toBeTruthy();
     expect(agentRow(ADA_ID).querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("out");
     // Out of office keeps its own line: why, and when it is back.
-    expect(agentRow(ADA_ID).querySelector(".sidebar__item-role")?.textContent).toContain("Sem limite");
+    expect(agentRow(ADA_ID).querySelector(".sidebar__preview")?.textContent).toContain("Sem limite");
   });
 });
 

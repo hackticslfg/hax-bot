@@ -123,6 +123,8 @@
     "directChat": "Direkter Chat"
   },
   "approval": {
+    "cancelAheadTitle": "Diese geplante Aktion abbrechen?",
+    "cancelAheadText": "Sie läuft nicht zur geplanten Zeit. Um sie später auszuführen, genehmige sie erneut, wenn der Agent fragt.",
     "asksIn": "bittet um deine Freigabe · #{{channel}}",
     "asksYou": "bittet um deine Freigabe",
     "expiresIn_one": "läuft in {{count}} Min. ab",
@@ -333,12 +335,16 @@
     "recording": "Aufnahme",
     "discard": "Löschen",
     "send": "Senden",
-    "seeAll": "Alles anzeigen"
+    "seeAll": "Alles anzeigen",
+    "nowPlaying": "Sprachnachricht",
+    "nowPlayingFile": "Audio"
   },
   "chat": {
+    "followUpCancelTitle": "Die Rückmeldung von {{name}} {{when}} abbrechen?",
     "someone": "Jemand",
     "handedTo": "Übergeben an {{name}}",
     "handedTo_female": "Übergeben an {{name}}",
+    "inBackground": "Im Hintergrund",
     "pairAsked": "{{from}} hat gefragt",
     "messageTo": "Nachricht an {{name}}",
     "messageIn": "Nachricht in {{channel}}",
@@ -935,6 +941,7 @@
       "admin_ask_create_agents": "{{names}} möchte Agenten erstellen dürfen",
       "admin_ask_webhook": "{{names}} bittet dich, den {{service}}-Webhook für Routinen einzurichten",
       "admin_ask_voice": "{{names}} bittet dich, Sprachnachrichten einzuschalten",
+      "admin_ask_connector": "{{names}} bittet dich, {{service}} zu verbinden",
       "routine_paused_one": "Routine pausiert",
       "routine_paused_other": "Routinen pausiert",
       "routine_stalled_one": "Routine wartet auf den Computer",
@@ -1372,7 +1379,9 @@
       "priority": "Priorität",
       "assignee": "Wer sie erledigt",
       "cancel": "Aufgabe abbrechen",
-      "canceled": "#{{number}} abgebrochen"
+      "canceled": "#{{number}} abgebrochen",
+      "cancelTitle": "Aufgabe #{{number}} abbrechen?",
+      "cancelText": "Sie verschwindet aus den offenen Aufgaben. Du kannst sie später wieder öffnen."
     },
     "nobody": "Niemand",
     "you": "Du",
@@ -1511,7 +1520,40 @@
       "lastDay": "Letzter Tag"
     }
   },
+  "calendar": {
+    "proposalBy": "Vorschlag von {{name}}",
+    "confirm": "Bestätigen",
+    "due": "fällig",
+    "allDay": "ganztägig",
+    "until": "bis {{time}}",
+    "nothingThatDay": "Nichts geplant.",
+    "after": "Danach",
+    "showWeek": "Nur die Woche zeigen",
+    "showMonth": "Den Monat zeigen",
+    "day": "Tag",
+    "time": "Uhrzeit",
+    "repeats": "Wiederholt sich",
+    "going": "Bist du dabei?",
+    "participantsCount": "Teilnehmende · {{count}}",
+    "timeRange": "{{from}} bis {{to}}",
+    "dayRange": "{{from}} bis {{to}}",
+    "noAnswer": "noch keine Antwort",
+    "agentPrepares": "Bereitet vorher eine Zusammenfassung vor",
+    "task": "Aufgabe",
+    "conversation": "Unterhaltung",
+    "deleteEvent": "Termin löschen",
+    "deleteAsk": "Diesen Termin löschen?",
+    "starts": "Beginnt",
+    "ends": "Endet",
+    "noRepeat": "Wiederholt sich nicht",
+    "addPeople": "Person oder Agent hinzufügen"
+  },
   "coding": {
+    "removeTitle": "{{name}} aus der Sitzung entfernen?",
+    "removeText": "Die Person sieht die Sitzung und ihre Unterhaltung nicht mehr. Um sie zurückzuholen, schreib @ und ihren Namen in die Unterhaltung.",
+    "removeConfirm": "Entfernen",
+    "leaveTitle": "Sitzung verlassen?",
+    "leaveText": "Sie verschwindet aus deiner Liste. Um zurückzukommen, muss dich jemand aus der Sitzung einladen.",
     "pill": "{{who}}. Code ansehen",
     "seeChanges": "Änderungen ansehen",
     "project": "Projekt",
@@ -1536,9 +1578,24 @@
   "taskManager": {
     "loadFailed": "Die Aufgaben konnten nicht geladen werden.",
     "gone": "Diese Aufgabe ist nicht mehr da.",
-    "quiet": "Nichts in Arbeit",
-    "doneToday_one": "{{count}} heute erledigt",
-    "doneToday_other": "{{count}} heute erledigt",
+    "title": "Laufend",
+    "sections": {
+      "you": "Wartet auf dich",
+      "working": "Arbeitet",
+      "later": "Später"
+    },
+    "computerBusy": "{{name}} ist belegt.",
+    "wantsOk": "Möchte dein OK",
+    "asked": "Hat dir eine Frage gestellt",
+    "routine": "Routine",
+    "asks": "Was {{name}} möchte",
+    "approveNote": "{{name}} macht weiter, sobald du genehmigst.",
+    "answer": "In der Unterhaltung antworten",
+    "progress": "Fortschritt",
+    "allSteps_one": "Den Schritt ansehen",
+    "allSteps_other": "Alle {{count}} Schritte ansehen",
+    "stopAll_one": "Die Aufgabe stoppen",
+    "stopAll_other": "Alle {{count}} Aufgaben stoppen",
     "request": "Anfrage",
     "stopTitle": "„{{title}}“ stoppen?",
     "stopBody": "{{name}} stoppt sofort und schreibt in die Unterhaltung, was bisher erledigt ist."
@@ -1964,6 +2021,8 @@
       "name": "Gerätename",
       "renamed": "Heißt jetzt {{name}}",
       "stop": "{{name}} stoppen",
+      "stopTitle": "{{name}} auf {{device}} stoppen?",
+      "stopText": "Was darauf läuft, stoppt jetzt. Du kannst es später erneut anfragen.",
       "stopped": "{{device}} ist von {{name}} zurück",
       "forget": "Dieses Handy vergessen",
       "forgetTitle": "{{name}} vergessen?",
@@ -2117,7 +2176,8 @@
       "allowOnce": "Einmal erlauben",
       "always": "{{name}} immer erlauben",
       "no": "Nein",
-      "stop": "Stoppen"
+      "stop": "Stoppen",
+      "stopTitle": "Die Nutzung von {{device}} stoppen?"
     },
     "wait": {
       "waiting": "Warte auf {{device}}",
@@ -2321,6 +2381,8 @@
     "failed": "Speichern hat nicht geklappt. Versuch es noch einmal."
   },
   "ai": {
+    "dontRunTitle": "Diese Anfrage nicht ausführen?",
+    "dontRunText": "Sie wird abgebrochen und läuft nicht, wenn das Limit zurück ist.",
     "yourPlan": "Dein KI-Abo",
     "plansSub": "Claude, ChatGPT, Gemini, GLM und andere",
     "plansFoot": "Agenten denken mit deinem Abo, ohne API-Schlüssel. Es meldet sich auf dem Computer des Agenten an.",
@@ -2353,7 +2415,7 @@
     "stepOf": "{{step}} von {{total}}"
   },
   "crash": {
-    "title": "Auf diesem Bildschirm ist etwas schiefgelaufen",
+    "text": "Versuche es erneut, um weiterzumachen.",
     "retry": "Erneut versuchen"
   },
   "notFound": {

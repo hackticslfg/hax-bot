@@ -1,6 +1,10 @@
 import { ThreadsScreen } from "@/features/chats/ThreadsScreen";
+import { useTabRootShown } from "@/features/launch/tab-root";
 
-/** Threads: threads and missions (deep link `agenteschat://threads`). */
+/**
+ * Threads: threads and missions (deep link `agenteschat://threads`).
+ * Drawn once shown or once the app has launched (`useTabRootShown`).
+ */
 export default function ThreadsTab() {
-  return <ThreadsScreen />;
+  return useTabRootShown() ? <ThreadsScreen /> : null;
 }

@@ -648,6 +648,8 @@ export const hostOf = (url: string) => {
 
 export interface DraftAgent {
   key: string;
+  /** Our export's right hand: an import lands what it brings on the workspace's own. */
+  builtin?: "right_hand";
   name: string;
   /** The source's own handle, when it has one that fits ours (else from the key or the name). */
   handle?: string;
@@ -761,6 +763,7 @@ export class Draft {
     const look = Object.fromEntries(Object.entries(a.appearance ?? {}).filter(([, v]) => v));
     this.agents.push({
       key,
+      ...(a.builtin ? { builtin: a.builtin } : {}),
       name,
       handle: handleOf(a.handle || key, name),
       role: (a.role ?? "").trim(),

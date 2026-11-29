@@ -381,6 +381,7 @@ export const seesAgentDetails = (a: AgentAccessFields, userId: string, membershi
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
+  owns: ownsAgent(a, userId, membership?.roleIds ?? []),
   canManage: managesAgent(a, userId, membership),
   canEdit: editsAgent(a, userId, membership),
   canManageRoutines: managesRoutinesOf(a, userId, membership),

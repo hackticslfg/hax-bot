@@ -1,14 +1,18 @@
-import { useChannels } from "@agenteschat/client";
+import { useChannels, useDuplicateChannel } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { managesChannel } from "@agenteschat/client/lib/permissions";
+import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
+import { useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import type { ConversationRow } from "../chats/logic";
 import { usePins } from "../chats/pins";
+import { chatHref } from "../links/logic";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
-import { ActionList, Tile } from "../shared/parts";
+import { ActionList, ChannelTile } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { sectorHref } from "./logic";
 
@@ -16,9 +20,9 @@ const NO_CHANNELS: never[] = [];
 
 /** One of a row's long press actions: the app's sheet shows `icon`, iOS's own menu the SF Symbol `symbol`. */
 export interface RowAction {
-  key: "pin" | "move";
-  icon: "star" | "list";
-  symbol: "star" | "star.slash" | "folder";
+  key: "pin" | "move" | "duplicate";
+  icon: "star" | "list" | "copy";
+  symbol: "star" | "star.slash" | "folder" | "plus.square.on.square";
   label: string;
   run: () => void;
 }
@@ -26,8 +30,8 @@ export interface RowAction {
 /**
  * The long press of a conversation on the home (its row, or its face on the strip of Favoritos), as a short sheet:
  * "Adicionar aos favoritos" or "Tirar dos favoritos" (a channel, an agent's or a person's DM) and a channel's "Mover
- * para a seção", the person's own sections (ADR 0260). The same actions fill iOS's own menu under the conversation's
- * preview.
+ * para a seção", the person's own sections (ADR 0260), and "Duplicar canal" for who manages it. The same actions fill
+ * iOS's own menu under the conversation's preview.
  */
 export function useRowMenus() {
   const { t } = useTranslation();
@@ -38,6 +42,10 @@ export function useRowMenus() {
   const channelsById = useMemo(() => new Map(channels.map((c) => [c.id, c])), [channels]);
   const dir = useDirectory();
   const pins = usePins();
+  const { org } = useOrg();
+  const meId = useMeId();
+  const toast = useToast();
+  const duplicate = useDuplicateChannel(orgId);
   // What a row pins or takes off (a channel, an agent's or a person's DM); null for one that has no pin, or a channel
   // not in the list.
   const pinOf = (r: ConversationRow) => {
@@ -73,6 +81,27 @@ export function useRowMenus() {
             },
           ]
         : []),
+      ...(channel && managesChannel(channel, meId, org)
+        ? [
+            {
+              key: "duplicate" as const,
+              icon: "copy" as const,
+              symbol: "plus.square.on.square" as const,
+              label: t("channel.duplicate"),
+              run: () =>
+                duplicate.mutate(channel.id, {
+                  onSuccess: ({ channel: copy, left }) => {
+                    toast({
+                      title: t(modeKey(org, "channel.duplicated"), { channel: copy.name }),
+                      ...(left > 0 ? { subtitle: t("channel.duplicatedLeft", { count: left }) } : {}),
+                    });
+                    router.push(chatHref(copy.id));
+                  },
+                  onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+                }),
+            },
+          ]
+        : []),
     ];
   };
   const rowMenu = (r: ConversationRow) => {
@@ -82,7 +111,7 @@ export function useRowMenus() {
     sheet.open(
       <>
         <SheetTitle
-          {...(channel ? { leading: <Tile icon="hash" size={40} /> } : {})}
+          {...(channel ? { leading: <ChannelTile size={40} /> } : {})}
           title={channel ? `#${channel.name}` : r.kind === "dm" ? dir.nameOf(r.with) : ""}
         />
         <ActionList

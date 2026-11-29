@@ -24,7 +24,6 @@ import {
   useWide,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { workByAgent } from "../agents/logic";
 import { useRowMenus } from "../channel-sectors/menus";
 import { SetupNotice } from "../computer/SetupWait";
 import { chatHref } from "../links/logic";
@@ -37,8 +36,8 @@ import { teamArrivals } from "../right-hand/team-arrivals";
 import { FirstUse } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
-import { Tile } from "../shared/parts";
-import { useActiveWork, useHiddenAgents, useWorkingNow } from "../shared/queries";
+import { ChannelTile } from "../shared/parts";
+import { useHiddenAgents, useWorkingNow } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useTabHeader } from "../shared/tabHeader";
 import { alongInAccessory } from "../work-along/logic";
@@ -74,7 +73,7 @@ import { usePins } from "./pins";
 import { firstChatOf, useChatOpener } from "./split";
 import { TeamPeek } from "./TeamPeek";
 import { teamPeekers } from "./team-peek";
-import { useAgentRowStates, useFinished } from "./useHomeNow";
+import { useAgentRowStates } from "./useHomeNow";
 import { useConversationRows, useRowFacts } from "./useRows";
 import { useWaitingItems } from "./useWaitingItems";
 
@@ -121,20 +120,20 @@ export function useHidesQuietGeneral(): boolean {
 }
 
 /**
- * Conversas, the home: the large title with Você and "+" (Novo) in the bar, over a light sky, the greeting under it
- * with what changed (what an agent finished, how many work) and the right hand's own field. Under the greeting, the
- * workspace's own computer while it is being prepared, and a notice per computer that went offline with agents waiting
- * for it. Then Início's widgets (the way to Dashboards, ADR 0135 §15), what is pinned on a strip that scrolls sideways
- * (`PinnedStrip`), and Recentes: every conversation by its latest activity with no grouping, the first ones and "See
- * all". Each part is collapsible (remembered). An agent's row and face say it waits on your ok, waits for its computer,
- * or what it is doing. A row swiped left pins it (or takes it off), the long press's menu has the rest. While the list
- * loads, rows of its own shape stand in (no spinner); when it lands they fade away over the rows, which come in one
- * after the other, and from then on a row that changes place travels there. Search and Threads have their own tabs. Empty, it invites the
- * first agent. Nothing opens over it on its own: the offer to turn on notifications comes as a line in the right
- * hand's conversation. When the server doesn't answer it says so (`HomeServerError`), over the kept rows as a card,
- * and tries again on its own. A personal workspace (ADR 0159), while its person is alone in it, leaves a quiet #general
- * out. Pulled past its last row, the team peeks up from behind the tab bar (iOS, `TeamPeek`); archived channels are in
- * You › Work.
+ * Conversas, the home: the large title with Você and "+" (Novo) in the bar, over a light sky, and the right hand's own
+ * field under it (no greeting: the home stays clean). Under the field, the workspace's own computer while it is being
+ * prepared, and a notice per computer that went offline with agents waiting for it. Then Início's widgets (the way to
+ * Dashboards, ADR 0135 §15), what is pinned on a strip that scrolls sideways (`PinnedStrip`), and Recentes: every
+ * conversation by its latest activity with no grouping, the first ones and "See all". Each part is collapsible
+ * (remembered). An agent's row and face say it waits on your ok, waits for its computer, or what it is doing. A row
+ * swiped left pins it (or takes it off), the long press's menu has the rest. While the list loads, rows of its own
+ * shape stand in (no spinner); when it lands they fade away over the rows, which come in one after the other, and from
+ * then on a row that changes place travels there. Search and Threads have their own tabs. Empty, it invites the first
+ * agent. Nothing opens over it on its own: the offer to turn on notifications comes as a line in the right hand's
+ * conversation. When the server doesn't answer it says so (`HomeServerError`), over the kept rows as a card, and tries
+ * again on its own. A personal workspace (ADR 0159), while its person is alone in it, leaves a quiet #general out.
+ * Pulled past its last row, the team peeks up from behind the tab bar (iOS, `TeamPeek`); archived channels are in You ›
+ * Work.
  */
 export function ChatsScreen() {
   // On a large screen (ADR 0212: the iPhone Duo's inner display) the list and the open conversation side by side, each
@@ -234,8 +233,6 @@ function Home() {
   const list = useConversationRows();
   const factsOf = useRowFacts();
   const work = useWorkingNow();
-  // A run that stops on your ok hasn't finished: "terminou" is told from all the work, waiting included.
-  const active = useActiveWork();
   const waiting = useWaitingItems();
   const { collapsed, toggle } = useCollapsedSections();
   // Setores' sections collapse on their own (keyed by sector), remembered apart from the home's.
@@ -268,19 +265,10 @@ function Home() {
   const outages = useMachineOutages();
   const offline = useMemo(() => waitingComputerByAgent(outages.outages), [outages.outages]);
   const { hidden } = useHiddenAgents();
-  // An agent waiting for its offline computer isn't working (its run only waits), and the count matches Agentes,
-  // which it opens: my lists can leave some agents out (`listsAgent`; one I only edit is in them, its DM isn't).
-  const working = workByAgent(work)
-    .map((w) => w.agentId)
-    .filter((id) => {
-      const a = dir.agentById.get(id);
-      return a !== undefined && listsAgent(org, a) && !offline.has(id);
-    });
-  const finished = useFinished(active, list.rows);
   const pull = usePullRefresh(() => Promise.allSettled([list.refetch(), waiting.refetch(), outages.refetch()]));
   const openDm = useOpenDm();
   const startDm = useCallback((agentId: string) => void openDm({ agentId }), [openDm]);
-  // The right hand (ADR 0137): its own field under the greeting, never a row of Recentes nor a face on the strip;
+  // The right hand (ADR 0137): its own field under the title, never a row of Recentes nor a face on the strip;
   // outside its audience, none.
   const rightHand = rightHandOf(dir.agents);
   const pinned = rightHandPin(list.rows, rightHand && canTalk(rightHand) ? rightHand : undefined);
@@ -310,7 +298,7 @@ function Home() {
   // every row of Recentes: it is never one of them).
   const first = opener ? firstChatOf(pinned.pin ? [...recent, pinned.pin] : recent) : null;
   // A list that failed to load isn't an empty workspace: it says the server didn't answer. A #general left out of
-  // sight still counts: the home keeps its greeting and the right hand's field.
+  // sight still counts: the home keeps the right hand's field.
   const failed = list.failed && list.rows.length === 0;
   // Who peeks past the end: the right hand in the middle, then the agents of the latest conversations (none hidden);
   // nobody while the line of work along stands over the bar, or while the list isn't there.
@@ -364,16 +352,7 @@ function Home() {
       // The sky stands behind the bar and the large title and scrolls with them: the title is drawn with it.
       drawnTitle
       backdrop={empty || failed ? undefined : <GreetingSky />}
-      below={
-        empty || failed ? undefined : (
-          <Greeting
-            working={working}
-            finished={finished.finished}
-            onFinishedPress={(f) => finished.dismiss(f.key)}
-            after={ask}
-          />
-        )
-      }
+      below={empty || failed ? undefined : <Greeting after={ask} />}
       pull={pull}
       {...(peekers ? { pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} /> } : {})}
     >
@@ -456,7 +435,6 @@ function Home() {
                       <CollapsibleSection
                         key={section.key}
                         title={sectionTitle(section)}
-                        count={section.rows.length}
                         {...(section.group
                           ? {
                               // Closed, a section keeps what calls on me in sight, and one count for its channels.
@@ -480,7 +458,6 @@ function Home() {
               {view === "sectors" ? null : (
                 <CollapsibleSection
                   title={t("mobile.chats.recent")}
-                  count={recent.length}
                   collapsed={collapsed.includes("recent")}
                   onToggle={() => toggle("recent")}
                 >
@@ -526,7 +503,6 @@ function Home() {
       {others.length > 0 ? (
         <CollapsibleSection
           title={t(modeKey(org, "shell.otherChannels"))}
-          count={others.length}
           collapsed={collapsed.includes("otherChannels")}
           onToggle={() => toggle("otherChannels")}
         >
@@ -535,7 +511,7 @@ function Home() {
             <ListRow
               key={o.id}
               divider={i > 0}
-              leading={<Tile icon="lock" size={LIST_AVATAR} />}
+              leading={<ChannelTile icon="lock" size={LIST_AVATAR} />}
               title={`#${o.name}`}
               {...(o.topic ? { sub: o.topic, subLines: 1 } : {})}
               chevron

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ROUTE_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
@@ -23,8 +24,10 @@ import {
   type ToolContext,
   undoSkillUpdate,
 } from "../src";
+import type { MachineCaller } from "../src/machine-hub";
 import { listZip } from "../src/zip";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -168,6 +171,81 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     await expect(
       draftSkill(f.context, member.id, f.org.id, { words: "Anything", agentIds: [] }),
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test("taught in words with no key: a plan writes it, the person's own; with none at all, says to connect one", async () => {
+    f = await setup();
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const draft = {
+      name: "weekly-refunds",
+      title: "Weekly refunds",
+      summary: "Every Monday, the week's refund requests",
+      description: "Refund requests, every Monday.",
+      body: "1. Find the week's requests.\n2. Answer each one.",
+      icon: "wallet",
+      apps: [],
+    };
+    const calls: { machineId: string; request: { op: string; system?: string } }[] = [];
+    const hub = {
+      async status(id: string) {
+        return {
+          id,
+          orgId: f.org.id,
+          name: "MacBook",
+          online: true,
+          execAllowed: true,
+          os: "darwin",
+          protocol: ROUTE_PROTOCOL,
+          executors: { claude: { version: "2.1.311", loggedIn: true, authMethod: "claude.ai" } },
+        };
+      },
+      async call(machineId: string, request: { op: string; system?: string }) {
+        calls.push({ machineId, request });
+        return {
+          json: draft,
+          model: "claude-haiku-5-5",
+          usage: { input: 900, output: 300, cacheRead: 0, cacheWrite: 0 },
+        };
+      },
+    } as unknown as Pick<MachineCaller, "call" | "status">;
+    const words = { words: "Every Monday, answer the week's refund requests.", agentIds: [f.agent.id] };
+    await expect(draftSkill(f.context, f.owner.id, f.org.id, words, hub)).rejects.toMatchObject({
+      code: "skill.draft_no_ai",
+    });
+
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+    const accountId = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: accountId,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Trabalho",
+      status: "active",
+      createdBy: f.owner.id,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId, brainAccountId: accountId })
+      .where(eq(schema.agents.id, f.agent.id));
+    const written = await draftSkill(f.context, f.owner.id, f.org.id, words, hub);
+    expect(written).toMatchObject({ name: "weekly-refunds", title: "Weekly refunds", icon: "wallet" });
+    expect(calls.map((c) => [c.machineId, c.request.op])).toEqual([[machineId, "brain.route"]]);
+    expect(calls[0]?.request.system).toStartWith("You write a skill");
+    const [usage] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
+    expect(usage).toMatchObject({ kind: "summary", outputTokens: 300 });
+
+    // Someone else's plan writes only for whom it answers ("Atender todos"): by default nobody but its owner.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const hers = { ...words, personal: true };
+    await expect(draftSkill(f.context, bia.id, f.org.id, hers, hub)).rejects.toMatchObject({
+      code: "skill.draft_no_ai",
+    });
+    await f.db
+      .update(schema.machineAccounts)
+      .set({ replyMode: "everyone" })
+      .where(eq(schema.machineAccounts.id, accountId));
+    expect(await draftSkill(f.context, bia.id, f.org.id, hers, hub)).toMatchObject({ name: "weekly-refunds" });
   });
 
   test("quotes and dashes around a name are read in linear time", async () => {

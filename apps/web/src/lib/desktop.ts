@@ -38,6 +38,12 @@ export function desktopRenderer(): "gpu" | "cpu" | null {
   return platform === "linux" ? "cpu" : "gpu";
 }
 
+/** The desktop app's own version ("1.4.0"), or null outside it. */
+export function desktopVersion(): string | null {
+  const version = (window as { __agentesDesktop?: { version?: unknown } }).__agentesDesktop?.version;
+  return inDesktopApp() && typeof version === "string" && version ? version : null;
+}
+
 /** How the desktop app draws on this computer, for the error reports' tags (`desktop_*`); nothing outside the app. */
 export function desktopReportTags(): Record<string, string> {
   const renderer = desktopRenderer();

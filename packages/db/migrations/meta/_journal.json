@@ -2556,6 +2556,27 @@
       "when": 1795819522705,
       "tag": "0369_egress_only",
       "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1795829522705,
+      "tag": "0370_onboarding_first_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1795909733125,
+      "tag": "0371_agent_proxies",
+      "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1795915922705,
+      "tag": "0372_first_delivery_rest",
+      "breakpoints": true
     }
   ]
 }

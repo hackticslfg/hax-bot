@@ -143,9 +143,9 @@ describe("agents in Mensagens diretas", () => {
     expect(atlas.querySelector(".ac-visually-hidden")?.textContent).toBe("trabalhando em #general");
     expect(atlas.querySelector(".sidebar__trail, .sidebar__glow, .sidebar__busy")).toBeNull();
     expect((atlas.querySelector("a.sidebar__item") as HTMLElement).getAttribute("style")).toBeNull();
-    // One line: its name and the quiet tag, no role under it (the role is in its title).
+    // One line: its name and its role as the tag, nothing under it (the role is in its title too).
     expect(atlas.querySelector(".sidebar__item-role")).toBeNull();
-    expect(atlas.querySelector(".sidebar__kind")?.textContent).toBe("IA");
+    expect(atlas.querySelector(".sidebar__kind")?.textContent).toBe("Ops");
     expect(atlas.querySelector("a")?.getAttribute("title")).toContain("Ops");
   });
 
@@ -383,7 +383,7 @@ describe("the worst case (break-ui, measured by CI's geometry step)", () => {
     const joaoRow = within(section("Mensagens diretas")).getByRole("link", { name: /Maria Eduarda/ });
     expect(joaoRow.querySelector(".sidebar__unread")?.textContent).toBe("99+");
     const adaRow = within(section("Favoritos")).getByRole("link", { name: /^Assistente/ });
-    expect(adaRow.querySelector(".sidebar__kind")?.textContent).toBe("IA");
+    expect(adaRow.querySelector(".sidebar__kind")?.textContent).toBe("Dev");
     expect(channel("planejamento-estrategico-de-conteudo-2027").querySelector(".sidebar__unread")?.textContent).toBe(
       "99+",
     );

@@ -117,6 +117,8 @@
     "directChat": "1:1 채팅"
   },
   "approval": {
+    "cancelAheadTitle": "이 예약된 작업을 취소할까요?",
+    "cancelAheadText": "예정된 시간에 실행되지 않아요. 나중에 하려면 에이전트가 요청할 때 다시 승인하세요.",
     "asksIn": "승인을 요청해요 · #{{channel}}",
     "asksYou": "승인을 요청해요",
     "expiresIn_other": "{{count}}분 후 만료",
@@ -323,12 +325,16 @@
     "recording": "녹음 중",
     "discard": "삭제",
     "send": "보내기",
-    "seeAll": "전체 보기"
+    "seeAll": "전체 보기",
+    "nowPlaying": "음성 메시지",
+    "nowPlayingFile": "오디오"
   },
   "chat": {
+    "followUpCancelTitle": "{{name}}의 {{when}} 후속 확인을 취소할까요?",
     "someone": "누군가",
     "handedTo": "{{name}}에게 넘김",
     "handedTo_female": "{{name}}에게 넘김",
+    "inBackground": "백그라운드에서",
     "pairAsked": "{{from}}의 질문",
     "messageTo": "{{name}}에게 메시지 보내기",
     "messageIn": "{{channel}}에 메시지 보내기",
@@ -890,6 +896,7 @@
       "admin_ask_create_agents": "{{names}} 님이 에이전트를 만들 수 있게 해 달라고 요청합니다",
       "admin_ask_webhook": "{{names}} 님이 루틴용 {{service}} 웹훅을 설정해 달라고 요청합니다",
       "admin_ask_voice": "{{names}} 님이 음성 메시지를 켜 달라고 요청합니다",
+      "admin_ask_connector": "{{names}}님이 {{service}} 연결을 요청했어요",
       "routine_paused_other": "루틴 일시 중지됨",
       "routine_stalled_other": "루틴이 컴퓨터를 기다리는 중",
       "agent_unreached_other": "루틴이 에이전트를 부르지 못했어요",
@@ -1287,7 +1294,9 @@
       "priority": "우선순위",
       "assignee": "담당자",
       "cancel": "작업 취소",
-      "canceled": "#{{number}} 취소됨"
+      "canceled": "#{{number}} 취소됨",
+      "cancelTitle": "작업 #{{number}}을(를) 취소할까요?",
+      "cancelText": "열린 작업에서 빠져요. 나중에 다시 열 수 있어요."
     },
     "nobody": "없음",
     "you": "나",
@@ -1420,7 +1429,40 @@
       "lastDay": "마지막 날"
     }
   },
+  "calendar": {
+    "proposalBy": "{{name}}의 제안",
+    "confirm": "확정",
+    "due": "마감",
+    "allDay": "하루 종일",
+    "until": "{{time}}까지",
+    "nothingThatDay": "예정된 일이 없어요.",
+    "after": "다음",
+    "showWeek": "주만 보기",
+    "showMonth": "월 보기",
+    "day": "날짜",
+    "time": "시간",
+    "repeats": "반복",
+    "going": "참석하나요?",
+    "participantsCount": "참석자 · {{count}}",
+    "timeRange": "{{from}}~{{to}}",
+    "dayRange": "{{from}}~{{to}}",
+    "noAnswer": "아직 응답 없음",
+    "agentPrepares": "미리 요약을 준비해요",
+    "task": "작업",
+    "conversation": "대화",
+    "deleteEvent": "일정 삭제",
+    "deleteAsk": "이 일정을 삭제할까요?",
+    "starts": "시작",
+    "ends": "종료",
+    "noRepeat": "반복 안 함",
+    "addPeople": "사람 또는 에이전트 추가"
+  },
   "coding": {
+    "removeTitle": "{{name}}을(를) 세션에서 내보낼까요?",
+    "removeText": "세션과 대화를 더 이상 볼 수 없어요. 다시 부르려면 대화에 @와 이름을 입력하세요.",
+    "removeConfirm": "세션에서 내보내기",
+    "leaveTitle": "세션에서 나갈까요?",
+    "leaveText": "목록에서 사라져요. 돌아오려면 세션의 누군가가 불러야 해요.",
     "pill": "{{who}}. 코드 보기",
     "seeChanges": "변경 사항 보기",
     "project": "프로젝트",
@@ -1445,8 +1487,22 @@
   "taskManager": {
     "loadFailed": "작업을 불러오지 못했어요.",
     "gone": "이 작업은 더 이상 없어요.",
-    "quiet": "진행 중인 작업이 없어요",
-    "doneToday_other": "오늘 {{count}}개 완료",
+    "title": "진행 중",
+    "sections": {
+      "you": "나를 기다리는 중",
+      "working": "작업 중",
+      "later": "나중에"
+    },
+    "computerBusy": "{{name}}이(가) 사용 중이에요.",
+    "wantsOk": "승인을 기다려요",
+    "asked": "나에게 질문했어요",
+    "routine": "루틴",
+    "asks": "{{name}}의 요청",
+    "approveNote": "승인하면 {{name}}이(가) 바로 이어가요.",
+    "answer": "대화에서 답하기",
+    "progress": "진행 상황",
+    "allSteps_other": "단계 {{count}}개 모두 보기",
+    "stopAll_other": "작업 {{count}}개 모두 중지",
     "request": "요청",
     "stopTitle": "“{{title}}”을(를) 중지할까요?",
     "stopBody": "{{name}}이(가) 지금 멈추고 지금까지 한 일을 대화에 알려요."
@@ -1859,6 +1915,8 @@
       "name": "이름",
       "renamed": "이제 이름이 {{name}}이에요",
       "stop": "{{name}} 중지",
+      "stopTitle": "{{device}}에서 {{name}}을(를) 중지할까요?",
+      "stopText": "그 위에서 실행 중인 작업이 지금 멈춰요. 나중에 다시 요청할 수 있어요.",
       "stopped": "{{device}}이(가) {{name}}에게서 돌아왔어요",
       "forget": "이 휴대폰 지우기",
       "forgetTitle": "{{name}}을(를) 지울까요?",
@@ -2012,7 +2070,8 @@
       "allowOnce": "한 번 허용",
       "always": "{{name}} 항상 허용",
       "no": "아니요",
-      "stop": "중지"
+      "stop": "중지",
+      "stopTitle": "{{device}} 사용을 중지할까요?"
     },
     "wait": {
       "waiting": "{{device}} 기다리는 중",
@@ -2211,6 +2270,8 @@
     "failed": "저장하지 못했어요. 다시 시도해 주세요."
   },
   "ai": {
+    "dontRunTitle": "이 요청을 실행하지 않을까요?",
+    "dontRunText": "취소되며 한도가 돌아와도 실행되지 않아요.",
     "yourPlan": "내 AI 요금제",
     "plansSub": "Claude, ChatGPT, Gemini, GLM 등",
     "plansFoot": "에이전트가 내 요금제로 생각해요. API 키는 필요 없어요. 에이전트의 컴퓨터에서 로그인해요.",
@@ -2241,7 +2302,7 @@
     "stepOf": "{{step}}/{{total}}"
   },
   "crash": {
-    "title": "이 화면에서 문제가 생겼어요",
+    "text": "다시 시도해 계속하세요.",
     "retry": "다시 시도"
   },
   "notFound": {

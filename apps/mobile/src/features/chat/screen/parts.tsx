@@ -1,10 +1,19 @@
 import { useMarkChannelRead, useMarkThreadRead, useThreadActivity } from "@agenteschat/client";
 import { listNames } from "@agenteschat/client/lib/activity";
-import { type ComponentProps, memo, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { useAppActive } from "@/lib/useAppActive";
 import { Composer, type ComposerProps, Count, Icon, PressScale, useTheme } from "@/ui";
 import { usePane } from "@/ui/pane";
@@ -119,6 +128,8 @@ export const ChatComposer = memo(function ChatComposer({
   /** While a take records: the others see "recording audio…" (throttled by the caller). */
   onRecording: () => void;
 }) {
+  // Measuring builds only (`perf-bench`): the field's voice is timed apart from the rest of the dock.
+  if (PERF_BENCH) markChatOpening("composer");
   const voice = useVoiceComposer({
     orgId,
     channelId,
@@ -133,6 +144,7 @@ export const ChatComposer = memo(function ChatComposer({
     afterSend: onVoiceSent,
     onRecording,
   });
+  if (PERF_BENCH) markChatOpening("voice");
   return <Composer {...composer} voice={voice} />;
 });
 
@@ -209,6 +221,21 @@ export function FarGate({
 }) {
   const isFar = useValueOf(far);
   return shown || (away && isFar) ? children : null;
+}
+
+/**
+ * Measuring builds only, mounted only there (`perf-bench`): a moment of the conversation's opening, marked where React
+ * reaches this point of the screen as it draws (`at`), or as it commits (`commit`: its layout effect, the screen's first
+ * when it is the first thing the screen draws).
+ */
+export function OpeningMark({ at, commit }: { at: string; commit?: boolean }) {
+  useState(() => {
+    if (commit !== true) markChatOpening(at);
+  });
+  useLayoutEffect(() => {
+    if (commit === true) markChatOpening(at);
+  }, [at, commit]);
+  return null;
 }
 
 /** The channel's greeting (`ChannelWelcome`) with whether the person touched the conversation, which it reads itself. */

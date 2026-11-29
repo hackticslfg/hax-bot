@@ -215,6 +215,28 @@ export function blockedItems(
   return out;
 }
 
+/**
+ * What comes with one agent of a bundle (the onboarding brings one, ADR 0264 addendum of 2026-11-29), as item ids:
+ * the agent, the skills it uses, its routines and the group chats they post in, the group chats it is in, its own
+ * memories and the ones about everyone. Empty for a key the bundle has no agent for.
+ */
+export function agentOwn(bundle: MigrationBundle, key: string): Set<string> {
+  const out = new Set<string>();
+  const agent = bundle.agents.find((a) => a.key === key);
+  if (!agent) return out;
+  out.add(itemId({ kind: "agent", key }));
+  for (const skill of agent.skills) out.add(itemId({ kind: "skill", key: skill }));
+  for (const r of bundle.routines) {
+    if (r.agent !== key) continue;
+    out.add(itemId({ kind: "routine", key: r.key }));
+    if (r.channel !== null) out.add(itemId({ kind: "channel", key: r.channel }));
+  }
+  for (const c of bundle.channels)
+    if (c.agents.some((m) => m.key === key)) out.add(itemId({ kind: "channel", key: c.key }));
+  for (const n of bundle.notes) if (n.agent === key || n.agent === null) out.add(itemId({ kind: "note", key: n.key }));
+  return out;
+}
+
 /** What to apply, in the plan's order (what an item needs comes before it). */
 export function picksOf(
   items: ImportItemResult[],

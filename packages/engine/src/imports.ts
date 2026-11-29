@@ -40,11 +40,14 @@ export interface MigrationBundle {
     url?: string;
     agents: string[];
   }[];
-  leftOut: { kind: string; label: string }[];
+  /** What stays behind, with why when the export knows (`reason`: a code such as `private_or_archived_channel`). */
+  leftOut: { kind: string; label: string; reason?: string }[];
 }
 
 export interface BundleAgent {
   key: string;
+  /** The workspace's right hand (ADR 0137): never made by an import, what it brings lands on the importer's own. */
+  builtin?: "right_hand";
   name: string;
   handle: string;
   role: string;
@@ -195,6 +198,8 @@ export interface ImportState {
   skills: Map<string, string>;
   /** Channel names (archived ones and DMs too) → id; `open`: a live public channel agents can join. */
   channels: Map<string, { id: string; open: boolean }>;
+  /** This workspace's right hand (ADR 0137), where a bundle's right hand lands. */
+  rightHand: string | null;
   now: Date;
 }
 
@@ -393,7 +398,7 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
   };
   // Every agent is read first, picked or not, so the handle a new one gets never depends on the pick.
   const read = new Map<string, ReturnType<typeof readAgent>>();
-  for (const a of bundle.agents) if (!read.has(a.key)) read.set(a.key, readAgent(a));
+  for (const a of bundle.agents) if (!a.builtin && !read.has(a.key)) read.set(a.key, readAgent(a));
   // The handles someone chose in the other app come first: one made from a name never takes them. An id the
   // other app gave its agent is no handle, so that agent gets one from its name.
   const handles = new Set(state.handles);
@@ -409,6 +414,14 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
     }
   }
   for (const a of bundle.agents) {
+    // Every workspace has its own right hand: an import never makes one, it brings its routines and notes to this one.
+    if (a.builtin === "right_hand") {
+      if (!take("agent", a.key)) continue;
+      const item = { kind: "agent" as const, key: a.key, label: a.name || a.handle || a.key, hash: "" };
+      if (state.rightHand) add({ ...item, action: "unchanged", targetId: state.rightHand });
+      else skip(item, "invalid");
+      continue;
+    }
     const r = read.get(a.key);
     if (!r || !take("agent", a.key)) continue;
     // The model is chosen here when the agent is created (onboarding picks one the workspace's key runs):
@@ -599,6 +612,7 @@ export async function loadImportState(
         handle: agents.handle,
         previousHandles: agents.previousHandles,
         archivedAt: agents.archivedAt,
+        builtin: agents.builtin,
       })
       .from(agents)
       .where(eq(agents.orgId, orgId)),
@@ -676,6 +690,7 @@ export async function loadImportState(
         { id: c.id, open: c.kind === "channel" && c.visibility === "public" && c.archivedAt === null },
       ]),
     ),
+    rightHand: agentRows.find((a) => a.builtin === "right_hand")?.id ?? null,
     now,
   };
 }
@@ -743,6 +758,7 @@ export async function applyImport(
     note: new Map(),
   };
   for (const m of state.made.values()) if (m.live) ids[m.kind].set(m.key, m.targetId);
+  for (const i of plan.items) if (i.action === "unchanged" && i.targetId) ids[i.kind].set(i.key, i.targetId);
   const remember = async (item: PlannedItem, targetId: string, adopted = false) => {
     ids[item.kind].set(item.key, targetId);
     item.targetId = targetId;

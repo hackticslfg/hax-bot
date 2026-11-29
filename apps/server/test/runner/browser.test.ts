@@ -4693,6 +4693,71 @@ test.if(posix)("a request carrying a typed login in its address is stopped; the 
   expect(await act("click", ["@e1"])).toMatchObject({ success: true });
 });
 
+test.if(posix)(
+  "a Vault login for a field in a frame is checked and typed in that frame, through Chrome's DevTools",
+  async () => {
+    const { t, devtools } = guardedChrome({ answer: "reply" });
+    const act = (command: string, args: string[]) => t.act(command, args, { agent: keeper });
+    await act("open", ["https://shop.example.com/login"]);
+    const cdp = devtools[0] as FakeSocket;
+    cdp.push({ method: "Target.attachedToTarget", params: { sessionId: "page-1", targetInfo: { type: "page" } } });
+    cdp.push({ method: "Target.attachedToTarget", params: { sessionId: "frame-1", targetInfo: { type: "iframe" } } });
+    // `agent-browser`'s eval runs in the top frame, which sees the frame element the field is in.
+    t.page({ attrs: { "@e6": { tag: "IFRAME" } } });
+    // The sign-in frame of another origin on the login's site: its password field has the focus.
+    const field = { tagName: "INPUT", type: "password", value: "", getAttribute: () => null, form: null, select() {} };
+    const frame = { origin: "https://shop.example.com", ancestors: ["https://shop.example.com"] };
+    const inFrame = (expression: string) =>
+      new Function("document", "location", "window", "top", "HTMLInputElement", "Event", `return ${expression}`)(
+        {
+          activeElement: field,
+          body: {},
+          documentElement: {},
+          hasFocus: () => true,
+          execCommand: (_: string, __: boolean, text: string) => {
+            field.value = text;
+          },
+        },
+        { origin: frame.origin, ancestorOrigins: frame.ancestors },
+        {},
+        {},
+        class {},
+        class {},
+      );
+    const send = cdp.send.bind(cdp);
+    cdp.send = (data: string) => {
+      send(data);
+      const m = JSON.parse(data) as { id: number; method: string; sessionId?: string; params: Record<string, unknown> };
+      const reply = (result: Record<string, unknown>) => queueMicrotask(() => cdp.push({ id: m.id, result }));
+      if (m.method === "Page.getFrameTree") reply({ frameTree: { frame: { id: `top-${m.sessionId}` } } });
+      if (m.method === "Page.createIsolatedWorld") reply({ executionContextId: m.sessionId === "frame-1" ? 7 : 1 });
+      if (m.method === "Runtime.evaluate")
+        reply({ result: { value: m.params.contextId === 7 ? inFrame(String(m.params.expression)) : null } });
+    };
+    const password = "hunter2-in-a-frame";
+    const box = await sealLogin(keeper.id, SHOP_RULE, password);
+    expect(await act("agentes:type_vault", ["e6", SHOP_RULE, box])).toMatchObject({
+      success: true,
+      data: { typed: "vault", into: "@e6" },
+    });
+    expect(field.value).toBe(password);
+    // Typed after the guard was armed, and only into the frame that holds the field.
+    const methods = cdp.sent.map((m) => m.method);
+    expect(methods.indexOf("Fetch.enable")).toBeLessThan(methods.indexOf("Runtime.evaluate"));
+    const typing = cdp.sent.filter((m) => String((m.params as { expression?: string })?.expression).includes(password));
+    expect(typing).toEqual([expect.objectContaining({ sessionId: "frame-1" })]);
+    // The same field on another site's frame: refused there, nothing typed.
+    field.value = "";
+    frame.origin = "https://ads.test";
+    const again = await sealLogin(keeper.id, SHOP_RULE, password);
+    expect(await act("agentes:type_vault", ["e6", SHOP_RULE, again])).toMatchObject({
+      success: false,
+      code: "wrong_site",
+    });
+    expect(field.value).toBe("");
+  },
+);
+
 test.if(posix)("a login isn't typed when Chrome doesn't confirm the guard first", async () => {
   const { t, devtools } = guardedChrome({ answer: "close" });
   const act = (command: string, args: string[]) => t.act(command, args, { agent: keeper });

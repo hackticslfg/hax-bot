@@ -246,6 +246,33 @@ describe("Skills, a page of its own", () => {
     expect(strip().textContent).toContain("Ada");
   });
 
+  test("Ensinar algo novo with no AI in the workspace: says so, and Conectar uma IA opens Connect for who will know it", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    api.skills.draft = async () => {
+      throw new ApiError(
+        400,
+        "skill.draft_no_ai",
+        "The workspace has no AI to write it: connect a plan or an API key.",
+      );
+    };
+    await page("", state, api);
+    await click(within(skillsPage()).getByRole("button", { name: "Ensinar algo novo" }));
+    const dialog = () => screen().getByRole("dialog", { name: "Ensinar algo novo" });
+    await type(
+      within(dialog()).getByRole("textbox", { name: "O que o time precisa saber fazer?" }),
+      "Responder reembolsos.",
+    );
+    await click(within(dialog()).getByRole("button", { name: "Escrever a skill" }));
+    await settle(6);
+    expect(within(dialog()).getByRole("alert").textContent).toContain(
+      "O workspace ainda não tem uma IA para escrever a skill. Conecte um plano ou uma chave de API.",
+    );
+    await click(within(dialog()).getByRole("button", { name: "Conectar uma IA" }));
+    await settle(8);
+    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+  });
+
   test("a member: their own skills only, written for them; the team's read only", async () => {
     const state = seedState();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";

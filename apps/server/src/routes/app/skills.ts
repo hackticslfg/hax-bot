@@ -583,7 +583,7 @@ export function skillRoutes(deps: AppDeps) {
       security,
       summary: "Write a skill from a person's words (nothing saved)",
       description:
-        "The workspace's summary model writes a skill (name, title, line, when to use, steps, icon) from how the person says the task is done, or makes `change` to `draft`. It says which apps it uses that the chosen agents don't have yet.",
+        "The workspace's summary model writes a skill (name, title, line, when to use, steps, icon) from how the person says the task is done, or makes `change` to `draft`. With no key for it, a plan writes it: the person's own, else one the chosen agents think with. It says which apps it uses that the chosen agents don't have yet. 400 `skill.draft_no_ai`: no key and no plan online to write it; `skill.draft_unavailable`: each plan was busy.",
       request: {
         params: OrgParams,
         body: body(
@@ -603,7 +603,9 @@ export function skillRoutes(deps: AppDeps) {
     async (c) => {
       const context = deps.extras?.context;
       if (!context) throw unavailable();
-      return c.json(await draftSkill(context, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json")), 200);
+      const { orgId } = c.req.valid("param");
+      const plans = deps.extras?.sandbox?.machines?.hub;
+      return c.json(await draftSkill(context, c.get("user").id, orgId, c.req.valid("json"), plans), 200);
     },
   );
   app.openapi(

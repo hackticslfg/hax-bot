@@ -102,6 +102,7 @@ import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useChannelActions } from "@/components/channel-actions";
 import { useConnectAi } from "@/components/connect-ai-context";
+import { useFirstAgentRestRow } from "@/components/FirstAgentRest";
 import { SetupBand } from "@/components/new-agent/SetupBand";
 import { PersonalChip } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
@@ -285,6 +286,8 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
     t(`agentSetup.say.${step}`, agentGrammar(agent.name)),
   );
   const close = useCloseSetup(org.id, agent.id);
+  // The person's first agent: the other agents its onboarding import left for later (ADR 0264 addendum).
+  const rest = useFirstAgentRestRow(agent);
 
   if (steps.length === 0 || (place === "profile" && (all || agent.setup?.closed))) return null;
 
@@ -369,7 +372,7 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
   const inChat = place === "dm";
   const shown = inChat ? steps.filter((s) => s !== "how") : steps;
   const counted = inChat ? shown.filter((s) => s !== "who") : shown;
-  const allHere = counted.every((s) => done.has(s));
+  const allHere = counted.every((s) => done.has(s)) && !rest.row;
   const title =
     place === "dm" ? (allHere ? t("agentSetup.ready", g) : t("agentSetup.title")) : t("agentSetup.titleProfile", g);
   const planOnly = onPlan && audience.mode === "owner" && ownerIsMe;
@@ -377,7 +380,7 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
     <SetupCardView
       title={title}
       done={counted.filter((s) => done.has(s)).length}
-      total={counted.length}
+      total={counted.length + (rest.row ? 1 : 0)}
       place={place}
       // On its page it may go before everything is done; in its chat it is the first message and stays.
       {...(place === "profile" ? { onClose: () => close.mutate() } : {})}
@@ -395,7 +398,8 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
           />
         )
       }
-      rows={shown.map((s) => {
+      rows={withRest(shown, rest.row).map((s) => {
+        if (typeof s !== "string") return s;
         const row = rowOf(s);
         const isDone = done.has(s);
         if (inChat && s === "who")
@@ -450,8 +454,16 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
       {open === "where" && <WhereDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
       {open === "who" && <WhoDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
       {open === "how" && <HowDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
+      {rest.dialog}
     </SetupCardView>
   );
+}
+
+/** The steps with the row for the agents left for later after the apps (the first thing it reads, else last). */
+function withRest(steps: AgentSetupStep[], rest: SetupCardRow | null): (AgentSetupStep | SetupCardRow)[] {
+  if (!rest) return steps;
+  const at = steps.indexOf("apps");
+  return at < 0 ? [...steps, rest] : [...steps.slice(0, at + 1), rest, ...steps.slice(at + 1)];
 }
 
 /** One row of a checklist card, as drawn: its button, a second one ("Agora não"), or a link once done. */

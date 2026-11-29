@@ -412,6 +412,7 @@ const AgentDetail = z
     audience: AgentAudience,
     audienceMode: z.enum(["everyone", "people", "owner"]),
     canTalk: z.boolean(),
+    owns: z.boolean().openapi({ description: "Whether the current person answers for it (as on the agent)." }),
     canManage: z.boolean().openapi({ description: "Whether the current person manages it (as on the agent)." }),
     canEdit: z.boolean().openapi({ description: "Whether the current person edits how it works (as on the agent)." }),
     canManageRoutines: z.boolean().openapi({ description: "Whether the current person sets up its routines." }),

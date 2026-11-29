@@ -1,5 +1,7 @@
 import type { AgentDraft, AgentProposalCard, Message, SkillSourceUpdate } from "@agenteschat/client";
 import {
+  proxyTestLine,
+  useAgentProxyMutations,
   useAiStatus,
   useAllInvitations,
   useAskAgentProposal,
@@ -21,13 +23,15 @@ import {
   agentProposalEnd,
   type ConnectAppCard,
   connectAiDone,
-  connectAppDone,
+  connectAppItem,
+  connectSignInLine,
   type InstallSkillCard,
   type InviteCard,
   installSkillDone,
   installSkillSource,
   inviteDone,
   type ProposalLine,
+  type ProxyCard,
   proposalLines,
   proposalStatus,
   routineLeft,
@@ -37,7 +41,7 @@ import {
 } from "@agenteschat/client/lib/action-cards";
 import { delegateUndoLine } from "@agenteschat/client/lib/approval-words";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
-import { connectedItems, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
+import { connectedItems, connectedSummary, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, whenAt } from "@agenteschat/client/lib/format";
@@ -54,6 +58,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
+import { AskAdminButton } from "@/components/AdminAsk";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
@@ -146,7 +151,8 @@ export function ActionCard({ message }: { message: Message }) {
   if (card.kind === "stretch_paused") return <StretchCardView message={message} card={card} />;
   if (card.kind === "usage_paused") return <UsagePauseCardView message={message} card={card} />;
   if (card.kind === "person_limit") return <PersonLimitCardView message={message} card={card} />;
-  if (card.kind === "connect_app") return <ConnectAppCardView card={card} morphKey={`act:${message.id}`} />;
+  if (card.kind === "connect_app") return <ConnectAppCardView card={card} messageId={message.id} />;
+  if (card.kind === "proxy_setup") return <ProxyCardView card={card} messageId={message.id} />;
   if (card.kind === "invite_people") return <InviteCardView card={card} morphKey={`act:${message.id}`} />;
   if (card.kind === "install_skill")
     return <InstallSkillCardView card={card} agentId={message.author.id} morphKey={`act:${message.id}`} />;
@@ -203,30 +209,48 @@ export function ActionCard({ message }: { message: Message }) {
 /**
  * "Connect Linear" / "Add MCP" (`offer_connect_app`) as a waiting pill: "Connect" opens the same connect dialog as
  * Settings, at the catalog entry or at connecting by address with the address filled in; the person signs in or types
- * the key there. Its why and address go under it. Every member connects it, as their own when they may not add the
- * team's ("Para quem" there); GitHub connects for the team only, so who may not reads who does. Done once the viewer
- * has it, theirs or the team's.
+ * the key there. Its why, address, how it signs in and the scopes it asks go under it. Every member connects it, as
+ * their own when they may not add the team's ("Para quem" there); GitHub connects for the team only, so who may not
+ * reads who does, with one tap to ask them. Done once the viewer has it, theirs or the team's: who uses it, in the
+ * dialog's own sentence (the agent that posted it was woken to go on, `settleConnectCards`).
  */
-function ConnectAppCardView({ card, morphKey }: { card: ConnectAppCard; morphKey: string }) {
+function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; messageId: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const dir = useDirectory(org.id);
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const [flow, setFlow] = useState<FlowState | null>(null);
+  const morphKey = `act:${messageId}`;
   const defs = catalog.data?.connectors ?? [];
   const def = defs.find((d) => d.id === card.connector) ?? null;
   const name = def ? connectorName(t, def) : card.url ? hostOf(card.url) : "";
   const title = name ? t("actionCard.connect_app.title", { name }) : t("actionCard.connect_app.mcp");
-  if (connectAppDone(card, connectedItems(connections.data ?? [], servers.data ?? [], defs))) {
+  const item = connectAppItem(card, connectedItems(connections.data ?? [], servers.data ?? [], defs));
+  if (item) {
     return (
-      <RequestDone done label={title} morphKey={morphKey}>
-        {t("actionCard.connected")}: <b>{title}</b>
+      <RequestDone
+        done
+        label={title}
+        morphKey={morphKey}
+        note={item.ownerUserId ? t("connectors.personal.done") : connectedSummary(t, item)}
+      >
+        <span className="ac-iconline">
+          <ConnectorIcon def={item.def} label={itemName(t, item)} image={item.image} />
+          <span>
+            {t("actionCard.connected")}: <b>{itemName(t, item)}</b>
+          </span>
+        </span>
       </RequestDone>
     );
   }
   const admin = can(org, "manage_connectors");
   const may = admin || personalServesAgents(card.connector);
+  const deciders = joinNames(
+    (card.deciderIds ?? []).map((id) => dir.memberById.get(id)?.name).filter((n): n is string => !!n),
+    t,
+  );
   return (
     <>
       <RequestOpen
@@ -249,23 +273,92 @@ function ConnectAppCardView({ card, morphKey }: { card: ConnectAppCard; morphKey
           ) : undefined
         }
         below={
-          card.why || card.url || !may ? (
-            <>
-              {card.why && <p>{inlineWords(card.why)}</p>}
-              {card.url && (
+          <>
+            {card.why && <p>{inlineWords(card.why)}</p>}
+            {card.url && (
+              <p>
+                <code>{card.url}</code>
+              </p>
+            )}
+            {card.signIn && <p className="muted">{connectSignInLine(t, card)}</p>}
+            {!may && (
+              <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <p>
-                  <code>{card.url}</code>
+                  {deciders
+                    ? t("actionCard.connect_app.whoCan", { names: deciders })
+                    : t("actionCard.connect_app.adminOnly")}
                 </p>
-              )}
-              {!may && <p>{t("actionCard.connect_app.adminOnly")}</p>}
-            </>
-          ) : undefined
+                <AskAdminButton ask={{ what: "connector", messageId }} />
+              </div>
+            )}
+          </>
         }
       >
         {title}
       </RequestOpen>
       <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
     </>
+  );
+}
+
+/**
+ * "Use this proxy" (`offer_proxy`, ADR 0262) as a waiting pill: who may set it saves it in one click (the server reads
+ * the address from the person's message and hides its password there), then the card says where agents come out.
+ * Who may not reads that an admin does.
+ */
+function ProxyCardView({ card, messageId }: { card: ProxyCard; messageId: string }) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const act = useAgentProxyMutations(org.id);
+  const morphKey = `act:${messageId}`;
+  const title = t("actionCard.proxy.title", { proxy: card.label });
+  const where = card.machineName ?? t("actionCard.proxy.everyComputer");
+  if (card.savedAt) {
+    const exit = card.exit
+      ? proxyTestLine(
+          t,
+          "ip" in card.exit ? { ok: true, ...card.exit } : { ok: false, reason: card.exit.failed },
+          i18n.language,
+        )
+      : undefined;
+    return (
+      <RequestDone done label={title} morphKey={morphKey} note={exit}>
+        {t("actionCard.proxy.saved", { proxy: card.label, where })}
+      </RequestDone>
+    );
+  }
+  const may = card.machineId === null ? can(org, "configure") : true;
+  return (
+    <RequestOpen
+      morphKey={morphKey}
+      mine={may}
+      icon="globe"
+      label={title}
+      action={
+        may ? (
+          <EventPillAction
+            primary
+            disabled={act.fromCard.isPending}
+            onClick={() => act.fromCard.mutate(messageId, { onError: (e) => toast.show(errorText(t, e), "error") })}
+          >
+            {t("actionCard.proxy.save")}
+          </EventPillAction>
+        ) : undefined
+      }
+      below={
+        <>
+          {card.why && <p>{inlineWords(card.why)}</p>}
+          <p className="muted">
+            {t("actionCard.proxy.for", { where })}
+            {card.hasAuth ? ` · ${t("agentProxy.withSignIn")}` : ""}
+          </p>
+          {!may && <p>{t("actionCard.proxy.adminOnly")}</p>}
+        </>
+      }
+    >
+      {title}
+    </RequestOpen>
   );
 }
 

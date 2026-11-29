@@ -115,6 +115,8 @@ import {
   getAgentCached,
   hubBrainLink,
   INTEGRATION_DELIVERY_JOB,
+  type IntentSignal,
+  type IntentWhere,
   type IntentWriter,
   isAgentesCloud,
   type JobDeps,
@@ -125,12 +127,14 @@ import {
   type McpConnect,
   messageRouter,
   missionTurnPermissions,
+  noteWakeIntent,
   notifyOwnerOnBudget,
   OpencodeBrain,
   officeLiveExporter,
   outboundFetch,
   platformCapJudge,
   prepareAgentCode,
+  probeMcpServer,
   publishUserEvent,
   queueBudgetEmail,
   type ResolveHost,
@@ -147,6 +151,7 @@ import {
   type SkillDeps,
   type StorageDeps,
   setLiveExporter,
+  settleConnectCards,
   setWorkOrgCap,
   shareSavedFile,
   smallModelFor,
@@ -338,6 +343,8 @@ export function buildEngine(o: EngineOptions) {
     http: o.http,
     connect: withComposio(o.mcpConnect ?? connectOverHttp, composio),
     composio,
+    onConnected: (connection: Parameters<typeof settleConnectCards>[1]) =>
+      void settleConnectCards({ db, pubsub: adapters.pubsub }, connection),
   };
   const storage: StorageDeps = {
     db,
@@ -354,6 +361,7 @@ export function buildEngine(o: EngineOptions) {
     replicaId: o.replicaId,
     readyEmail: adapters.email.delivers ? { publicUrl: config.PUBLIC_URL, gateway } : null,
     errors: o.errors,
+    keyWrappers,
   });
   // Live files (ADR 0196): the documents this process hosts, for people's sockets and for agents' tools, which may run
   // in any process. A change crosses processes through the database and pub/sub, so it names this one (`replicaId`).
@@ -533,6 +541,7 @@ export function buildEngine(o: EngineOptions) {
         context,
         catalog: { oauthApps: connectorDeps.oauthApps, mail: adapters.mail, composio },
         server: { publicUrl: config.PUBLIC_URL, secret: config.AGENTES_SECRET },
+        probe: (url) => probeMcpServer({ ...connectorDeps, resolveHost: o.resolveHost }, url),
       }),
       createIssueToolSource(artifacts),
       // Dashboards and widgets (ADR 0135 §10): boards for the person, and a widget run's only voice (`update_widget`).
@@ -1034,6 +1043,8 @@ export function buildEngine(o: EngineOptions) {
     voice,
     /** A person typing where an agent on Claude Code answers: its CLI starts now (`warmWhileTyping`). */
     warmWhileTyping: (where: Parameters<typeof warmWhileTyping>[1]) => warmWhileTyping(jobDeps, where),
+    /** A sign from a person's app that a message to an agent comes soon: its computer wakes on a guess. */
+    noteWakeIntent: (signal: IntentSignal, where: IntentWhere) => noteWakeIntent(jobDeps, signal, where),
   };
 }
 

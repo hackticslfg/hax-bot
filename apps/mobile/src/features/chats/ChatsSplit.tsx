@@ -1,8 +1,8 @@
 import { type Href, useGlobalSearchParams, useIsFocused, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { afterLaunch } from "@/lib/after-launch";
 import { landOn, router } from "@/ui/navigation";
-import { ChatScreen } from "../chat/ChatScreen";
 import { handPlace, placeKey, readingPlace } from "../chat/reading-place";
 import { stillHref } from "../links/landing";
 import { chatHref } from "../links/logic";
@@ -20,6 +20,13 @@ import {
   pushedChatOf,
   useChatOpener,
 } from "./split";
+
+/**
+ * The conversation's own screen, required where a pane first shows one: it is a large part of the app (the chat, its
+ * cards, its composer), which a phone's list never draws, so this module doesn't import it and a launch on a phone
+ * doesn't load it. A split warms it once the app is in view (`afterLaunch`), so its first pane opens as fast as before.
+ */
+const chatScreen = () => require("../chat/ChatScreen") as typeof import("../chat/ChatScreen");
 
 /**
  * Conversas on a large screen (ADR 0212: the iPhone Duo's inner display): the list (the home, `list`) in the left pane
@@ -56,6 +63,7 @@ export function ChatSplit({
     () => ({ orgId, store, open: (target) => store.choose(orgId, target) }),
     [orgId, store],
   );
+  useEffect(() => afterLaunch(() => void chatScreen()), []);
   return (
     <ChatOpenerContext.Provider value={opener}>
       <SplitPanes
@@ -77,6 +85,7 @@ export function ChatSplit({
  */
 function ConversationPane({ chat }: { chat: ChatTarget }) {
   useRememberPlace(chatHref(chat.channelId, chat.threadId));
+  const { ChatScreen } = chatScreen();
   return (
     <FocusLive>
       <ChatScreen channelId={chat.channelId} threadId={chat.threadId} />

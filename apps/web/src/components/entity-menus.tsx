@@ -2,6 +2,7 @@ import type { Agent, Channel } from "@agenteschat/client";
 import {
   useArchiveChannel,
   useDms,
+  useDuplicateChannel,
   useMarkChannelRead,
   useMuteChannel,
   usePeople,
@@ -174,6 +175,7 @@ export function useChannelMenu() {
   const archive = useArchiveChannelWithUndo();
   const leave = useLeaveChannelWithUndo();
   const favorites = useSidebarFavorites();
+  const duplicate = useDuplicateChannel(org.id);
   return (c: Channel, extra: MenuEntry[] = []): MenuEntry[] => {
     const manages = managesChannel(c, me.user.id, org);
     return [
@@ -206,6 +208,27 @@ export function useChannelMenu() {
           void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: c.id } });
         },
       },
+      // A new channel with its settings, people and agents, never its messages; it opens on its details to rename it.
+      ...(manages
+        ? ([
+            {
+              kind: "item",
+              id: "duplicate",
+              label: t("channel.duplicate"),
+              icon: "copy",
+              run: () =>
+                duplicate.mutate(c.id, {
+                  onSuccess: ({ channel: copy, left }) => {
+                    const said = t(modeKey(org, "channel.duplicated"), { channel: copy.name });
+                    toast.show(left > 0 ? `${said} ${t("channel.duplicatedLeft", { count: left })}` : said);
+                    requestChannelDetails(copy.id);
+                    void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: copy.id } });
+                  },
+                  onError: (e) => toast.show(errorText(t, e), "error"),
+                }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
       ...(c.isMember || c.visibility === "public" ? [favorites.entry("channel", c.id)] : []),
       ...extra,
       { kind: "separator" },

@@ -81,10 +81,13 @@ export function useOpenFileTalk(file: TalkFile | undefined) {
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
+  // One at a time: a second tap while the first is still opening (its conversation being made) would push it twice.
+  const opening = useRef(false);
   return useCallback(
     (open: OpenTalk = {}) => {
       const kind = talkKindOf(file);
-      if (!file || !kind) return;
+      if (!file || !kind || opening.current) return;
+      opening.current = true;
       void (async () => {
         try {
           const at: FileConversationRef = file.conversation ?? (await api.artifacts.conversation(orgId, file.id));
@@ -97,6 +100,8 @@ export function useOpenFileTalk(file: TalkFile | undefined) {
           router.push(chatHref(at.channelId, at.rootId, open.messageId ?? null));
         } catch {
           toast({ title: t("mobile.app.failed"), icon: "x" });
+        } finally {
+          opening.current = false;
         }
       })();
     },

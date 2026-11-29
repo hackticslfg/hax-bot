@@ -300,23 +300,44 @@ export interface AskView {
 }
 
 /**
+ * While the list moves, how often its waiting requests are measured at most (ms): each look measures the list's frame
+ * and every waiting card in the window, and a scroll asks every frame. A few frames apart, the line above the composer
+ * still follows a card leaving the screen as it goes.
+ */
+const ASK_LOOK_MS = 80;
+
+/**
  * Which waiting requests are out of view, for the line above the composer (the web's rule): a request shows while
- * 40 points of its card do, between the floating header and the composer. A look is asked for on a scroll (one a
- * frame), on layout and when the list's size changes; it measures only the waiting requests' cards, and the store
- * publishes only when the set changes. Nothing runs while no request waits. Returns the call that asks for a look.
+ * 40 points of its card do, between the floating header and the composer. A look is asked for on a scroll (one every
+ * `ASK_LOOK_MS` at most, and one after the last), on layout and when the list's size changes; it measures only the
+ * waiting requests' cards, and the store publishes only when the set changes. Nothing runs while no request waits.
+ * Returns the call that asks for a look.
  */
 export function useAskWatch(store: AskStore, view: AskView): () => void {
   const viewRef = useRef(view);
   viewRef.current = view;
   const frame = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLook = useRef(0);
   const look = useRef(0);
   const watch = useCallback(() => {
-    if (frame.current !== null || !store.hasWaiting()) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      look.current += 1;
-      lookAtAsks(store, viewRef.current, look.current, () => look.current);
-    });
+    if (frame.current !== null || timer.current !== null || !store.hasWaiting()) return;
+    const lookNow = () => {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        lastLook.current = Date.now();
+        look.current += 1;
+        lookAtAsks(store, viewRef.current, look.current, () => look.current);
+      });
+    };
+    // While the list moves, a look at most every `ASK_LOOK_MS`; the last ask always gets one.
+    const wait = lastLook.current + ASK_LOOK_MS - Date.now();
+    if (wait <= 0) lookNow();
+    else
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        lookNow();
+      }, wait);
   }, [store]);
   // A request came, or its card was drawn or went.
   useEffect(() => store.watch(watch), [store, watch]);
@@ -327,6 +348,7 @@ export function useAskWatch(store: AskStore, view: AskView): () => void {
   useEffect(
     () => () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
+      if (timer.current !== null) clearTimeout(timer.current);
     },
     [],
   );
@@ -1049,11 +1071,11 @@ export function WaitingHereBar({
 const BAR_SLOP = { top: 8, bottom: 8 };
 
 const styles = StyleSheet.create({
-  // The app's card (`useSurface`) with its cut corner at the bottom left, as the waiting cards.
-  card: { borderRadius: 20, borderBottomLeftRadius: 6 },
+  // The app's card (`useSurface`) with its cut corner at the top left, as the waiting cards.
+  card: { borderRadius: 20, borderTopLeftRadius: 6 },
   clip: {
     borderRadius: 20,
-    borderBottomLeftRadius: 6,
+    borderTopLeftRadius: 6,
     overflow: "hidden",
     paddingHorizontal: MESSAGE_CARD_X,
     paddingVertical: 14,

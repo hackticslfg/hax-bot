@@ -300,6 +300,8 @@ export interface DmSummary {
     mediaKind: "gif" | "sticker" | "voice" | null;
     createdAt: Date;
     authorType: string;
+    /** Written by the reader: the lists say "You:" before it. */
+    mine: boolean;
   } | null;
   unread: number;
   /** Where the unread starts: when I last read it; null when I never did. */
@@ -341,6 +343,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
       meta: messages.meta,
       createdAt: messages.createdAt,
       authorType: messages.authorType,
+      authorUserId: messages.authorUserId,
     })
     .from(messages)
     .where(
@@ -390,6 +393,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
         meta: newest.meta,
         createdAt: newest.createdAt,
         authorType: newest.authorType,
+        authorUserId: newest.authorUserId,
       })
       .from(sql`unnest(${`{${ids.join(",")}}`}::uuid[]) as dm(id)`)
       .crossJoinLateral(newest),
@@ -444,6 +448,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
                 mediaKind: previewMediaKind(m.body, m.meta as Record<string, unknown> | null),
                 createdAt: m.createdAt,
                 authorType: m.authorType,
+                mine: m.authorUserId === actorId,
               }
             : null,
           unread: unread.get(c.id) ?? 0,

@@ -129,6 +129,8 @@
     "directChat": "Chat diretta"
   },
   "approval": {
+    "cancelAheadTitle": "Annullare questa azione programmata?",
+    "cancelAheadText": "Non viene eseguita all’ora prevista. Per farla più tardi, approvala di nuovo quando l’agente lo chiede.",
     "asksIn": "chiede la tua approvazione · #{{channel}}",
     "asksYou": "chiede la tua approvazione",
     "expiresIn_one": "scade tra {{count}} min",
@@ -343,12 +345,16 @@
     "recording": "Registrazione",
     "discard": "Elimina",
     "send": "Invia",
-    "seeAll": "Vedi tutto"
+    "seeAll": "Vedi tutto",
+    "nowPlaying": "Messaggio vocale",
+    "nowPlayingFile": "Audio"
   },
   "chat": {
+    "followUpCancelTitle": "Annullare il seguito di {{name}} {{when}}?",
     "someone": "Qualcuno",
     "handedTo": "Passato a {{name}}",
     "handedTo_female": "Passato a {{name}}",
+    "inBackground": "In background",
     "pairAsked": "{{from}} ha chiesto",
     "messageTo": "Scrivi a {{name}}",
     "messageIn": "Scrivi in {{channel}}",
@@ -980,6 +986,7 @@
       "admin_ask_create_agents": "{{names}} chiede di poter creare agenti",
       "admin_ask_webhook": "{{names}} ti chiede di configurare il webhook di {{service}} per le routine",
       "admin_ask_voice": "{{names}} ti chiede di attivare i messaggi vocali",
+      "admin_ask_connector": "{{names}} ti chiede di collegare {{service}}",
       "routine_paused_one": "Routine in pausa",
       "routine_paused_many": "Routine in pausa",
       "routine_paused_other": "Routine in pausa",
@@ -1454,7 +1461,9 @@
       "priority": "Priorità",
       "assignee": "Chi la fa",
       "cancel": "Annulla attività",
-      "canceled": "#{{number}} annullata"
+      "canceled": "#{{number}} annullata",
+      "cancelTitle": "Annullare l’attività #{{number}}?",
+      "cancelText": "Esce dalle attività aperte. Potrai riaprirla in seguito."
     },
     "nobody": "Nessuno",
     "you": "Tu",
@@ -1598,7 +1607,40 @@
       "lastDay": "Ultimo giorno"
     }
   },
+  "calendar": {
+    "proposalBy": "Proposta di {{name}}",
+    "confirm": "Conferma",
+    "due": "scadenza",
+    "allDay": "tutto il giorno",
+    "until": "fino alle {{time}}",
+    "nothingThatDay": "Niente in programma.",
+    "after": "Dopo",
+    "showWeek": "Mostra solo la settimana",
+    "showMonth": "Mostra il mese",
+    "day": "Giorno",
+    "time": "Orario",
+    "repeats": "Si ripete",
+    "going": "Partecipi?",
+    "participantsCount": "Partecipanti · {{count}}",
+    "timeRange": "Dalle {{from}} alle {{to}}",
+    "dayRange": "Dal {{from}} al {{to}}",
+    "noAnswer": "non ha ancora risposto",
+    "agentPrepares": "Prepara un riassunto prima",
+    "task": "Attività",
+    "conversation": "Conversazione",
+    "deleteEvent": "Elimina evento",
+    "deleteAsk": "Eliminare questo evento?",
+    "starts": "Inizia",
+    "ends": "Finisce",
+    "noRepeat": "Non si ripete",
+    "addPeople": "Aggiungi persona o agente"
+  },
   "coding": {
+    "removeTitle": "Togliere {{name}} dalla sessione?",
+    "removeText": "Non vede più la sessione né la sua conversazione. Per richiamarla, scrivi @ e il nome nella conversazione.",
+    "removeConfirm": "Togli dalla sessione",
+    "leaveTitle": "Uscire dalla sessione?",
+    "leaveText": "Sparisce dalla tua lista. Per tornare, qualcuno della sessione deve chiamarti.",
     "pill": "{{who}}. Vedi il codice",
     "seeChanges": "Vedi le modifiche",
     "project": "Progetto",
@@ -1623,9 +1665,26 @@
   "taskManager": {
     "loadFailed": "Impossibile caricare le attività.",
     "gone": "Questa attività non c'è più.",
-    "quiet": "Niente in corso",
-    "doneToday_one": "{{count}} completata oggi",
-    "doneToday_other": "{{count}} completate oggi",
+    "title": "In corso",
+    "sections": {
+      "you": "In attesa di te",
+      "working": "Al lavoro",
+      "later": "Più tardi"
+    },
+    "computerBusy": "{{name}} è occupato.",
+    "wantsOk": "Vuole il tuo ok",
+    "asked": "Ti ha fatto una domanda",
+    "routine": "Routine",
+    "asks": "Cosa chiede {{name}}",
+    "approveNote": "{{name}} prosegue appena approvi.",
+    "answer": "Rispondi nella conversazione",
+    "progress": "Avanzamento",
+    "allSteps_one": "Vedi il passaggio",
+    "allSteps_many": "Vedi tutti i {{count}} passaggi",
+    "allSteps_other": "Vedi tutti i {{count}} passaggi",
+    "stopAll_one": "Ferma l’attività",
+    "stopAll_many": "Ferma le {{count}} attività",
+    "stopAll_other": "Ferma le {{count}} attività",
     "request": "Richiesta",
     "stopTitle": "Fermare “{{title}}”?",
     "stopBody": "{{name}} si ferma subito e racconta nella conversazione cosa ha fatto finora."
@@ -2064,6 +2123,8 @@
       "name": "Nome",
       "renamed": "Ora si chiama {{name}}",
       "stop": "Ferma {{name}}",
+      "stopTitle": "Fermare {{name}} su {{device}}?",
+      "stopText": "Quello che ci sta girando si ferma ora. Potrai chiederlo di nuovo più tardi.",
       "stopped": "{{device}} è tornato da {{name}}",
       "forget": "Dimentica questo telefono",
       "forgetTitle": "Dimenticare {{name}}?",
@@ -2217,7 +2278,8 @@
       "allowOnce": "Consenti una volta",
       "always": "Consenti sempre a {{name}}",
       "no": "No",
-      "stop": "Ferma"
+      "stop": "Ferma",
+      "stopTitle": "Smettere di usare {{device}}?"
     },
     "wait": {
       "waiting": "In attesa di {{device}}",
@@ -2424,6 +2486,8 @@
     "failed": "Non è stato possibile salvare. Riprova."
   },
   "ai": {
+    "dontRunTitle": "Non eseguire questa richiesta?",
+    "dontRunText": "Viene annullata e non verrà eseguita quando il limite tornerà.",
     "yourPlan": "Il tuo piano di IA",
     "plansSub": "Claude, ChatGPT, Gemini, GLM e altri",
     "plansFoot": "Gli agenti pensano con il tuo piano, senza bisogno di una chiave API. L'accesso avviene sul computer dell'agente.",
@@ -2458,7 +2522,7 @@
     "stepOf": "{{step}} di {{total}}"
   },
   "crash": {
-    "title": "Qualcosa è andato storto in questa schermata",
+    "text": "Riprova per continuare.",
     "retry": "Riprova"
   },
   "notFound": {

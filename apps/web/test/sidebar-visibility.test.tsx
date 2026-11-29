@@ -5,7 +5,18 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { NEW_CHANNEL_EVENT } from "@/components/sidebar-state";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, meWithRole, ORG_ID, seedDm, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  GENERAL_ID,
+  meWithRole,
+  ORG_ID,
+  seedDm,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -214,8 +225,8 @@ describe("bringing agents from another app, where agents are made", () => {
 });
 
 describe("an agent's row", () => {
-  test("one line: its name and the IA tag, the role in its title, and the lock alone at the row's end", async () => {
-    const state = acme("owner");
+  test("compact, one line: its name and its role's tag, the role in its title, the lock alone at the row's end", async () => {
+    const state = withChatPrefs(acme("owner"), { listStyle: "compact" });
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) Object.assign(ada, { role: "Assistente de e-mails e agenda da diretoria", ownerUserId: "u-walter" });
     // Ada answers Walter and João; pinned or not, the role line is the same.
@@ -228,11 +239,13 @@ describe("an agent's row", () => {
     await go(state);
     const row = nav().querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
     expect(row?.querySelector(":scope > .sidebar__item-label")?.textContent).toBe("Ada");
-    expect(row?.querySelector(":scope > .sidebar__kind")?.textContent).toBe("IA");
+    expect(row?.querySelector(":scope > .sidebar__kind")?.textContent).toBe(
+      "Assistente de e-mails e agenda da diretoria",
+    );
     expect(row?.querySelector(".sidebar__item-role")).toBeNull();
     expect(row?.getAttribute("title")).toContain("Assistente de e-mails e agenda da diretoria");
     // Nothing at the row's end shares the name's line with the role: only the lock.
-    const end = row?.querySelector(":scope > .sidebar__item-meta");
+    const end = row?.querySelector(":scope > .sidebar__marks");
     expect(end?.textContent).toBe("");
     expect(end?.querySelector(".sidebar__lock")).not.toBeNull();
   });

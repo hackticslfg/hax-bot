@@ -1,7 +1,9 @@
 import { useSetChatPrefs } from "@agenteschat/client";
 import {
+  CHAT_LIST_STYLES,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
+  type ChatListStyle,
   type ChatOpenAt,
   type ChatStyle,
   type ChatTextSize,
@@ -9,6 +11,7 @@ import {
   chatLookOf,
   DEFAULT_TEXT_SIZE,
   facesShown,
+  listStyleOf,
   openAtOf,
   textSizeOf,
 } from "@agenteschat/client/lib/chat-look";
@@ -79,6 +82,7 @@ export function ChatLookSettings() {
   const { style, tone } = chatLookOf(prefs, dm, isPersonal(org));
   const textSize = textSizeOf(prefs);
   const openAt = openAtOf(prefs);
+  const listStyle = listStyleOf(prefs);
   const save = (patch: Parameters<typeof set.mutate>[0]) =>
     set.mutate(patch, { onError: () => toast.show(t("settings.account.activityFailed")) });
   const mine = agentGradient(dm ? SAMPLE_AGENT.color : "sky")[1];
@@ -304,6 +308,26 @@ export function ChatLookSettings() {
               </Choice>
             </MessageLookContext.Provider>
           </RadioGroup>
+        </div>
+        {/* The sidebar's list of people and agents: the last message under each name, or one compact line. */}
+        <div className="settings-row ac-actrow">
+          <span className="settings-row__text ac-actrow__text">
+            <span className="ac-hintline">
+              <span className="settings-row__label">{t("settings.account.chat.list")}</span>
+              <InfoHint name={t("common.about", { label: t("settings.account.chat.list") })}>
+                {t("settings.account.chat.listHelp")}
+              </InfoHint>
+            </span>
+          </span>
+          <div className="settings-row__end">
+            <Segmented
+              size="sm"
+              label={t("settings.account.chat.list")}
+              value={listStyle}
+              onValueChange={(v) => save({ listStyle: v as ChatListStyle })}
+              options={CHAT_LIST_STYLES.map((v) => ({ value: v, label: t(`settings.account.chat.list_${v}`) }))}
+            />
+          </div>
         </div>
       </div>
     </Card>

@@ -146,10 +146,29 @@ const SMALL_LINE = 18;
 /** A heading in a conversation: two points over its words, on their line and one point more. */
 const headingOf = (text: ChatText) => ({ fontSize: text.fontSize + 2, lineHeight: text.lineHeight + 1 });
 
+/** Charts as read from their block (`parseChart`), kept by their text (most recently used last). */
+const CHARTS_KEPT = 100;
+const keptCharts = new Map<string, ReturnType<typeof parseChart>>();
+
+/** `parseChart`, once per chart's text read lately: a row scrolled back into view doesn't read its chart again. */
+function chartOf(text: string): ReturnType<typeof parseChart> {
+  if (keptCharts.has(text)) {
+    const hit = keptCharts.get(text) ?? null;
+    keptCharts.delete(text);
+    keptCharts.set(text, hit);
+    return hit;
+  }
+  const made = parseChart(text);
+  keptCharts.set(text, made);
+  const oldest = keptCharts.size > CHARTS_KEPT ? keptCharts.keys().next().value : undefined;
+  if (oldest !== undefined) keptCharts.delete(oldest);
+  return made;
+}
+
 /** A fenced block: a ```chart that reads as one is drawn; anything else is a code card. */
 function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: AgentColorName }) {
   const isChart = lang.toLowerCase() === "chart";
-  const chart = useMemo(() => (isChart ? parseChart(text) : null), [isChart, text]);
+  const chart = useMemo(() => (isChart ? chartOf(text) : null), [isChart, text]);
   if (chart) return <ChartCard spec={chart} {...(accent ? { accent } : {})} />;
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }

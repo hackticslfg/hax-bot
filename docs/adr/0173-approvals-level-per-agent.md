@@ -243,6 +243,10 @@ agent now proposes the change where it was asked, as a card a person confirms. W
 3. **Only the person's own words** (ADR 0250). The card is posted only when the run answers the person's own typed
    message and read nothing anyone else wrote (`ownWords`). A relayed request (a token, an AI app, a bridged chat)
    gets `relayedRefusal`. Text an agent read can't put this card in front of a person.
+   Amended 2026-11-28: the conversation before the person's message no longer counts (`ownWords(ctx, false)`). Once
+   one agent reply relayed outside content, every later reply carried the mark too, so the person's plain request in
+   their own DM was refused for good. The card still needs their click, the trigger must be their own typed message,
+   and what the run itself reads from outside, or anyone else writing into it, still refuses it.
 4. **Who confirms it** is the person's role: who holds the key sees Aplicar; anyone else sends it to whoever does
    ("Pedir a quem pode"), whose click applies it as them.
 5. **The card** names the level by its title on the agent's page ("Nunca perguntar") and says under it what the level

@@ -295,7 +295,7 @@
       "members.passwordLink.label",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.sections.blush",
       "portrait.options.lips.nude",
@@ -359,7 +359,9 @@
       "connectors.names.datadog_us5",
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
-      "connectors.names.datadog_ap2"
+      "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role"
     ],
     "es": [
       "surface.nudge.hours",
@@ -590,7 +592,7 @@
       "onboarding.personal.name",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.sections.color",
       "portrait.options.hair.afro",
@@ -668,7 +670,9 @@
       "connectors.names.datadog_us5",
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
-      "connectors.names.datadog_ap2"
+      "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role"
     ],
     "fr": [
       "devices.threads",
@@ -1063,7 +1067,7 @@
       "agentSetup.firstRun.team.donePersonal",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.sections.mood",
       "portrait.sections.blush",
@@ -1212,9 +1216,12 @@
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role",
       "machines.maintenance.short.host_maintenance",
       "machines.maintenance.short.other",
-      "unreads.conversations"
+      "unreads.conversations",
+      "empty.appVersion"
     ],
     "de": [
       "devices.permission.names.automation",
@@ -1650,7 +1657,7 @@
       "members.passwordLink.label",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.options.hair.afro",
       "portrait.options.hair.bob",
@@ -1737,7 +1744,12 @@
       "skills.one.name",
       "skills.one.inChannel",
       "integrations.badge",
-      "integrations.name"
+      "integrations.name",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role",
+      "onboarding.meet.name",
+      "empty.appVersion",
+      "empty.crashDetails"
     ],
     "it": [
       "devices.threads",
@@ -2088,7 +2100,7 @@
       "members.passwordLink.label",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.sections.blush",
       "portrait.options.hair.afro",
@@ -2158,7 +2170,9 @@
       "connectors.names.datadog_us5",
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
-      "connectors.names.datadog_ap2"
+      "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role"
     ],
     "nl": [
       "devices.threads",
@@ -2495,7 +2509,6 @@
       "onboarding.presets.lia.name",
       "onboarding.presets.theo.name",
       "onboarding.presets.theo.role",
-      "onboarding.railValue.later",
       "onboarding.stepNames.agents",
       "onboarding.stepNames.ai",
       "onboarding.stepNames.computer",
@@ -2723,7 +2736,7 @@
       "members.passwordLink.label",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "usageViews.accounts.title",
       "portrait.sections.blush",
@@ -2861,8 +2874,11 @@
       "skills.one.inChannel",
       "skills.page.inRepo",
       "integrations.badge",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role",
       "sidebarColumn.label",
-      "sidebarDms.agentTag"
+      "sidebarDms.agentTag",
+      "empty.crashDetails"
     ],
     "ja": [
       "live.sheet.args.k",
@@ -3023,7 +3039,7 @@
       "agentSetup.firstRun.people.email",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "devices.android.drivers.samsung",
       "install.page.beta",
@@ -3212,7 +3228,7 @@
       "agentSetup.firstRun.people.email",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "install.page.beta",
       "install.scene.finder",
@@ -3387,7 +3403,7 @@
       "agentSetup.firstRun.people.email",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "install.page.beta",
       "devices.armBuild",
@@ -3708,7 +3724,7 @@
       "share.fileRef",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.options.hair.afro",
       "portrait.options.hair.bob",
@@ -3774,6 +3790,8 @@
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role",
       "sidebarDms.agentTag"
     ],
     "tr": [
@@ -3961,7 +3979,7 @@
       "agentSetup.how.model",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.options.hair.afro",
       "portrait.options.hair.mohawk",
@@ -4274,7 +4292,7 @@
       "members.passwordLink.label",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "portrait.options.hair.afro",
       "portrait.options.hair.bob",
@@ -4360,6 +4378,8 @@
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
+      "onboarding.areas.list.marketing.title",
+      "onboarding.areas.list.marketing.role",
       "sidebarDms.agentTag"
     ],
     "ru": [
@@ -4521,7 +4541,7 @@
       "agentSetup.firstRun.people.email",
       "openOnPhone.appStore",
       "openOnPhone.googlePlay",
-      "arrival.beta.word",
+      "arrival.welcome.ready.word",
       "feedback.mark",
       "devices.android.drivers.samsung",
       "install.page.beta",
@@ -4651,7 +4671,8 @@
       "aiHub.audience.roles",
       "aiHub.pickRoles",
       "aiHub.choice.api",
-      "aiHub.audience.rolesCount"
+      "aiHub.audience.rolesCount",
+      "voice.nowPlayingFile"
     ],
     "fr": [
       "devices.os.android",
@@ -4740,6 +4761,10 @@
       "aiHub.orderGroup",
       "aiHub.choice.effort",
       "aiHub.choice.api",
+      "calendar.conversation",
+      "taskManager.routine",
+      "calendar.participantsCount",
+      "voice.nowPlayingFile",
       "chats.view.sections",
       "sections.title"
     ],
@@ -4823,7 +4848,9 @@
       "coding.commit",
       "aiHub.orderGroup",
       "aiHub.limits",
-      "aiHub.choice.api"
+      "aiHub.choice.api",
+      "voice.nowPlayingFile",
+      "taskManager.routine"
     ],
     "it": [
       "devices.status.offline",
@@ -4881,7 +4908,9 @@
       "coding.commit",
       "aiHub.orderGroup",
       "aiHub.choice.account",
-      "aiHub.choice.api"
+      "aiHub.choice.api",
+      "voice.nowPlayingFile",
+      "taskManager.routine"
     ],
     "nl": [
       "devices.status.offline",
@@ -4977,7 +5006,10 @@
       "aiHub.choice.account",
       "aiHub.choice.model",
       "aiHub.choice.api",
-      "aiHub.missionAi"
+      "aiHub.missionAi",
+      "taskManager.sections.later",
+      "taskManager.routine",
+      "voice.nowPlayingFile"
     ],
     "ja": [
       "devices.os.android",
@@ -5066,7 +5098,8 @@
       "aiHub.orderGroup",
       "aiHub.choice.model",
       "aiHub.choice.api",
-      "aiHub.missionAi"
+      "aiHub.missionAi",
+      "voice.nowPlayingFile"
     ],
     "tr": [
       "devices.os.android",
@@ -5126,7 +5159,8 @@
       "aiHub.orderGroup",
       "aiHub.choice.model",
       "aiHub.choice.api",
-      "aiHub.missionAi"
+      "aiHub.missionAi",
+      "voice.nowPlayingFile"
     ],
     "ru": [
       "devices.os.android",
@@ -5236,7 +5270,8 @@
       "tools.codexName",
       "tools.cursorName",
       "tools.grokName",
-      "tools.opencodeName"
+      "tools.opencodeName",
+      "permissionAsk.panes.automation"
     ],
     "it": [
       "common.hours",
@@ -5290,7 +5325,8 @@
       "tools.codexName",
       "tools.cursorName",
       "tools.grokName",
-      "tools.opencodeName"
+      "tools.opencodeName",
+      "permissionAsk.panes.camera"
     ],
     "ja": [
       "connect.placeholder",

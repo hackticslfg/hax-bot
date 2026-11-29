@@ -1,13 +1,15 @@
 import { type LiveConsult, type RunConsultation, typingIn } from "@agenteschat/client";
 import { consultDetails, lineStep } from "@agenteschat/client/lib/activity";
 import { handoffAsk } from "@agenteschat/client/lib/agent-work";
-import { type ComponentProps, createContext, memo, useContext, useMemo } from "react";
+import { type ComponentProps, createContext, memo, useContext, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { LivePause } from "@/agent/live";
 import { usePresenceOf } from "../../status/hooks";
 import { AskBar } from "../asks";
 import { WorkingLine } from "../LiveRows";
 import { type LiveTyping, useLiveTyping } from "../live";
 import { ReturnLine, useReturnsHere } from "../Returns";
+import type { ValueStore } from "./hooks";
 
 /**
  * The questions and hand-offs out from here, for the line above the composer and the header's pill, with what the
@@ -70,10 +72,30 @@ export const LiveWorkingLine = memo(function LiveWorkingLine({
     () => typingIn(typingNow, typing.channelId, Date.now(), meId ?? undefined, threadId),
     [typingNow, typing.channelId, meId, threadId],
   );
-  return <WorkingLine {...line} consults={lineConsults} typing={typers} />;
+  // At the list's end, out of sight while the person reads more than a screen above it: its faces and rings hold still.
+  const away = useFooterAway();
+  return (
+    <LivePause paused={away}>
+      <WorkingLine {...line} consults={lineConsults} typing={typers} />
+    </LivePause>
+  );
 });
 
 export type WorkLine = ComponentProps<typeof LiveWorkingLine>;
+
+/**
+ * Whether the person reads more than a screen above the list's end (`FollowEnd`'s `far`), for the line at that end:
+ * none outside the list (the line above the composer, while there is no conversation yet, always shows).
+ */
+export const FooterAwayContext = createContext<ValueStore<boolean> | null>(null);
+
+const noAway = () => () => undefined;
+const notAway = () => false;
+
+function useFooterAway(): boolean {
+  const store = useContext(FooterAwayContext);
+  return useSyncExternalStore(store?.subscribe ?? noAway, store?.get ?? notAway, store?.get ?? notAway);
+}
 
 /** The working line the conversation ends with, as the screen has it now: null while it has none to show. */
 export const WorkLineContext = createContext<WorkLine | null>(null);
