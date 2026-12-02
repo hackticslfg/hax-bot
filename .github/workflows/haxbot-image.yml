@@ -1,0 +1,73 @@
+# Haxbot's own server image: ghcr.io/hackticslfg/hax-bot.
+# A separate file from the upstream ci.yml (which publishes to ghcr.io/agentes-chat), so upstream merges never conflict here.
+# By hand only: a tag push would run the workflow from the tagged commit, and an upstream release commit does not hold this file.
+# ponytail: amd64 only (the VPS); add linux/arm64 to `platforms` at the move to the Mac mini.
+name: Haxbot image
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or tag to build, for example 28b94aa09435ad80267b0a16078c93586b412fc0 (upstream v0.1.19)"
+        required: true
+      tag:
+        description: "Image tag, for example hax-v0.1.19"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haxbot-image-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check the image tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^hax-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag must look like hax-v0.1.19"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Read the commit
+        id: rev
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ inputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.rev.outputs.sha }}
+            org.opencontainers.image.version=${{ inputs.tag }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=haxbot-amd64
+          cache-to: type=gha,scope=haxbot-amd64,mode=max
+      - name: Summary
+        env:
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: |
+          echo "ghcr.io/${GITHUB_REPOSITORY}:${TAG}" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest ${DIGEST}, commit ${SHA}" >> "$GITHUB_STEP_SUMMARY"
