@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Commit or tag to build, for example 28b94aa09435ad80267b0a16078c93586b412fc0 (upstream v0.1.19)"
+        description: "Full 40-character commit to build, for example 28b94aa09435ad80267b0a16078c93586b412fc0 (upstream v0.1.19)"
         required: true
       tag:
         description: "Image tag, for example hax-v0.1.19"
@@ -29,10 +29,13 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Check the image tag
+      - name: Check the inputs
         env:
+          REF: ${{ inputs.ref }}
           TAG: ${{ inputs.tag }}
         run: |
+          # A full commit, not a branch or tag, so one image tag always holds one build of the code.
+          [[ $REF =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ref must be a full 40-character commit"; exit 1; }
           [[ $TAG =~ ^hax-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::tag must look like hax-v0.1.19"; exit 1; }
       - uses: actions/checkout@v7.0.1
         with:
