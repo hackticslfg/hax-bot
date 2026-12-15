@@ -14,7 +14,8 @@ import {
   INSTALL_PAGE,
   isHelpSlug,
 } from "../src/help";
-import { en, ptBR, STRINGS } from "../src/index";
+import { en, ptBR, STRINGS, serverText } from "../src/index";
+import { LOCALE_CODES } from "../src/locale";
 import { bannedIn, CLOUD_BANNED, SELFHOST_BANNED, TECHNICAL } from "./edition-words";
 import { MAKER_WORDS, sourceFiles, withoutComments } from "./maker-words";
 
@@ -29,12 +30,22 @@ const linesOf = (doc: HelpDocument) => [
   doc.summary,
   ...doc.sections.flatMap((s) => [s.heading, ...s.blocks.flatMap(blockLines)]),
 ];
+/** Code is shown verbatim. A copyable Markdown file can contain its own fences and links. */
+const proseOf = (doc: HelpDocument) => [
+  doc.title,
+  doc.summary,
+  ...doc.sections.flatMap((s) => [
+    s.heading,
+    ...s.blocks.flatMap((b) => (typeof b === "string" ? [b] : "list" in b ? b.list : [])),
+  ]),
+];
 const pages = () =>
   SLUGS.flatMap((slug) => LOCALES.map((locale) => ({ slug, locale, doc: helpDocument(slug, locale) })));
 
 describe("help pages", () => {
   test("every page in both languages, with the same sections in the same order and blocks of the same shape", () => {
-    expect(SLUGS.length).toBe(12);
+    expect(SLUGS.length).toBe(15);
+    expect(HELP_PAGES["agent-packages"]).toBe("both");
     // Jev's key is a self-hosted server's own; who answers a message, every edition's.
     expect([HELP_PAGES.jev, HELP_PAGES["who-answers"]]).toEqual(["selfhost", "both"]);
     for (const slug of SLUGS) {
@@ -55,8 +66,9 @@ describe("help pages", () => {
     for (const { slug, locale, doc } of pages()) {
       for (const s of doc.sections)
         expect({ slug, locale, id: s.id, blocks: s.blocks.length > 0 }).toMatchObject({ blocks: true });
-      for (const line of linesOf(doc)) {
+      for (const line of linesOf(doc))
         expect({ slug, locale, line, empty: line.trim() === "" }).toMatchObject({ empty: false });
+      for (const line of proseOf(doc)) {
         // An unpaired ** would bold the rest of the line.
         const stars = line.replace(/`[^`]+`/g, "").split("**").length - 1;
         expect({ slug, locale, line, paired: stars % 2 === 0 }).toMatchObject({ paired: true });
@@ -65,6 +77,15 @@ describe("help pages", () => {
           expect({ slug, locale, piece: piece.text, left }).toMatchObject({ left: false });
         }
       }
+    }
+  });
+
+  test("the package skill shows the web and phone upload paths in every language", () => {
+    for (const locale of LOCALE_CODES) {
+      const path = (...parts: string[]) => parts.map((p) => serverText(locale, `skills.${p}`)).join(" › ");
+      const step = helpDocument("agent-packages", locale).sections[0]?.blocks[0];
+      expect(step).toContain(path("title", "page.teachNew", "teach.zip"));
+      expect(step).toContain(path("title", "install", "tab.zip"));
     }
   });
 
@@ -117,7 +138,7 @@ describe("help pages", () => {
 /** The links in these pages to a help page, or a section of one, that doesn't exist. */
 function deadHelpLinks(docs: HelpDocument[]): string[] {
   return docs
-    .flatMap(linesOf)
+    .flatMap(proseOf)
     .flatMap(helpInline)
     .flatMap((piece) => {
       if (piece.kind !== "link" || !piece.href.startsWith("/help/")) return [];
@@ -127,10 +148,10 @@ function deadHelpLinks(docs: HelpDocument[]): string[] {
     });
 }
 
-/** The arguments of each `helpUrl(…)` call, split at the commas outside brackets and strings. */
-function helpUrlCalls(source: string): string[][] {
+/** The arguments of each `<name>(…)` call, split at the commas outside brackets and strings. */
+function callArgs(source: string, name: "helpUrl" | "docsUrl"): string[][] {
   const calls: string[][] = [];
-  for (const m of source.matchAll(/\bhelpUrl\(/g)) {
+  for (const m of source.matchAll(new RegExp(`\\b${name}\\(`, "g"))) {
     const args: string[] = [];
     let start = (m.index ?? 0) + m[0].length;
     let depth = 0;
@@ -155,13 +176,23 @@ function helpUrlCalls(source: string): string[][] {
   return calls;
 }
 
-/** The help pages the apps link to, as `[slug, section]`: `helpUrl("<slug>", …, "<section>")` and `<HelpLink …>`. */
+/**
+ * The help pages the code links to, as `[slug, section]`: `helpUrl("<slug>", …, "<section>")`,
+ * `docsUrl(…, "<slug>", "<section>")`, `<HelpLink …>` and a docs address written out.
+ */
 function linksIn(source: string): [string, string | undefined][] {
   const literal = (arg = "") => /^"([^"]+)"$/.exec(arg)?.[1];
-  const calls = helpUrlCalls(source).flatMap(([slug, , section]): [string, string | undefined][] => {
-    const page = literal(slug);
-    return page ? [[page, literal(section)]] : [];
-  });
+  const page = (slug?: string, section?: string): [string, string | undefined][] => {
+    const name = literal(slug);
+    return name ? [[name, literal(section)]] : [];
+  };
+  const calls = [
+    ...callArgs(source, "helpUrl").flatMap(([slug, , section]) => page(slug, section)),
+    ...callArgs(source, "docsUrl").flatMap(([, slug, section]) => page(slug, section)),
+  ];
+  const urls = [...source.matchAll(/\/\/agentes\.chat\/(?:[a-z]{2}\/)?docs\/([a-z0-9-]+)(?:#([a-z0-9-]+))?/g)].map(
+    (m): [string, string | undefined] => [m[1] ?? "", m[2]],
+  );
   const tags = [...source.matchAll(/<HelpLink\b([^>]*)>/g)].map((m) => {
     const attrs = m[1] ?? "";
     return [/\bslug="([^"]+)"/.exec(attrs)?.[1] ?? "", /\bsection="([^"]+)"/.exec(attrs)?.[1]] as [
@@ -169,7 +200,7 @@ function linksIn(source: string): [string, string | undefined][] {
       string | undefined,
     ];
   });
-  return [...calls, ...tags];
+  return [...calls, ...tags, ...urls];
 }
 
 describe("links to the help pages", () => {
@@ -189,14 +220,20 @@ describe("links to the help pages", () => {
       ["import", "other-apps"],
     ]);
     expect(linksIn('<HelpLink\n  slug="wiki"\n>')).toEqual([["wiki", undefined]]);
+    expect(linksIn('docs: docsUrl("en", "integration-apps"),')).toEqual([["integration-apps", undefined]]);
+    expect(linksIn('docsUrl(locale, "memory", "proposals")')).toEqual([["memory", "proposals"]]);
+    expect(linksIn("docsUrl(locale, slug, id)")).toEqual([]);
+    expect(linksIn('"see https://agentes.chat/pt/docs/computers#folders"')).toEqual([["computers", "folders"]]);
+    expect(linksIn('"https://agentes.chat/docs/install-on-a-server"')).toEqual([["install-on-a-server", undefined]]);
   });
 
-  test("every app links only to pages and sections that exist", () => {
-    const apps = readdirSync(join(REPO, "apps"))
-      .map((app) => join(REPO, "apps", app, "src"))
+  test("every app and package links only to pages and sections that exist", () => {
+    const dirs = ["apps", "packages"]
+      .flatMap((top) => readdirSync(join(REPO, top)).map((name) => join(REPO, top, name, "src")))
+      .concat(join(REPO, "apps", "desktop", "src-tauri", "src"))
       .filter((dir) => existsSync(dir));
     const wrong: string[] = [];
-    for (const file of apps.flatMap((dir) => sourceFiles(dir, /\.tsx?$/)))
+    for (const file of dirs.flatMap((dir) => sourceFiles(dir, /\.(tsx?|rs)$/)))
       for (const [slug, section] of linksIn(withoutComments(readFileSync(file, "utf8")))) {
         const ids = isHelpSlug(slug) ? helpDocument(slug, "en").sections.map((s) => s.id) : null;
         if (!ids || (section && !ids.includes(section))) wrong.push(`${relative(REPO, file)}: ${slug}#${section}`);
@@ -276,6 +313,54 @@ describe("help pages in every language", () => {
       const missing = keys.filter((k) => !text.includes(String(at(words, k) ?? at(STRINGS.en, k))));
       expect({ code, missing }).toEqual({ code, missing: [] });
     }
+  });
+
+  test("AI plans and accounts names the controls the app has, in each language's own words for them", () => {
+    const keys = [
+      "aiAccounts.page.connect",
+      "connectAi.team.title",
+      "connectAi.team.perAgent",
+      "agentPage.work.cell.brain",
+      "agentPage.work.brain.v2.alsoSwitch",
+      "aiAccounts.page.signInAgain",
+    ];
+    const at = (tree: unknown, key: string) =>
+      key
+        .split(".")
+        .reduce<unknown>((n, k) => (n && typeof n === "object" ? (n as Record<string, unknown>)[k] : undefined), tree);
+    for (const [code, pages] of Object.entries(HELP)) {
+      const text = linesOf(pages["ai-plans"] ?? helpDocument("ai-plans", "en")).join("\n");
+      const words = STRINGS[code as keyof typeof STRINGS];
+      const missing = keys.filter((k) => !text.includes(`**${String(at(words, k) ?? at(STRINGS.en, k))}`));
+      expect({ code, missing }).toEqual({ code, missing: [] });
+    }
+  });
+
+  test("every Settings › X a page names is a settings section the app shows, in that language's words", () => {
+    const at = (tree: unknown, key: string) =>
+      key
+        .split(".")
+        .reduce<unknown>((n, k) => (n && typeof n === "object" ? (n as Record<string, unknown>)[k] : undefined), tree);
+    const sections = Object.keys(en.settings.section);
+    const wrong: string[] = [];
+    for (const [code, pages] of Object.entries(HELP)) {
+      const words = STRINGS[code as keyof typeof STRINGS];
+      const say = (key: string) => String(at(words, key) ?? at(STRINGS.en, key));
+      const labels = new Set(sections.map((k) => say(`settings.section.${k}`)));
+      // The desktop app's own entry, "This {{device}}", with the help's word for the computer.
+      const [before = "", after = ""] = say("settings.thisDevice.title").split("{{device}}");
+      const title = say("settings.title");
+      for (const doc of Object.values(pages))
+        for (const line of linesOf(doc))
+          for (const m of line.matchAll(/\*\*([^*]+)\*\*/g)) {
+            const [root, first] = (m[1] ?? "").split("\u00a0›\u00a0");
+            if (root !== title || !first) continue;
+            const device =
+              first.startsWith(before) && first.endsWith(after) && first.length > before.length + after.length;
+            if (!labels.has(first) && !device) wrong.push(`${code}: ${m[1]}`);
+          }
+    }
+    expect(wrong).toEqual([]);
   });
 
   const shape = (b: HelpBlock) => (typeof b === "string" ? "p" : "list" in b ? `list:${b.list.length}` : "code");

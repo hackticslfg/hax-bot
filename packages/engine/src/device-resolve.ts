@@ -3,6 +3,7 @@ import { and, type Database, type Executor, eq, gt, inArray, isNull, rowsOf, sch
 import { getAgentCached } from "./agents";
 import { accountablePerson, runAuthorityById } from "./authority";
 import { caches, cachesEnabled } from "./cache";
+import { announceCodeSessionById } from "./code-session-events";
 import {
   type ComputerDevice,
   type DeviceRule,
@@ -14,12 +15,14 @@ import {
   mayUseDevice,
   type PhoneDevice,
   phoneRule,
+  sessionAllows,
 } from "./devices";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { formatDuration } from "./machine-task-text";
 import { taskRequester } from "./machine-tasks";
 import { maintenancePhrase } from "./machines";
 import { notify, resolveNotifications } from "./notifications";
+import { place } from "./places";
 import { personAtComputerWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolOutput } from "./tools/types";
@@ -181,8 +184,9 @@ export type UseCheck =
 
 /**
  * Whether the run's agent may use this device for its requester: always on its own computer (its home), else the
- * device's rule (an iPhone's is its host's) or an access the owner granted. Not allowed: the owner is asked once
- * (`device_access_requests`, and a `device.access_request` notification), and the answer says so.
+ * device's rule (an iPhone's is its host's) or an access the owner granted; in a code session, then the session's
+ * consent (ADR 0215 §18). Not allowed: the owner is asked once (`device_access_requests`, and a
+ * `device.access_request` notification; in a code session, once for the whole session), and the answer says so.
  */
 export async function checkDeviceUse(
   deps: { db: Database; pubsub?: PubSub },
@@ -194,9 +198,11 @@ export async function checkDeviceUse(
   const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
   if (target.kind === "computer" && agent?.machineId === target.computer.id) return { ok: true, requester };
   const rule = targetRule(target);
-  const allowed = requester
+  const personal = requester
     ? await mayUseDevice(ctx.db, ctx.orgId, requester, rule, { runId: ctx.runId })
     : rule.audience.mode === "everyone" || (rule.ownerUserId === null && rule.belongsToWorkspace);
+  const sessionId = ctx.codeSession?.id;
+  const allowed = personal || (sessionId ? await sessionAllows(ctx.db, ctx.orgId, sessionId, rule) : false);
   if (allowed) return { ok: true, requester };
   const owner = rule.ownerUserId;
   const names = await firstNames(ctx.db, [owner, requester]);
@@ -209,7 +215,7 @@ export async function checkDeviceUse(
     return {
       ok: false,
       requester,
-      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under Settings › Devices. Use another device.`,
+      message: `${name} is ${ruleText}, not for ${forWhom}. Nobody can be asked for it: an admin can change who uses it under ${place("devices")}. Use another device.`,
     };
   }
   // From a confidential thread (ADR 0190) the owner is asked with none of the run's words: they may not be in the
@@ -220,11 +226,14 @@ export async function checkDeviceUse(
     why: ctx.confidential ? "" : why,
     requesterName: forWhom,
   });
+  const asked = sessionId
+    ? `${ownerName} was asked to let you use it in this code session (they answer Allow for this session, Always or No).`
+    : `${ownerName} was asked to let you (they answer Allow once, Always or No).`;
   return {
     ok: false,
     requester,
     requestId,
-    message: `${name} is ${ruleText}, so you can't use it for ${forWhom}. ${ownerName} was asked to let you (they answer Allow once, Always or No). Tell the person, then call wait_for_device("${targetName(target)}") to start by yourself if they say yes, or use another device.`,
+    message: `${name} is ${ruleText}, so you can't use it for ${forWhom}. ${asked} Tell the person, then call wait_for_device("${targetName(target)}") to start by yourself if they say yes, or use another device.`,
   };
 }
 
@@ -269,7 +278,11 @@ export async function noteDeviceInUse(
   }).catch(() => undefined);
 }
 
-/** The owner's pending request for this person on this device, or a new one (and its notification). */
+/**
+ * The owner's pending request for this person on this device, or a new one (and its notification). In a code session
+ * (ADR 0215 §18) there is one open request per session and device, whoever in it asked, and its answer holds for the
+ * session; a person's own lookup never takes one asked in a session.
+ */
 async function askDeviceOwner(
   deps: { db: Database; pubsub?: PubSub },
   ctx: ToolContext,
@@ -279,15 +292,20 @@ async function askDeviceOwner(
   const now = new Date();
   const machineId = targetMachineId(target);
   const phoneId = target.kind === "phone" ? target.phone.id : null;
+  const sessionId = ctx.codeSession?.id ?? null;
   const [open] = await ctx.db
     .select({ id: deviceAccessRequests.id })
     .from(deviceAccessRequests)
     .where(
       and(
         eq(deviceAccessRequests.orgId, ctx.orgId),
-        eq(deviceAccessRequests.requesterUserId, input.requester),
+        sessionId
+          ? eq(deviceAccessRequests.codeSessionId, sessionId)
+          : and(eq(deviceAccessRequests.requesterUserId, input.requester), isNull(deviceAccessRequests.codeSessionId)),
         eq(deviceAccessRequests.status, "pending"),
-        phoneId ? eq(deviceAccessRequests.phoneId, phoneId) : eq(deviceAccessRequests.machineId, machineId ?? ""),
+        phoneId
+          ? eq(deviceAccessRequests.phoneId, phoneId)
+          : and(eq(deviceAccessRequests.machineId, machineId ?? ""), isNull(deviceAccessRequests.phoneId)),
         gt(deviceAccessRequests.expiresAt, now),
       ),
     )
@@ -302,6 +320,7 @@ async function askDeviceOwner(
       requesterUserId: input.requester,
       agentId: ctx.agentId,
       runId: ctx.runId,
+      codeSessionId: sessionId,
       reason: input.why.slice(0, 300),
       expiresAt: new Date(now.getTime() + ACCESS_REQUEST_MS),
     })
@@ -322,6 +341,7 @@ async function askDeviceOwner(
       requestId: row.id,
       userId: input.requester,
       runId: ctx.runId,
+      ...(sessionId ? { codeSessionId: sessionId } : {}),
       label: targetName(target),
     },
     latest: { title: input.requesterName, ...(input.why ? { text: input.why } : {}) },
@@ -437,7 +457,11 @@ export function phoneReasonText(
 export const waitHint = (name: string) =>
   `Call wait_for_device("${name}") to start by yourself when it's ready, or use another device (computer_status lists them).`;
 
-/** A person decided an access request (the device's owner only): `once` (this run, a day), `always` (joins its rule), `no`. */
+/**
+ * A person decided an access request (the device's owner only): `once` (this run, a day), `always` (joins its rule),
+ * `no`. Asked in a code session (`codeSessionId`, ADR 0215 §18), `once` is Allow for this session: it holds, with
+ * `always`, for that session while it is open, and the session's people are told.
+ */
 export async function decideDeviceAccess(
   deps: { db: Database; pubsub?: PubSub },
   actorId: string,
@@ -449,6 +473,7 @@ export async function decideDeviceAccess(
   runId: string | null;
   machineId: string | null;
   phoneId: string | null;
+  codeSessionId: string | null;
 }> {
   const [row] = await deps.db
     .select()
@@ -487,7 +512,15 @@ export async function decideDeviceAccess(
     }
   }
   await resolveNotifications(deps, orgId, { groupKey: `device-access:${row.id}` }).catch(() => 0);
-  return { status, runId: row.runId, machineId: row.machineId, phoneId: row.phoneId };
+  // Who may watch the phone in the session changed with the answer (`CodeSession.devices[].watch`).
+  if (row.codeSessionId) await announceCodeSessionById(deps, orgId, row.codeSessionId).catch(() => undefined);
+  return {
+    status,
+    runId: row.runId,
+    machineId: row.machineId,
+    phoneId: row.phoneId,
+    codeSessionId: row.codeSessionId,
+  };
 }
 
 /** Whether the workspace has a device besides this computer: the `computer` argument is offered then. */

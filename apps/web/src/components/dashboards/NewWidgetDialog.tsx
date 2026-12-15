@@ -14,6 +14,7 @@ import {
   WIDGET_STILL_MS,
   widgetAiReady,
   widgetNeedsAi,
+  widgetSizeHint,
   widgetStepWords,
   widgetWaiting,
   widgetWaitText,
@@ -30,7 +31,7 @@ import {
   Icon,
   Input,
   Locked,
-  PixelSpinner,
+  Notice,
   Popover,
   Select,
   Switch,
@@ -40,9 +41,12 @@ import {
   WidgetBleed,
   WidgetBody,
   WidgetGlyph,
+  WidgetSizeGlyph,
   widgetTileVars,
 } from "@agenteschat/ui";
 import {
+  defaultSize,
+  sizeText,
   sizeToLayout,
   WIDGET_FORMATS,
   WIDGET_SCHEDULES,
@@ -57,7 +61,7 @@ import { AgentPickerDialog } from "@/components/agents/AgentPickerDialog";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
-import { failureText, useWidgetAiWay } from "@/components/widgets/parts";
+import { failureText, useWidgetAiWay, useWidgetWords } from "@/components/widgets/parts";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
 import { useToast } from "@/lib/toast";
@@ -104,7 +108,6 @@ export function NewWidgetDialog({ orgId, open, onClose, dashboardId, tab = "ask"
       title={mode === "pin" ? t("dashboards.newWidget.pinTitle") : t("dashboards.newWidget.title")}
       description={mode === "pin" ? t("dashboards.newWidget.pinSubtitle") : t("dashboards.newWidget.cardSubtitle")}
       closeLabel={t("common.close")}
-      width={620}
       className="db-dialog nw"
     >
       {open && (
@@ -142,6 +145,7 @@ function NewWidgetBody({
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const words = useWidgetWords();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const toast = useToast();
@@ -157,7 +161,7 @@ function NewWidgetBody({
   const [alertOn, setAlertOn] = useState(true);
   const [condition, setCondition] = useState("");
   const [alertOpen, setAlertOpen] = useState(false);
-  const [size, setSize] = useState<WidgetSize>("m");
+  const [size, setSize] = useState<WidgetSize>("4x2");
   // A phone's card and the small size have no room for the whole hint beside the face and the bell.
   const compact = useMatchMedia(COMPACT_QUERY);
   const [dest, setDest] = useState<string>(dashboardId ?? HOME);
@@ -195,7 +199,7 @@ function NewWidgetBody({
   const aiStatus = useAiStatusSince(orgId, needsAi);
   const aiBack = Boolean(draft && widgetAiReady(draft, aiStatus));
   const retested = useRef(false);
-  const aiWay = useWidgetAiWay(draft?.agentId, draft?.failure?.detail);
+  const aiWay = useWidgetAiWay(draft?.agentId, draft?.failure?.detail, { overDialog: true });
 
   // A draft nobody created is deleted when the dialog closes or another test replaces it (the server sweeps any
   // left behind after a day). `pending` is the draft still to delete; one being created is kept.
@@ -411,7 +415,7 @@ function NewWidgetBody({
     setPicked(index);
     setText(s.prompt || s.title);
     if (s.alert) setCondition(s.alert);
-    setSize(s.kind === "kpi" || s.kind === "goal" ? "s" : "m");
+    setSize(defaultSize(s.kind));
   };
   const pickAgent = (next: string) => {
     setAgentId(next);
@@ -421,7 +425,7 @@ function NewWidgetBody({
     const b = blocks[index];
     setBlock(index);
     setTitleEdit(null);
-    if (b) setSize(b.spec.kind === "kpi" || b.spec.kind === "goal" ? "s" : "m");
+    if (b) setSize(defaultSize(b.spec.kind));
   };
 
   const layout = sizeToLayout(size);
@@ -450,7 +454,7 @@ function NewWidgetBody({
       )}
     />
   );
-  /** The size, as a dropdown beside the format: its name, and how much of the board it takes. */
+  /** The size, as a dropdown beside the format: its cells ("4 × 3") drawn on the board, and what share of it it takes. */
   const sizeSelect = (boxed: boolean) => (
     <Select<WidgetSize>
       className={boxed ? "nwc-pk nwc-pk--box" : "nwc-pk"}
@@ -458,11 +462,15 @@ function NewWidgetBody({
       aria-label={t("widgets.sizes.label")}
       value={size}
       onValueChange={setSize}
-      options={WIDGET_SIZES.map((s) => ({
-        value: s,
-        label: t(`widgets.sizeNames.${s}`),
-        description: t(`widgets.sizeHints.${s}`),
-      }))}
+      options={WIDGET_SIZES.map((s) => {
+        const cells = sizeToLayout(s);
+        return {
+          value: s,
+          label: sizeText(s),
+          description: widgetSizeHint(t, s),
+          leading: <WidgetSizeGlyph w={cells.w} h={cells.h} />,
+        };
+      })}
     />
   );
   const scheduleWords = (s: WidgetSchedule, inline: boolean) => {
@@ -648,7 +656,15 @@ function NewWidgetBody({
       </div>
       {editing && built?.spec && (
         <div className="nwc-was" data-stale={stale || undefined}>
-          <WidgetBody spec={built.spec} status="ok" color={color} size={layout} locale={i18n.language} sparkApart />
+          <WidgetBody
+            spec={built.spec}
+            status="ok"
+            color={color}
+            size={layout}
+            locale={i18n.language}
+            sparkApart
+            words={words}
+          />
         </div>
       )}
     </>
@@ -658,7 +674,15 @@ function NewWidgetBody({
   const content: ReactNode =
     mode === "pin" ? (
       shownSpec && (
-        <WidgetBody spec={shownSpec} status="ok" color={color} size={layout} locale={i18n.language} sparkApart />
+        <WidgetBody
+          spec={shownSpec}
+          status="ok"
+          color={color}
+          size={layout}
+          locale={i18n.language}
+          sparkApart
+          words={words}
+        />
       )
     ) : phase === "testing" ? (
       <div className="wk-build nw-build">
@@ -716,7 +740,15 @@ function NewWidgetBody({
         </div>
       </div>
     ) : built?.spec ? (
-      <WidgetBody spec={built.spec} status="ok" color={color} size={layout} locale={i18n.language} sparkApart />
+      <WidgetBody
+        spec={built.spec}
+        status="ok"
+        color={color}
+        size={layout}
+        locale={i18n.language}
+        sparkApart
+        words={words}
+      />
     ) : null;
 
   const folded =
@@ -768,7 +800,8 @@ function NewWidgetBody({
   const foot: ReactNode =
     phase === "testing" ? (
       <>
-        {waiting ? <Icon name="pause" size={14} /> : <PixelSpinner size={14} color={color} />}
+        {/* Building, the face in its head wears its aura (ADR 0084 §26): the words alone. */}
+        {waiting && <Icon name="pause" size={14} />}
         <span className="wg__when nwc-building">
           {waiting ? name : t("dashboards.newWidget.buildingFoot", { name })}
         </span>
@@ -817,7 +850,6 @@ function NewWidgetBody({
   const card = (
     <article
       className="ac-card wg nwc"
-      data-size={size}
       data-w={layout.w}
       data-h={layout.h}
       data-state={phase === "testing" && !waiting ? "building" : "ok"}
@@ -830,7 +862,7 @@ function NewWidgetBody({
       <div className="wg__head">
         {face && (
           <span className="wg__face">
-            <AgentAvatar agentId={face.id} name={face.name} size="xs" />
+            <AgentAvatar agentId={face.id} name={face.name} size="xs" running={phase === "testing" && !waiting} />
           </span>
         )}
         <input
@@ -841,7 +873,7 @@ function NewWidgetBody({
           autoComplete="off"
           aria-label={t("dashboards.newWidget.titleField")}
           placeholder={
-            mode === "pin" || compact || size === "s"
+            mode === "pin" || compact || layout.w <= 2
               ? t("dashboards.newWidget.titleField")
               : t("dashboards.newWidget.titlePlaceholder", { name })
           }
@@ -859,19 +891,8 @@ function NewWidgetBody({
         )}
         {mode === "ask" && bell}
       </div>
-      {stale && !editing && (
-        <div className="nwc__stale ac-actline" role="status">
-          <span className="ac-iconline">
-            <Icon name="info" size={16} />
-            <span>
-              <b>{t("dashboards.newWidget.stale")}.</b> {t("dashboards.newWidget.staleHint")}
-            </span>
-          </span>
-          <Button size="sm" icon="refresh" disabled={!canTest} onClick={runTest}>
-            {t("dashboards.newWidget.testAgain")}
-          </Button>
-        </div>
-      )}
+      {/* A quiet note: the footer's main button is "Test again" while it shows. */}
+      {stale && !editing && <Notice className="nwc__stale">{t("dashboards.newWidget.stale")}.</Notice>}
       <div className="wg__body">{body}</div>
       <div className="wg__foot">{foot}</div>
       {!asking && (
@@ -969,7 +990,7 @@ function NewWidgetBody({
               <Icon name="grid" size={16} />
               <label htmlFor={`${id}-dest`}>{t("dashboards.newWidget.destination")}</label>
               <Locked when={busy}>
-                <Select id={`${id}-dest`} size="sm" value={dest} onValueChange={setDest} options={destOptions} />
+                <Select id={`${id}-dest`} value={dest} onValueChange={setDest} options={destOptions} />
               </Locked>
             </span>
           ) : undefined
@@ -985,7 +1006,6 @@ function NewWidgetBody({
         value={agent?.id}
         onPick={pickAgent}
         title={t("dashboards.newWidget.who")}
-        description={t("dashboards.newWidget.whoHint")}
       />
     </form>
   );

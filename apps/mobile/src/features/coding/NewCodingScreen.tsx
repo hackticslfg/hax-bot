@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import {
+  Button,
+  EmptyState,
   fieldText,
   GROUPED_ROW,
   GroupedField,
@@ -67,6 +69,7 @@ export function NewCodingScreen() {
   }, [picked, locals]);
   const repo = draft?.repo.trim() ?? "";
   const ready = Boolean(picked && repo && text.trim()) && !create.isPending;
+  const noAgent = agents.length === 0 && start.isSuccess;
   const name = (agentId: string) => dir.nameOf({ type: "agent", id: agentId }) || agentId;
 
   const pickAgent = () =>
@@ -107,7 +110,7 @@ export function NewCodingScreen() {
       <PushedHeader
         title={t("codeSessions.list.new")}
         grouped
-        action={{ label: t("codeSessions.home.start"), onPress: submit, disabled: !ready }}
+        {...(noAgent ? {} : { action: { label: t("codeSessions.home.start"), onPress: submit, disabled: !ready } })}
       />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -116,10 +119,17 @@ export function NewCodingScreen() {
         contentContainerStyle={styles.body}
       >
         <Locked when={create.isPending}>
-          {agents.length === 0 && start.isSuccess ? (
-            <Text variant="callout" tone="muted" style={styles.none}>
-              {t("codeSessions.home.noAgents")}
-            </Text>
+          {noAgent ? (
+            // Nothing to start with yet: what to do, and the way to the agents to do it (Start would stay off).
+            <EmptyState
+              size="panel"
+              icon="code"
+              title={t("mobile.coding.noAgentTitle")}
+              subtitle={t("mobile.coding.noAgentText")}
+              action={
+                <Button variant="primary" label={t("mobile.tabs.agents")} onPress={() => router.navigate("/agents")} />
+              }
+            />
           ) : (
             <>
               <GroupedList>
@@ -162,7 +172,6 @@ export function NewCodingScreen() {
                   </View>
                 </GroupedField>
               </GroupedList>
-              <GroupedFooter>{t("codeSessions.home.repoNote")}</GroupedFooter>
             </>
           )}
         </Locked>
@@ -177,5 +186,4 @@ const styles = StyleSheet.create({
   input: { flex: 1, minHeight: 72, ...fieldText("body") },
   value: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   grow: { flex: 1, minWidth: 0 },
-  none: { paddingHorizontal: 4, paddingTop: 16 },
 });

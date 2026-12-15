@@ -2,6 +2,7 @@ import type { Agent, AgentGroup } from "@agenteschat/client";
 import { useAgentGroupAction, useAgentGroups, useChannelsPick, useRoles } from "@agenteschat/client";
 import { groupOf, NO_GROUP } from "@agenteschat/client/lib/agent-groups";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { newName } from "@agenteschat/client/lib/format";
 import {
   Button,
   Dialog,
@@ -13,12 +14,13 @@ import {
   type IconName,
   Input,
   Locked,
-  Menu,
   MenuItem,
   MenuRadioGroup,
   MenuSeparator,
+  MenuSub,
+  MoreMenu,
 } from "@agenteschat/ui";
-import { type DragEvent, type ReactNode, useState } from "react";
+import { type DragEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -45,10 +47,14 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
   const [picked, setColor] = useState(renaming ? (renaming.color ?? "graphite") : undefined);
   const color = picked ?? looks?.colors.find((c) => !groups?.some((g) => (g.color ?? "graphite") === c)) ?? "graphite";
   const [icon, setIcon] = useState(renaming?.icon ?? "person");
+  const same =
+    renaming !== null &&
+    newName(name, renaming.name) === null &&
+    color === (renaming.color ?? "graphite") &&
+    icon === (renaming.icon ?? "person");
   const save = () => {
     const value = name.trim();
-    if (!value) return;
-    if (renaming && value === renaming.name && color === renaming.color && icon === renaming.icon) return onClose();
+    if (!value || same) return;
     // A change to a group shows at once, so the dialog closes now; a new one waits for the server to make it.
     if (renaming) {
       action.mutate({ type: "update", groupId: renaming.id, name: value, color, icon });
@@ -72,7 +78,7 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
       onOpenChange={(open) => !open && onClose()}
       title={renaming ? t("agentGroups.renameTitle") : t("agentGroups.newGroup")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -137,7 +143,7 @@ export function GroupNameDialog({ purpose, onClose }: { purpose: GroupDialogFor;
           <Button
             type="submit"
             variant="primary"
-            disabled={!name.trim() || action.isPending}
+            disabled={!name.trim() || same || action.isPending}
             loading={action.isPending}
           >
             {renaming ? t("common.save") : t("agentGroups.create")}
@@ -165,7 +171,7 @@ export function DeleteGroupDialog({ group, onClose }: { group: AgentGroup; onClo
           .join(" ") || undefined
       }
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button type="button" onClick={onClose}>
@@ -237,43 +243,31 @@ export function GroupMenu({ className, ...choices }: GroupChoices & { className?
   const entries = useGroupEntries();
   const label = t("agentGroups.options", { name: choices.group.name });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={<Button variant="ghost" size="sm" iconOnly icon="more" className={className} aria-label={label} />}
-    >
+    <MoreMenu label={label} className={className}>
       <MenuEntries entries={entries(choices)} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
-/** An agent row's "…" (owners and admins): its group, a new group with it, its place inside its group. */
-export function AgentGroupMenu({
+/** An agent row's Setor ▸ (owners and admins): its group, a new group with it, its place inside its group. */
+export function AgentGroupSub({
   agent,
   groups,
   onNewGroup,
-  children,
 }: {
   agent: Agent;
   groups: AgentGroup[];
   onNewGroup: () => void;
-  /** More of the row's choices after the setor's (Equipe › Lista: Responde a). */
-  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useAgentGroupAction(org.id);
   const current = groupOf(groups, agent.id);
   const at = current ? current.agentIds.indexOf(agent.id) : -1;
-  const label = t("agentGroups.options", { name: agent.name });
   const moveTo = (groupId: string | null, index?: number) =>
     action.mutate({ type: "move", agentId: agent.id, groupId, index });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={label} />}
-    >
+    <MenuSub icon="members" label={t("agentGroups.group")}>
       <MenuRadioGroup
         label={t("agentGroups.group")}
         value={current?.id ?? NO_GROUP}
@@ -303,13 +297,7 @@ export function AgentGroupMenu({
           </MenuItem>
         </>
       )}
-      {children && (
-        <>
-          <MenuSeparator />
-          {children}
-        </>
-      )}
-    </Menu>
+    </MenuSub>
   );
 }
 

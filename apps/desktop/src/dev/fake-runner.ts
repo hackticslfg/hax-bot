@@ -75,7 +75,7 @@ export function acmeSeed(): FakeOrgSeed {
         id: "j1",
         agent: who(dev),
         kind: "exec",
-        summary: "Rodando os testes",
+        summary: "Running the tests",
         where: "loja-v5",
         command: "bun test",
         startedAt: minutesAgo(2),
@@ -84,7 +84,7 @@ export function acmeSeed(): FakeOrgSeed {
         id: "j2",
         agent: who(bento),
         kind: "write",
-        summary: "Escrevendo o roteiro",
+        summary: "Writing the script",
         where: "Roteiros",
         startedAt: minutesAgo(0),
       },
@@ -145,7 +145,7 @@ export function acmeSeed(): FakeOrgSeed {
         requestId: "req_1",
         agent: { id: "ag_bento", name: "Bento" },
         path: "/Users/voce/Projects/Personal/loja-v5/roteiros",
-        reason: "Preciso dos roteiros que estão no loja-v5 para montar o vídeo de Curitiba.",
+        reason: "I need the scripts in loja-v5 to put the Curitiba video together.",
         at: minutesAgo(1),
         expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
       },
@@ -169,7 +169,7 @@ export function horizonteSeed(): FakeOrgSeed {
         id: "j3",
         agent: who(lia),
         kind: "task",
-        summary: "Build do site",
+        summary: "Building the site",
         where: "site",
         command: "bun run build",
         startedAt: minutesAgo(12),
@@ -237,14 +237,14 @@ export class FakeRunner {
   private timers: ReturnType<typeof setTimeout>[] = [];
   private pairTimers: ReturnType<typeof setTimeout>[] = [];
   private tick: ReturnType<typeof setInterval> | null = null;
-  private machineName = "MacBook de Você";
+  private machineName = "Ana's MacBook";
   /** Added Claude/Codex accounts (ADR 0041) and sign-ins in progress: done ~6 s after `account.begin`. */
   private accounts: RunnerAccountInfo[] = [
     {
       id: "4b1f2c3d-0000-4000-8000-000000000001",
       kind: "claude_code",
       loggedIn: true,
-      email: "voce@acme.com",
+      email: "ana@example.com",
       plan: "team",
     },
   ];
@@ -256,6 +256,11 @@ export class FakeRunner {
   pendingCode: string | null = null;
   /** The OS permissions agents' work waits on here (`setPermissions`), ended by `permission.clear`. */
   permissions: PermissionNeed[] = [];
+  /** The coding tools this computer has (`?tools=` in the fake host): Claude Code and Codex by default. */
+  executors: ControlStatus["executors"] = {
+    claude: { version: "2.1.300 (Claude Code)", loggedIn: true, authMethod: "claude.ai", plan: "max" },
+    codex: { version: "codex-cli 0.170.0" },
+  };
   /** The phones plugged into this computer: a Pixel an agent uses, an iPhone that needs Developer Mode. */
   phones: RunnerPhone[] = [
     {
@@ -359,7 +364,7 @@ export class FakeRunner {
       requestId: `req_${rid()}`,
       agent: { id: a.id, name: a.name },
       path: "/Users/voce/Documents/Notas",
-      reason: "Quero ler as notas da reunião de ontem para escrever o resumo.",
+      reason: "I want to read yesterday's meeting notes to write the summary.",
       at: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
     };
@@ -576,6 +581,23 @@ export class FakeRunner {
         return reply({ repairing: true });
       case "shutdown":
         return reply({ stopping: true });
+      case "report":
+        return reply({
+          runner: VERSION,
+          protocol: MACHINE_PROTOCOL,
+          runtime: "bun 1.3.4",
+          os: "darwin",
+          arch: "arm64",
+          compiled: true,
+          managedBy: "desktop",
+          connection: this.connection,
+          paused: this.paused.paused,
+          tools: { ...s?.access.tools },
+          executors: { claude: this.executors.claude?.version, codex: this.executors.codex?.version },
+          agents: s?.agents.length ?? 0,
+          runningNow: s?.jobs.length ?? 0,
+          logTail: ["connected to the server", "status sent: 2 agents, 2 jobs"],
+        });
     }
   }
 
@@ -638,10 +660,7 @@ export class FakeRunner {
       version: VERSION,
       protocol: MACHINE_PROTOCOL,
       paused: this.paused,
-      executors: {
-        claude: { version: "2.1.300 (Claude Code)", loggedIn: true, authMethod: "claude.ai", plan: "max" },
-        codex: { version: "codex-cli 0.170.0" },
-      },
+      executors: this.executors,
       workspace: this.config.workspace,
       agents: s?.agents ?? [],
       access: s?.access,
@@ -677,9 +696,9 @@ export class FakeRunner {
     if (!a) return;
     const folder = s.access.folders[0]?.path.split("/").pop() ?? s.slug;
     const options = [
-      { kind: "read" as const, summary: "Lendo o README", command: undefined },
-      { kind: "exec" as const, summary: "Rodando os testes", command: "bun test" },
-      { kind: "write" as const, summary: "Escrevendo notas.md", command: undefined },
+      { kind: "read" as const, summary: "Reading the README", command: undefined },
+      { kind: "exec" as const, summary: "Running the tests", command: "bun test" },
+      { kind: "write" as const, summary: "Writing notes.md", command: undefined },
     ];
     const o = options[Math.floor(Math.random() * options.length)] ?? options[0];
     if (!o) return;

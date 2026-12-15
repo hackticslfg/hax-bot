@@ -1,17 +1,17 @@
-import type { ControlAgent, ControlStatus } from "@agenteschat/adapters/runner-control";
+import type { ControlAgent } from "@agenteschat/adapters/runner-control";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import type { HelpSlug } from "@agenteschat/i18n/help";
 import {
   type AgentState,
   Avatar,
   Button,
-  Chip,
   ComputerPortrait,
   type ComputerState,
   CountChip,
   type Expression,
   Icon,
   type IconName,
+  InfoHint,
   LogoMark,
   normalizeAppearance,
 } from "@agenteschat/ui";
@@ -89,7 +89,7 @@ export function HelpLink({ slug, section, children }: { slug: HelpSlug; section?
   );
 }
 
-const ORG_TILE_PX = { sm: 16, md: 20, lg: 30 };
+const ORG_TILE_PX = { sm: 16, md: 20, lg: 32 };
 
 /**
  * An organization's tile: its logo when it has one (a `data:` URL from the runner), otherwise the pixel mark, as the
@@ -187,10 +187,15 @@ export function Stepper({
   );
 }
 
-/** A raised note at the top of the popover (paused, offline, update, a request). */
+/**
+ * A note on the popover (paused, offline, an update, an essential; ADR 0265 §7): a row of its grid, flat on the
+ * card. Its glyph in the lead column on the title's first line, in `tone`'s colour (never a tile); its words from the
+ * text edge; its buttons under them, or, with no line under the title, its one button at the row's end.
+ */
 export function Banner({
   icon,
   lead,
+  tone,
   title,
   children,
   actions,
@@ -199,26 +204,39 @@ export function Banner({
   icon?: IconName;
   /** In place of the icon (a pixel orbit, an agent). */
   lead?: ReactNode;
-  title: ReactNode;
+  /** The glyph's colour: `warn` when it needs the person, muted otherwise. */
+  tone?: "warn" | "danger" | "ok";
+  title: string;
+  /** Why, or what else to know: behind an ⓘ after the title, never a sentence under it. */
   children?: ReactNode;
   actions?: ReactNode;
   shimmer?: boolean;
 }) {
+  const { t } = useTranslation();
+  const words = <b className={shimmer ? "dk-shimmer" : undefined}>{title}</b>;
   return (
     <div className="dk-banner">
-      <div className="dk-banner__head">
-        <span className="dk-logo dk-logo--soft">{lead ?? (icon ? <Icon name={icon} size={16} /> : null)}</span>
+      <span className="dk-banner__lead" data-tone={tone}>
+        {lead ?? (icon ? <Icon name={icon} size={16} /> : null)}
+      </span>
+      <div className="dk-banner__main">
         <span className="dk-banner__text">
-          <b className={shimmer ? "dk-shimmer" : undefined}>{title}</b>
-          {children && <small>{children}</small>}
+          {children ? (
+            <span className="ac-hintline">
+              {words}
+              <InfoHint name={t("common.about", { label: title })}>{children}</InfoHint>
+            </span>
+          ) : (
+            words
+          )}
         </span>
+        {actions && <div className="dk-banner__acts">{actions}</div>}
       </div>
-      {actions && <div className="dk-banner__acts">{actions}</div>}
     </div>
   );
 }
 
-/** A row of the popover's menu. */
+/** A row of the popover's menu: its glyph (or an organization's tile) in the lead column, every label on one edge. */
 export function MenuRow({
   icon,
   lead,
@@ -249,7 +267,7 @@ export function MenuRow({
       disabled={disabled}
       onClick={onClick}
     >
-      {lead ?? (icon && <Icon name={icon} size={16} />)}
+      {(lead || icon) && <span className="dk-mi__lead">{lead ?? (icon && <Icon name={icon} size={16} />)}</span>}
       <span className="dk-mi__label">{children}</span>
       {trailing && <span className="dk-mi__end">{trailing}</span>}
     </button>
@@ -258,38 +276,3 @@ export function MenuRow({
 
 /** A quiet count in Doto ("Agora 3"). */
 export const Count = ({ n }: { n: number }) => (n > 0 ? <CountChip size="sm">{n}</CountChip> : null);
-
-/** How an organization's connection reads, as a chip with an icon (never a colored dot). */
-export function ConnectionChip({ status, running }: { status: ControlStatus | null; running: boolean }) {
-  const { t } = useTranslation();
-  if (!running || !status) return <Chip icon="spinner">{t("desktop.status.starting")}</Chip>;
-  if (status.paused.paused) return <Chip icon="pause">{t("desktop.status.paused")}</Chip>;
-  switch (status.connection) {
-    case "online":
-      return (
-        <Chip icon="check" tone="done">
-          {t("desktop.status.connected")}
-        </Chip>
-      );
-    case "connecting":
-      return <Chip icon="spinner">{t("desktop.status.connecting")}</Chip>;
-    case "refused":
-      return (
-        <Chip icon="alert" tone="waiting">
-          {t("desktop.status.refused")}
-        </Chip>
-      );
-    case "outdated":
-      return (
-        <Chip icon="download" tone="waiting">
-          {t("desktop.status.outdated")}
-        </Chip>
-      );
-    default:
-      return (
-        <Chip icon="cloud" tone="waiting">
-          {t("desktop.status.offline")}
-        </Chip>
-      );
-  }
-}

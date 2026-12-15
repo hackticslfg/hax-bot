@@ -33,6 +33,10 @@ export interface FileTalk {
   prefill: { text: string; key: number } | null;
   /** The composer took `prefill`. */
   tookPrefill(): void;
+  /** "Citar" in the file (a document's words): to quote in the composer (`insertQuote`), a new `key` for each. */
+  quoted?: { text: string; key: number } | null;
+  /** The composer took `quoted`. */
+  tookQuote?(): void;
   /** A message's line about this file was clicked: the editor selects that part. */
   reveal(selection: LiveSelection): void;
 }
@@ -54,7 +58,20 @@ export const useAskInConversation = () => useContext(LiveAskContext);
 /** Two selections are the same part of the file (the quote dropped for one stays dropped until it changes). */
 export const selectionKey = (s: LiveSelection | null | undefined) =>
   s
-    ? JSON.stringify([s.label, s.sheet, s.range, s.slide, s.shapes, s.point, s.text, s.block, s.mark, s.time, s.page])
+    ? JSON.stringify([
+        s.label,
+        s.sheet,
+        s.range,
+        s.slide,
+        s.shapes,
+        s.point,
+        s.text,
+        s.block,
+        s.mark,
+        s.time,
+        s.page,
+        s.element,
+      ])
     : "";
 
 /** A video's moment as m:ss (h:mm:ss past an hour). */
@@ -106,8 +123,12 @@ function sheetParts(label: string): { range: string; sheet: string } | null {
  */
 export function aboutWords(t: TFunction, kind: TalkKind, selection: LiveSelection): string {
   const label = selection.label;
-  // A picture's, a video's or a PDF's comment (ADR 0208): "About area 4 of the image", "About 0:42 of the video".
+  // A picture's, a video's, a PDF's or a page's comment (ADR 0208): "About area 4 of the image", "About 0:42 of the
+  // video", "About element 2 of the page".
   if (isMediaKind(kind)) {
+    if (kind === "page" && selection.element) {
+      return t("live.conversation.about.pageElement", { n: pinNumber(selection) });
+    }
     if (kind === "video" && selection.time !== undefined) {
       return t("live.conversation.about.videoAt", { time: clockOf(selection.time) });
     }
@@ -145,6 +166,13 @@ export function aboutParts(t: TFunction, ref: LiveRef): { what: string; where: s
   // "Page 3" with its "area 1".
   if (isMediaKind(ref.kind)) {
     const where = t(`live.conversation.where.${ref.kind}` as "live.conversation.where.image");
+    if (ref.kind === "page" && selection.element) {
+      const n = pinNumber(selection);
+      return {
+        what: n ? t("live.conversation.what.element", { n }) : t("live.conversation.what.anElement"),
+        where,
+      };
+    }
     if (ref.kind === "video" && selection.time !== undefined) {
       const time = clockOf(selection.time);
       return { what: selection.mark ? `${time} · ${markWhat(t, selection).toLowerCase()}` : time, where };

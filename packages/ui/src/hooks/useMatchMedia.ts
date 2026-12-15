@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 /** A touch screen: the main pointer is a finger. */
 export const TOUCH = "(pointer: coarse)";
 
+/** A window as narrow as a phone's (the app's layout keeps the same number). */
+export const PHONE_QUERY = "(max-width: 640px)";
+
 /** A screen whose main pointer can't rest over anything (a phone, a tablet): no hover, so no tooltip shows. */
 export const HOVERLESS = "(hover: none)";
 
@@ -22,4 +25,13 @@ export function useMatchMedia(query: string) {
     return () => list.removeEventListener?.("change", update);
   }, [query]);
   return matches;
+}
+
+/**
+ * Where a layer meant beside its trigger opens: under it on a phone, where neither side has the room a menu or a card
+ * needs (Radix flips it over the trigger when there is no room under it either).
+ */
+export function useSideWithRoom<S extends "top" | "bottom" | "left" | "right">(side: S) {
+  const phone = useMatchMedia(PHONE_QUERY);
+  return phone && (side === "left" || side === "right") ? "bottom" : side;
 }

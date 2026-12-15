@@ -8,7 +8,8 @@ import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
-import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { connectorDialog, finishWho, toastAction, toasts } from "./catalog";
+import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { SEVERAL_SKILLS } from "./fakes/skills";
 import { proceed, startAs } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
@@ -147,7 +148,7 @@ describe("Skills, a page of its own", () => {
     expect(skillsPage().textContent).toContain("Nenhuma skill com “nada assim”.");
   });
 
-  test("who manages agents sees others' personal skills by name and person, with Remover only", async () => {
+  test("who manages agents sees others' personal skills by name and person, with Remover only, gone with no toast", async () => {
     const { state, api } = await seeded();
     const joao = state.members.find((m) => m.userId !== state.me?.user.id);
     const theirs = await api.skills.create(ORG_ID, { name: "propostas", description: "De outra pessoa.", body: "# x" });
@@ -171,7 +172,9 @@ describe("Skills, a page of its own", () => {
     );
     await settle(4);
     expect(calls(state, "skills.remove")).toEqual([[theirs.id]]);
-    expect(screen().getByText("propostas removida.")).toBeTruthy();
+    // The row leaving is the answer: no toast repeats it.
+    expect(within(list()).queryByText("propostas")).toBeNull();
+    expect(screen().queryByText("propostas removida.")).toBeNull();
   });
 
   test("Agentes melhoram as skills sozinhos: the workspace's switch in the page's menu; a skill's own follows it", async () => {
@@ -297,14 +300,15 @@ describe("Skills, a page of its own", () => {
     expect(calls(state, "skills.saveDraft")[0]?.[0]).toMatchObject({ personal: true, agentIds: [] });
     expect(screen().getByText("Reembolsos está pronta. Ensine a um agente na página dela.")).toBeTruthy();
     // Theirs to change.
-    expect(within(one()).getByRole("textbox", { name: "Peça uma mudança" })).toBeTruthy();
+    expect(within(one()).getByRole("textbox", { name: "Pedir ao Lodi" })).toBeTruthy();
     cleanup();
 
     await page(`/${review?.id}`, state, api);
     expect(one().querySelector("h1")?.textContent).toBe("Revisão de PR");
     expect(within(one()).queryByRole("button", { name: "Ensinar a outro agente" })).toBeNull();
     expect(within(strip()).queryByRole("button", { name: "Mudar" })).toBeNull();
-    expect(within(one()).queryByRole("textbox", { name: "Peça uma mudança" })).toBeNull();
+    expect(within(one()).queryByRole("textbox", { name: "Pedir ao Lodi" })).toBeNull();
+    expect(within(one()).queryByRole("radiogroup", { name: "Ler ou editar" })).toBeNull();
     const its = await openMenu(within(one()).getByRole("button", { name: "Mais ações" }));
     expect(
       within(its)
@@ -338,7 +342,9 @@ describe("a skill's page", () => {
     const { router } = await page(`/${review.id}`, state, api);
     expect(one().querySelector("h1")?.textContent).toBe("Revisão de PR");
     const body = one().querySelector(".sk-one__body") as HTMLElement;
-    expect(within(body).getByRole("heading", { name: "Revisão de PR" })).toBeTruthy();
+    // Its text's first heading only said its name again, under the page's own title: it isn't shown twice.
+    expect(within(body).queryByRole("heading", { name: "Revisão de PR" })).toBeNull();
+    expect(body.textContent).toContain("Leia o diff inteiro.");
     expect(body.querySelector("pre.code-card__code code")?.textContent).toBe("bun test");
     // Its files, scripts too for who manages it; one an older import only listed isn't one it uses.
     const files = [...one().querySelectorAll(".sk-files__one")].map((f) => f.textContent);
@@ -403,7 +409,7 @@ describe("a skill's page", () => {
     expect(within(strip()).queryByRole("img", { name: "Ada" })).toBeNull();
   });
 
-  test("its changes: each opened in place, Desfazer on the newest; a change asked in words applies with Desfazer", async () => {
+  test("its changes: each opened in place, Desfazer on the newest", async () => {
     const { state, api, care } = await seeded();
     await page(`/${care.id}`, state, api);
     expect(historyLines()).toEqual(["Ada melhorou", "Walter instalou"]);
@@ -420,20 +426,167 @@ describe("a skill's page", () => {
     expect(changes().textContent).toContain("desfeita");
     expect(within(changes()).queryByRole("button", { name: "Desfazer" })).toBeNull();
     expect(one().querySelector(".sk-one__body")?.textContent).not.toContain("breve");
+  });
 
-    await type(within(one()).getByRole("textbox", { name: "Peça uma mudança" }), "Termine com uma saudação");
+  test("Pedir ao Lodi: the change comes back as a diff, nothing saved until Aplicar como vN, which Desfazer takes back", async () => {
+    const state = withRightHand(seedState());
+    const api = createFakeApi(state);
+    const listed = (await api.skills.list(ORG_ID))[2];
+    if (!listed) throw new Error("no skill");
+    const care = await api.skills.get(ORG_ID, listed.id);
+    await page(`/${care.id}`, state, api);
+    await type(within(one()).getByRole("textbox", { name: "Pedir ao Lodi" }), "Termine com uma saudação");
     await click(within(one()).getByRole("button", { name: "Pedir" }));
     await settle(8);
-    expect(calls(state, "skills.rewrite")).toEqual([[care.id, "Termine com uma saudação"]]);
+    expect(calls(state, "skills.propose")).toEqual([[care.id, "Termine com uma saudação"]]);
+    const card = within(one()).getByRole("region", { name: "O Lodi propõe uma mudança" });
+    expect(card.textContent).toContain("Você pediu: “Termine com uma saudação”");
+    expect(card.querySelector(".ac-diff__block--add")?.textContent).toContain("Termine com uma saudação");
+    // Nothing saved yet: the history and the version are as they were.
+    expect(calls(state, "skills.saveText")).toEqual([]);
+    expect(historyLines()[0]).toBe("Ada melhorou");
+
+    await click(within(card).getByRole("button", { name: `Aplicar como v${care.version + 1}` }));
+    await settle(8);
+    expect(calls(state, "skills.saveText")).toEqual([
+      [
+        care.id,
+        {
+          description: care.description,
+          body: `${care.body}\n\nTermine com uma saudação`,
+          version: care.version,
+          words: "Termine com uma saudação",
+        },
+      ],
+    ]);
     expect(screen().getByText("Atendimento mudou como você pediu.")).toBeTruthy();
+    expect(within(one()).queryByRole("region", { name: "O Lodi propõe uma mudança" })).toBeNull();
     expect(one().querySelector(".sk-one__body")?.textContent).toContain("Termine com uma saudação");
     expect(historyLines()[0]).toBe("Walter pediu: “Termine com uma saudação”");
-    // The newest change is the one Undo takes back.
     const newest = changes().querySelector(".sk-line") as HTMLElement;
     await click(within(newest).getByRole("button", { name: "Desfazer" }));
     await settle(6);
-    expect(calls(state, "skills.undoUpdate")).toHaveLength(2);
+    expect(calls(state, "skills.undoUpdate")).toEqual([[care.id]]);
     expect(one().querySelector(".sk-one__body")?.textContent).not.toContain("Termine com uma saudação");
+  });
+
+  test("Pedir ao Lodi › Editar antes opens the proposal in the editor; Descartar leaves the skill as it was", async () => {
+    const { state, api, care } = await seeded();
+    await page(`/${care.id}`, state, api);
+    const ask = async () => {
+      await type(within(one()).getByRole("textbox", { name: "Pedir ao Lodi" }), "Assine como Suporte");
+      await click(within(one()).getByRole("button", { name: "Pedir" }));
+      await settle(8);
+      return within(one()).getByRole("region", { name: "O Lodi propõe uma mudança" });
+    };
+    await click(within(await ask()).getByRole("button", { name: "Descartar" }));
+    expect(within(one()).queryByRole("region", { name: "O Lodi propõe uma mudança" })).toBeNull();
+    expect(calls(state, "skills.saveText")).toEqual([]);
+
+    await click(within(await ask()).getByRole("button", { name: "Editar antes" }));
+    const text = within(one()).getByRole("textbox", { name: "Texto" }) as HTMLTextAreaElement;
+    expect(text.value).toContain("Assine como Suporte");
+    expect(within(one()).getByRole("radio", { name: "Editar" }).getAttribute("aria-checked")).toBe("true");
+    await type(text, `${text.value}\n\nE agradeça.`);
+    await click(screen().getByRole("button", { name: `Salvar como v${care.version + 1}` }));
+    await settle(8);
+    // What the person typed on top is a typed save, not Lodi's change.
+    const saved = calls(state, "skills.saveText")[0]?.[1];
+    expect(saved).toMatchObject({ version: care.version });
+    expect(saved).not.toHaveProperty("words");
+    expect(historyLines()[0]).toBe("Walter editou o texto");
+  });
+
+  test("Pedir ao Lodi › Aplicar refused as changed meanwhile: the diff is against the new version, and applying again works", async () => {
+    const { state, api, care } = await seeded();
+    await page(`/${care.id}`, state, api);
+    await type(within(one()).getByRole("textbox", { name: "Pedir ao Lodi" }), "Assine como Suporte");
+    await click(within(one()).getByRole("button", { name: "Pedir" }));
+    await settle(8);
+    const card = () => within(one()).getByRole("region", { name: "O Lodi propõe uma mudança" });
+    await api.skills.undoUpdate?.(ORG_ID, care.id);
+    await click(within(card()).getByRole("button", { name: `Aplicar como v${care.version + 1}` }));
+    await settle(8);
+    expect(card().textContent).toContain("Esta skill mudou enquanto isso.");
+    await click(within(card()).getByRole("button", { name: `Aplicar como v${care.version + 2}` }));
+    await settle(8);
+    expect(calls(state, "skills.saveText").at(-1)?.[1]).toMatchObject({
+      version: care.version + 1,
+      words: "Assine como Suporte",
+    });
+    expect(within(one()).queryByRole("region", { name: "O Lodi propõe uma mudança" })).toBeNull();
+  });
+
+  test("Ler / Editar: the text beside its preview, one save bar, Salvar como vN with Desfazer; a skill changed meanwhile says so", async () => {
+    const { state, api, care } = await seeded();
+    await page(`/${care.id}`, state, api);
+    const modes = within(one()).getByRole("radiogroup", { name: "Ler ou editar" });
+    await click(within(modes).getByRole("radio", { name: "Editar" }));
+    // Editing takes the page's width: the side column goes while it is open.
+    expect(within(one()).queryByRole("region", { name: "Mudanças" })).toBeNull();
+    const text = within(one()).getByRole("textbox", { name: "Texto" });
+    expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
+    await type(text, "# Atendimento\n\nSeja breve, cordial e **claro**.");
+    const preview = one().querySelector(".sk-edit__page") as HTMLElement;
+    expect(preview.querySelector("strong")?.textContent).toBe("claro");
+    const bar = screen().getByRole("region", { name: "Alterações não salvas" });
+
+    // Back to Ler keeps what was typed, and its bar.
+    await click(within(modes).getByRole("radio", { name: "Ler" }));
+    expect(screen().getByRole("region", { name: "Alterações não salvas" })).toBeTruthy();
+    // One change at a time: Lodi's "Editar antes" would replace the unsaved text, so his box waits for Salvar or Descartar.
+    expect(within(one()).queryByRole("textbox", { name: "Pedir ao Lodi" })).toBeNull();
+    await click(within(modes).getByRole("radio", { name: "Editar" }));
+    expect((within(one()).getByRole("textbox", { name: "Texto" }) as HTMLTextAreaElement).value).toContain("claro");
+
+    // Someone changed it meanwhile: refused with the reason, the text kept.
+    await api.skills.undoUpdate?.(ORG_ID, care.id);
+    await click(within(bar).getByRole("button", { name: `Salvar como v${care.version + 1}` }));
+    await settle(8);
+    expect(bar.textContent).toContain("Esta skill mudou enquanto isso.");
+    expect((within(one()).getByRole("textbox", { name: "Texto" }) as HTMLTextAreaElement).value).toContain("claro");
+    // What changed meanwhile shows above the text, and saving again lands on the new version.
+    const meanwhile = within(one()).getByRole("group", { name: "Mudanças" });
+    expect(meanwhile.querySelector(".ac-diff__block--del")?.textContent).toContain("Seja breve e cordial.");
+    // Changed again before the retry: still diffed against the text editing began on, with the latest on top.
+    await api.skills.saveText?.(ORG_ID, care.id, {
+      description: care.description,
+      body: "# Atendimento\n\nResponda em até um dia.",
+      version: care.version + 1,
+    });
+    await click(within(bar).getByRole("button", { name: `Salvar como v${care.version + 2}` }));
+    await settle(8);
+    const again = within(one()).getByRole("group", { name: "Mudanças" });
+    expect(again.querySelector(".ac-diff__block--del")?.textContent).toContain("Seja breve e cordial.");
+    expect(again.textContent).toContain("Responda em até um dia.");
+    await click(within(bar).getByRole("button", { name: `Salvar como v${care.version + 3}` }));
+    await settle(8);
+    expect(calls(state, "skills.saveText").at(-1)).toEqual([
+      care.id,
+      {
+        description: care.description,
+        body: "# Atendimento\n\nSeja breve, cordial e **claro**.",
+        version: care.version + 2,
+      },
+    ]);
+    expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
+
+    // Saved: a new version, the editor closed, Desfazer on the toast and on the history's newest line.
+    await click(within(modes).getByRole("radio", { name: "Editar" }));
+    const fresh = await api.skills.get(ORG_ID, care.id);
+    await type(within(one()).getByRole("textbox", { name: "Texto" }), "# Atendimento\n\nSeja claro.");
+    await click(screen().getByRole("button", { name: `Salvar como v${fresh.version + 1}` }));
+    await settle(8);
+    expect(calls(state, "skills.saveText").at(-1)).toEqual([
+      care.id,
+      { description: fresh.description, body: "# Atendimento\n\nSeja claro.", version: fresh.version },
+    ]);
+    expect(screen().getByText("Atendimento salva.")).toBeTruthy();
+    expect(within(one()).getByRole("radio", { name: "Ler" }).getAttribute("aria-checked")).toBe("true");
+    expect(one().querySelector(".sk-one__body")?.textContent).toContain("Seja claro.");
+    expect(historyLines()[0]).toBe("Walter editou o texto");
+    const newest = changes().querySelector(".sk-line") as HTMLElement;
+    expect(within(newest).getByRole("button", { name: "Desfazer" })).toBeTruthy();
   });
 
   test("a waiting update: what each side changed, who and when, the choice and its Desfazer either way", async () => {
@@ -508,7 +661,7 @@ describe("installing a skill from a link or a .zip", () => {
     let dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     await pick(dialog, "repositorio-inteiro.zip", 150 * 1024 * 1024);
     expect(within(dialog).getByRole("alert").textContent).toBe(
-      "repositorio-inteiro.zip tem 150 MB. O .zip de uma skill pode ter até 56 MB.",
+      "repositorio-inteiro.zip tem 150 MB. O .zip de uma skill pode ter até 144 MB.",
     );
     expect((within(dialog).getByRole("button", { name: "Instalar" }) as HTMLButtonElement).disabled).toBe(true);
     // The way out is a button: a GitHub link, which reads only the skill's folder.
@@ -556,7 +709,7 @@ describe("installing a skill from a link or a .zip", () => {
     dialog = screen().getByRole("dialog", { name: "Enviar um .zip" });
     // What the .zip holds, nothing about its scripts: they can run on the agent's computer, as its page says.
     expect(within(dialog).getByText(/^Um \.zip/).textContent).toStartWith(
-      "Um .zip com a pasta de uma skill, ou de várias, até 56 MB.",
+      "Um .zip com a pasta de uma skill, ou de várias, até 144 MB.",
     );
     expect(within(dialog).getByText(/^Um \.zip/).textContent).not.toContain("script");
     expect(dialog.querySelector('input[type="file"]')?.className).toContain("ac-visually-hidden");
@@ -660,24 +813,19 @@ describe("installing from GitHub: private repositories", () => {
     await settle(6);
   };
 
-  /** After connecting GitHub, as from Connectors: its confirmation, then under Adjust what it does and who uses it. */
+  /** After connecting GitHub, as from Connectors: one notice, and under its Adjust what it does and who uses it. */
   const finishConnecting = async () => {
-    await click(
-      within(screen().getByRole("dialog", { name: "GitHub conectado" })).getByRole("button", { name: "Ajustar" }),
-    );
+    expect(screen().queryByRole("dialog", { name: "GitHub conectado" })).toBeNull();
+    await toastAction("Ajustar");
+    const conn = connectorDialog() as HTMLElement;
+    expect(within(conn).getByRole("button", { name: /^O que podem fazer/ })).toBeTruthy();
+    expect(within(conn).getByRole("button", { name: /^Quem usa/ })).toBeTruthy();
+    await click(within(conn).getByRole("button", { name: "Fechar" }));
     await settle(4);
-    await click(
-      within(screen().getByRole("dialog", { name: "O que GitHub faz" })).getByRole("button", { name: "Continuar" }),
-    );
-    await settle(6);
-    await click(
-      within(screen().getByRole("dialog", { name: "Quem pode usar GitHub" })).getByRole("button", { name: "Liberar" }),
-    );
-    await settle(6);
-    expect(screen().queryByRole("dialog", { name: "Quem pode usar GitHub" })).toBeNull();
+    expect(connectorDialog()).toBeNull();
   };
 
-  test("none of the workspace's GitHub reads it: Conectar o GitHub, the link read again once connected, then what GitHub does and who uses it", async () => {
+  test("none of the workspace's GitHub reads it: Conectar o GitHub goes straight to GitHub's page and comes back to Skills with the link", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
     const state = seedState();
@@ -690,34 +838,14 @@ describe("installing from GitHub: private repositories", () => {
     // Said once, in the dialog: no toast repeating it in other words.
     expect(document.body.textContent).not.toContain("é privado ou não existe no GitHub");
     await click(within(dialog()).getByRole("button", { name: "Conectar o GitHub" }));
-    await settle(2);
-    const flow = () => screen().getByRole("dialog", { name: "Conectar GitHub" });
-    // Signing in on GitHub comes back to Skills with the link, not to Connectors.
-    await click(within(flow()).getByRole("button", { name: "Continuar no GitHub" }));
     await settle(4);
+    // Nothing to ask first: no form, and signing in on GitHub comes back to Skills with the link, not to Connectors.
+    expect(screen().queryByRole("dialog", { name: "Conectar GitHub" })).toBeNull();
     expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args[2]).toEqual({
       returnTo: `/org/${ORG_ID}/skills?install=${encodeURIComponent(CONTOSO)}`,
       serverUrl: undefined,
     });
     expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
-
-    // A token instead: connected in place and the link read again to pick, while the flow goes on to its tools and
-    // who uses them, as from Connectors.
-    state.githubRepos = repos;
-    await click(within(flow()).getByText("Conectar com uma chave de API"));
-    await type(within(flow()).getByLabelText("Chave de API"), "ghp_fake_token_for_tests");
-    await click(within(flow()).getByRole("button", { name: "Conectar com a chave" }));
-    await settle(8);
-    expect(calls(state, "skills.import").at(-1)?.[0]).toEqual({ url: CONTOSO, list: true });
-    await finishConnecting();
-    expect(dialog().textContent).toContain("Lido pela conexão do GitHub do workspace.");
-    expect(dialog().textContent).toContain("Este link tem 4 skills. Escolha quais instalar.");
-    // GitHub's own mark leads the line.
-    expect(dialog().querySelector(".skill-via .connector-icon__mark")).not.toBeNull();
-    // What the new connection reaches shows at once: another link offers to pick from it.
-    await type(within(dialog()).getByRole("textbox", { name: "Link do GitHub" }), "https://github.com/acme/skills");
-    await settle(4);
-    expect(within(dialog()).getByRole("button", { name: "Escolher do GitHub conectado" })).toBeTruthy();
   });
 
   test("someone who may install skills but not manage connectors is told whom to ask, GitHub connected or not", async () => {
@@ -732,7 +860,7 @@ describe("installing from GitHub: private repositories", () => {
     const { dialog } = await openInstall(none);
     await install(dialog(), CONTOSO);
     expect(dialog().textContent).toContain(
-      "contoso/skills parece privado ou não existe. Peça a quem administra os conectores para conectar o GitHub.",
+      "contoso/skills parece privado ou não existe. Peça a quem administra os aplicativos para conectar o GitHub.",
     );
     expect(within(dialog()).queryByRole("button", { name: "Conectar o GitHub" })).toBeNull();
     cleanup();
@@ -741,7 +869,7 @@ describe("installing from GitHub: private repositories", () => {
     const { dialog: again } = await openInstall(asMember());
     await install(again(), "https://github.com/acme/secret");
     expect(again().textContent).toContain(
-      "acme/secret parece privado ou não existe. O GitHub conectado também não chega a ele. Peça a quem administra os conectores para liberar o acesso.",
+      "acme/secret parece privado ou não existe. O GitHub conectado também não chega a ele. Peça a quem administra os aplicativos para liberar o acesso.",
     );
     expect(within(again()).queryByRole("button", { name: "Conectar o GitHub" })).toBeNull();
   });
@@ -754,12 +882,15 @@ describe("installing from GitHub: private repositories", () => {
     expect(dialog().textContent).toContain(
       "contoso/skills parece privado ou não existe. O GitHub recusou a conexão do workspace. Conecte o GitHub de novo.",
     );
+    const left: string[] = [];
+    setNavigateAway((url) => left.push(url));
     await click(within(dialog()).getByRole("button", { name: "Conectar o GitHub" }));
-    await settle(2);
-    // Connecting again keeps what the agents have.
-    expect(screen().getByRole("dialog", { name: "Conectar GitHub" }).textContent).toContain(
-      "Substitui o login atual. Quem usa continua igual.",
-    );
+    await settle(4);
+    // A new sign-in, straight on GitHub's page: who uses it stays as it is.
+    expect(screen().queryByRole("dialog", { name: "Conectar GitHub" })).toBeNull();
+    expect(state.calls.find((c) => c.method === "connectors.startOAuth")?.args.slice(0, 2)).toEqual([ORG_ID, "github"]);
+    expect(left[0]).toStartWith("https://github.com/login/oauth/authorize");
+    expect(state.calls.some((c) => c.method === "access.set")).toBe(false);
     cleanup();
 
     const { dialog: again } = await openInstall();
@@ -820,7 +951,9 @@ describe("installing from GitHub: private repositories", () => {
     });
     await settle(8);
     expect(calls(state, "skills.import").map((c) => c[0])).toEqual([{ url: folder, list: true }]);
-    // Signing in ends where connecting with a key does: GitHub's confirmation.
+    // Signing in ends as anywhere else: who uses it, then one notice, its Adjust there for what GitHub does.
+    await finishWho();
+    expect(toasts().some((t) => t.startsWith("GitHub conectado."))).toBe(true);
     await finishConnecting();
     const dialog = screen().getByRole("dialog", { name: "Trazer de um link do GitHub" });
     expect((within(dialog).getByRole("textbox", { name: "Link do GitHub" }) as HTMLInputElement).value).toBe(folder);
@@ -828,6 +961,8 @@ describe("installing from GitHub: private repositories", () => {
     expect(dialog.textContent).toContain("Lido pela conexão do GitHub do workspace.");
     expect(dialog.textContent).toContain("Este link tem 1 skill. Marque para instalar.");
     expect(state.calls.some((c) => c.method === "skills.importPicked")).toBe(false);
+    // GitHub's own mark leads the line.
+    expect(dialog.querySelector(".skill-via .connector-icon__mark")).not.toBeNull();
   });
 
   test("back with the agent whose card opened it: its box again, only when this tab opened that card", async () => {
@@ -896,7 +1031,7 @@ describe("agent skills", () => {
   test("Skills for one agent: what it already knows, and Ensinar for the rest", async () => {
     const { state, api, weekly } = await seeded();
     await page(`?for=${ADA_ID}`, state, api);
-    expect(skillsPage().textContent).toContain("O que a Ada sabe, e o que o time pode ensinar a ela.");
+    expect(skillsPage().textContent).toContain("O que a Ada sabe.");
     expect(within(skillsPage()).getByRole("combobox", { name: "Para" }).textContent).toContain("Ada");
     expect(row("Revisão de PR").textContent).toContain("Já sabe");
     await click(within(row("Relatório semanal")).getByRole("button", { name: "Ensinar" }));

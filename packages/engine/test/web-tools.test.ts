@@ -122,6 +122,21 @@ describe("web_search", () => {
     const out = await w.run("web_search", { query: "banco azul" });
     expect(opened.map((u) => new URL(u).host)).toEqual(["www.google.com", "www.bing.com"]);
     expect(out.content).toContain("Resultados do Bing");
+    // A consent wall the browser couldn't get past is no results page either.
+    opened.length = 0;
+    const walled = web(
+      {},
+      {
+        browser: async (_ctx, url) => {
+          opened.push(url);
+          return url.includes("google")
+            ? { text: 'heading "Antes de ir a la Búsqueda de Google"', url: "https://consent.google.com/ml?continue=x" }
+            : { text: "Resultados do Bing: Banco Azul", url };
+        },
+      },
+    );
+    expect((await walled.run("web_search", { query: "banco azul" })).content).toContain("Resultados do Bing");
+    expect(opened).toHaveLength(2);
     const none = web({ "https://html.duckduckgo.com/": () => new Response(DDG) }, { browser: async () => null });
     expect((await none.run("web_search", { query: "x" })).data).toMatchObject({ provider: "duckduckgo" });
   });
@@ -148,6 +163,69 @@ describe("web_fetch", () => {
     expect(moved.isError).toBe(true);
     expect(w.asked).not.toContain("https://x.internal.example/");
     expect((await w.run("web_fetch", { url: "https://127.0.0.1/" })).isError).toBe(true);
+  });
+
+  test("a long page says where it was cut; offset reads on and find returns the passages that match", async () => {
+    const filler = "lorem ipsum ".repeat(2_500);
+    const page = `${filler}Preço do plano Pro: 49 por mês.${filler}fim`;
+    const w = web({ "https://site.example.com/long": () => new Response(page) });
+    const url = "https://site.example.com/long";
+    const first = (await w.run("web_fetch", { url })).content;
+    expect(first).toContain(`[page continues: ${page.length - 20_000} characters more; call again with offset 20000`);
+    expect(first).not.toContain("Preço");
+
+    const next = (await w.run("web_fetch", { url, offset: 20_000 })).content;
+    expect(next).toContain(`(characters 20000 to 40000 of ${page.length})`);
+    expect(next).toContain("call again with offset 40000");
+    const last = (await w.run("web_fetch", { url, offset: page.length - 100 })).content;
+    expect(last).toContain(`(characters ${page.length - 100} to ${page.length} of ${page.length})`);
+    expect(last.endsWith("fim")).toBe(true);
+    expect((await w.run("web_fetch", { url, offset: page.length })).content).toContain("past its end");
+
+    // The phrase first, compact passages with their offsets; any of the words when the phrase isn't there.
+    const at = page.indexOf("Preço");
+    const found = (await w.run("web_fetch", { url, find: "plano  pro" })).content;
+    expect(found).toContain(`[offset ${at + "Preço do ".length - 300}] …`);
+    expect(found).toContain("Preço do plano Pro: 49 por mês.");
+    expect(found.length).toBeLessThan(1_000);
+    expect((await w.run("web_fetch", { url, find: "mensal preço" })).content).toContain("Preço do plano Pro");
+    expect((await w.run("web_fetch", { url, find: "Preço", offset: at + 1 })).content).toContain("Nothing in the text");
+
+    // A word on every line: a few passages that don't overlap, then where the next matches start.
+    const many = (await w.run("web_fetch", { url, find: "ipsum" })).content;
+    const offsets = [...many.matchAll(/\[offset (\d+)\]/g)].map((m) => Number(m[1]));
+    expect(offsets).toHaveLength(6);
+    // A passage spans a match and its 300 characters after: the next one starts past that.
+    for (let i = 1; i < offsets.length; i++) expect(offsets[i] ?? 0).toBeGreaterThan((offsets[i - 1] ?? 0) + 300);
+    const moreAt = Number(
+      many.match(/\[more matches from offset (\d+): call again with the same find and offset \1\]$/)?.[1],
+    );
+    expect(moreAt).toBeGreaterThan((offsets.at(-1) ?? 0) + 300);
+
+    // Every call after the first reads the same download.
+    expect(w.asked).toEqual([url]);
+  });
+
+  test("find: whole words, any accents, and the rare words win over the common ones", async () => {
+    const common = "The site of the company for the people. ".repeat(600);
+    const page = `Our process and our provider approach. ${common}Pro plan costs 49 per month. ${common}`;
+    const w = web({ "https://site.example.com/p": () => new Response(page) });
+    const url = "https://site.example.com/p";
+
+    const price = (await w.run("web_fetch", { url, find: "price of the pro plan" })).content;
+    expect(price).toContain("where most of them meet, best first");
+    expect(price.match(/\[offset \d+\]/g)).toHaveLength(1);
+    expect(price).toContain("Pro plan costs 49 per month.");
+
+    // "pro" alone is the one word, never inside "process" or "provider".
+    const pro = (await w.run("web_fetch", { url, find: "pro" })).content;
+    expect(pro.match(/\[offset \d+\]/g)).toHaveLength(1);
+    expect(pro).toContain("Pro plan costs 49");
+    expect(pro).not.toContain("Our process");
+
+    const accents = web({ "https://site.example.com/a": () => new Response(`${"x ".repeat(500)}Preço: 49 por mês.`) });
+    const plain = (await accents.run("web_fetch", { url: "https://site.example.com/a", find: "preco mes" })).content;
+    expect(plain).toContain("Preço: 49 por mês.");
   });
 
   test("a block says so and names the other ways", async () => {
@@ -331,7 +409,7 @@ describe("the controller's untried verdict", () => {
     // The judge reads that a caveat beside the answer is no give-up.
     const verdict = asked[0]?.questions.verdict as { criteria: Record<string, string> } | undefined;
     const criteria = verdict?.criteria ?? {};
-    expect(criteria.done).toContain("also when it adds a caveat");
+    expect(criteria.done).toContain("(a caveat, a data limit or a missing part is fine)");
     expect(criteria.untried).toStartWith("What `request` asked for is still missing");
   });
 
@@ -355,10 +433,12 @@ describe("the controller's untried verdict", () => {
       runKind: "conversation",
     });
     const criteria = (asked?.questions.verdict as { criteria: Record<string, string> } | undefined)?.criteria ?? {};
-    expect(criteria.done).toContain("So is a plain 'I can't, because…' whose because is a rule or a refusal");
-    expect(criteria.done).toContain("Going around a rule is not resourcefulness.");
-    expect(criteria.done).toContain("A question back that only the person can answer");
-    expect(criteria.untried).toContain("Nor a plain 'I can't, because…' on a rule or a refusal (see done).");
+    expect(criteria.done).toContain("'I can't, because…' on a rule or a deliberate refusal");
+    expect(criteria.done).toContain("going around a rule is not resourcefulness");
+    expect(criteria.done).toContain("a question only the person can answer");
+    expect(criteria.untried).toContain(
+      "Not this: a call [refused for safety] (final for that data); a caveat beside an answer; 'I can't, because…' on a rule or a refusal",
+    );
     // What needs the person is still no wall, and a question for what its means could find is still untried.
     expect(criteria.untried).toContain("a step that needs the person is never a blocker");
     expect(criteria.untried).toContain("asked a person for information its means could find");
@@ -393,5 +473,6 @@ describe("asking a person (ADR 0109 addendum)", () => {
     expect(HOW_YOU_WORK).toContain("Before asking a person, find what you can");
     expect(HOW_YOU_WORK).toContain("A secret or a key always through `request_secret`");
     expect(HOW_YOU_WORK).toContain("with no `request_secret`, say which key is needed and where it is set up");
+    expect(HOW_YOU_WORK).toContain("read its current docs first, then give short numbered steps with direct links");
   });
 });

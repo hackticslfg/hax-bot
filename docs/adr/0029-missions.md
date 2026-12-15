@@ -221,7 +221,7 @@ Verified with codex-cli 0.163.0 on a real machine (two turns captured) and again
 
 ### Polish round after the first live run (2026-10-16)
 
-- **"Nova missão" lists every agent** (`GET …/missions/eligible-agents`): each with `eligible`, `reason` (`no_computer`, `cloud_computer` — missions on cloud computers come later —, `exec_off`, `runner_outdated`, `not_in_audience`), `canManage` (admin or owner), the machine (nullable), executors and `defaultExecutor` (null when not eligible); eligible first, by name. The dialog shows the others disabled with the reason and, for the ones the person manages, "Conectar computador" to the agent's computer settings; the empty state only when nobody is eligible; the default is the agent asked for when eligible, else the first eligible.
+- **"Nova missão" lists every agent** (`GET …/missions/eligible-agents`): each with `eligible`, `reason` (`no_computer`, `exec_off`, `runner_outdated`, `not_in_audience`), `canManage` (admin or owner), the machine (nullable), executors and `defaultExecutor` (null when not eligible); eligible first, by name. The dialog shows the others disabled with the reason and, for the ones the person manages, "Conectar computador" to the agent's computer settings; the empty state only when nobody is eligible; the default is the agent asked for when eligible, else the first eligible.
 - **Link card where the mission was asked.** `propose_mission` from a flat DM (home = a new thread) returns `missionLink { missionId, threadId }`; the executor attaches it to the agent's next reply (`meta.missionLink`, like `meta.artifacts`), no extra message. The web draws title, live state (`mission.updated`), "Claude Code no …", Abrir thread / Ver plano, and hides that thread's start marker. The tool result tells the model the plan card and the link card are shown and to reply briefly in the person's language without naming buttons.
 - **Language and non-code missions.** Plan prompts say "the mission folder (a code repository or plain files)"; plan items, reports, decisions and reviews are written in the people's language (the goal's). The runner picks `MISSION_RULES_NO_GIT` when the mission folder isn't a git repository and runs items without a branch in `work/<item>/` (no git init).
 - **Permissions on the computer.** Read-only shell (and the `git -C` forms) is allowed in both turns; the deny list covers merge, pushes to main/master, force/delete/mirror pushes, `gh pr merge`, deploys (also as `git -C …`).
@@ -252,7 +252,7 @@ Verified with codex-cli 0.163.0 on a real machine (two turns captured) and again
 ### UI round (as built, 2026-10-16)
 
 - **One details dialog.** `DetailsDialog` in `packages/ui` (centered, 720 px, 960 for previews, own scroll, eyebrow + "abrir em página própria" + close, scrim, Esc, focus trap, a full-screen sheet on phones) and `DetailsSection` (the one section pattern inside). Issues, Drive, Rotinas, Threads, the artifact viewer, skills and the mission files open in it; the right-side panels, `Sheet` and their CSS are gone. List pages keep the open item in the URL (`?open=…`). The Issues route rendered in the chat column (`overflow: hidden`), the reason a tall board column couldn't be reached; it uses the scrolling main column now (a test guards the routes and the body lock).
-- **Working indicator.** `PixelSpinner` (a 3×3 pixel orbit with a fading trail, the agent's `bodyTones` or the text's ink, still under reduced motion, one shared clock); `Icon name="spinner"`, `Spinner` and `Chip` (`lead`) render it everywhere; `AgentSpinner` in the web picks the agent's color.
+- **Working indicator.** `PixelSpinner` (a 3×3 pixel orbit with a fading trail, the agent's `bodyTones` or the text's ink, still under reduced motion, one shared clock); `Icon name="spinner"`, `Spinner` and `Chip` (`lead`) render it for what is no agent's work; an agent at work is its face in its aura (ADR 0084 §25–26, `WorkingFace` in the web).
 - **Aprovações** lists the missions' pending command cards (mission, agent, who programs where; Aprovar / Recusar / Aprovar sempre as in the thread; counted in Pendentes) and "Esperando você em missões" (pending decisions and reviews linking to their cards: threads take `?m=`).
 - **The mission header is the thread header.** For a thread with a mission: back, the agent, the title once, the state, the executor mark and computer, "Missão · DM com Theo" / "Missão · #canal" (plain threads say "DM com <nome>" / "#canal", never "thread numa mensagem direta"), people, Arquivos, ⋯ (actions only, each with one line: Pausar / Retomar, Parar agora, Compartilhar, Fechar missão; then "Configurações da missão…" with the current autonomy); a second row with the plan strip, what runs (the agent's orbit; nothing when nothing runs, no pause icon), what waits for you, the elapsed time and "N sessões ›". Reading back through the conversation folds it into one row (title, state, strip). It is the column's header: the floating pinned card is gone.
 - **Sessions dialog.** "N sessões" opens the sessions in the details dialog: Todas / Rodando / Concluídas / Falharam with counts; a session opens "O que mudou" and "Ver saída" (live) in place.
@@ -281,7 +281,6 @@ Runner isolation (ADR 0030) interleaves: its level 1 before parallel tasks, shor
 ## Out of scope here
 
 - **Runner isolation**: ADR 0030. Until it lands, "merge needs approval" is enforced by instructions only on connected machines, since the executor may hold the owner's own git credentials.
-- **Missions on the agent's cloud computer** (ADR 0021): the same model works once that computer runs an executor (the person signs Claude Code in through the computer's terminal); it needs longer command limits there and counts computer time against the agent's budget.
 
 ### Missions run only on the agent engine (2026-10-17, ADR 0032 §6)
 
@@ -300,3 +299,24 @@ This supersedes "the task's own git worktree and branch" in section 4, the item 
 - Approvals only bind actions that pass through us; on a machine with the owner's credentials that is a policy until runner isolation lands.
 - Only explicit participants can make work run on someone's computer.
 - The machine's disk keeps the executor's session; mission files and `notes.md` make that loss survivable.
+
+## Addendum (2026-12-02): setting a thread aside reads it, each row says its unread, one way to read them all
+
+The Threads tile counts the threads a person follows with a reply they haven't read. A thread closed or archived from
+the Threads list, without opening it, kept its replies unread for good (the archived tab is hidden by default), and the
+list showed no unread per row, so the number could not be traced to any thread.
+
+1. **Closing or archiving reads it.** A thread counts as read up to the latest of the person's `thread_reads` row, the
+   time they closed it (`closed_by`) and the time they archived it (`archived_by`), in `threadReadAtSql`. Every count
+   built on it follows: the Threads tile, a thread's `unread`, the channel and DM badges, tasks and files. It applies
+   to threads already closed or archived, with no migration. A reply after the close counts again; reopening or
+   unarchiving lifts the cut-off. Closing or archiving also reads its inbox rows for that person, as opening it does,
+   and their devices hear `thread.read`.
+2. **Each row says its unread.** The web's Threads rows carry the sidebar's unread pill and its quiet count (99+ past
+   99); the phone's rows already showed it. This replaces "Not yet: per-thread unread counts" above.
+3. **Marcar tudo como lido.** `POST /organizations/{orgId}/unread-threads/read` (`markAllThreadsRead`) reads every
+   thread the tile counts, as `markThreadRead` reads one (its inbox rows and `thread.read`), without counting as a
+   visit. The web's Threads page and the phone's Threads screen show it while something is unread.
+4. **An ask follows its people.** A question or approval card in a thread makes the people it waits on follow that
+   thread (`followThread`, from `notifyQuestion` and `notifyApproval`), as ADR 0261 does for the asker, so its replies
+   count for them and it shows on their Threads. A choice they already made, following or muted, stays.

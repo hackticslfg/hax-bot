@@ -127,7 +127,8 @@ describe("Entrar no servidor que o app roda neste computador", () => {
     await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Continuar(?! neste| com)/ })));
     await settle(6);
     expect(continueHere()).toBeTruthy();
-    expect(screen().queryByText(/abra o app e escolha Adicionar uma senha/)).toBeNull();
+    expect(screen().queryByText(/Abrir em outro dispositivo/)).toBeNull();
+    expect(screen().queryByRole("button", { name: "Tem um código?" })).toBeNull();
   });
 
   test("no Google or GitHub on the server here, even with their keys set; another server keeps them", async () => {
@@ -254,10 +255,10 @@ test("the app's “Show QR code” opens “Abrir no celular” over the page th
   const state = seedState();
   const { router } = await renderApp(`/org/${ORG_ID}/issues`, { api: createFakeApi(state) });
   await settle(6);
-  expect(screen().queryByRole("dialog", { name: "Abrir no celular" })).toBeNull();
+  expect(screen().queryByRole("dialog", { name: "Abrir em outro dispositivo" })).toBeNull();
   await act(async () => win().__agentesNavigate?.("/?open=phone"));
   await settle(6);
-  expect(screen().getByRole("dialog", { name: "Abrir no celular" })).toBeTruthy();
+  expect(screen().getByRole("dialog", { name: "Abrir em outro dispositivo" })).toBeTruthy();
   expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues`);
   expect(state.calls.filter((c) => c.method === "account.phoneSignIn")).toHaveLength(1);
 });

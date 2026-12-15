@@ -22,7 +22,7 @@ import { WIDGET_SCHEDULES } from "@agenteschat/ui/widgets/spec";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, RefreshControl, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Platform, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -32,10 +32,10 @@ import {
   GroupedList,
   GroupedRow,
   Icon,
-  LineIcon,
   Locked,
   PressScale,
   padPastFold,
+  RefreshControl,
   systemText,
   Text,
   useFoldRoom,
@@ -43,9 +43,12 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { ToastAnchorInView } from "@/ui/Toast";
 import { openAgentEdit } from "../agents/AgentEditScreen";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { openComputer } from "../computer/AgentComputerRow";
+import { HomeWidgetRow } from "../home-widgets/HomeWidgetRow";
+import { homeWidgets } from "../home-widgets/store";
 import { boardHref, routineHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { useDirectory, useOrgId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
@@ -57,13 +60,17 @@ import { MissingScreen } from "./parts";
 import { widgetEditHref } from "./WidgetEditScreen";
 import { WidgetCard } from "./WidgetView";
 
+const ANDROID = Platform.OS === "android";
+/** "Ask … for a change": a conversation's field, 48 tall and round. */
+const FIELD_RADIUS = 24;
+
 /** Rows of the history shown (the server keeps the latest 20). */
 const HISTORY_SHOWN = 10;
 
 /**
  * A widget, pushed from its board (ADR 0135), its name in the compact bar (a detail, not a list: no large title) and
- * not again in its card, which draws just its data: the widget big, why it didn't update (with Resolve) or what its refresh
- * waits for (with Continue now on a pause), its title (renamed on a screen of its own; a person's title is kept: the
+ * not again in its card, which draws just its data: the widget big (after a failure its agent says it couldn't update
+ * in the card, with Resolve under it, and the history says why) or what its refresh waits for (with Continue now on a pause), its title (renamed on a screen of its own; a person's title is kept: the
  * agent no longer changes it), how it updates (its schedule, picked in the app's picker; the alert and its condition,
  * on a screen of its own; what the agent reads; its routine), the latest updates, "Update now" and the remove; at the
  * bottom, "Ask <agent> for a change" goes to the agent, who redoes it in place.
@@ -103,6 +110,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
   const aiWay = useWidgetAiWay(needsAi ? w.agentId : null, w.failure?.detail);
   const pick = usePickMenu();
   const home = w.dashboard.kind === "home";
+  const screen = w.draft ? null : homeWidgets;
   // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
   const waiting = widgetWaiting(w, words.now);
   const status = widgetCardStatus(w, words.now);
@@ -166,12 +174,19 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
       ? t("widgets.alert.line", { condition: w.alert.condition })
       : t("widgets.alert.lineAny")
     : t("widgets.alert.none");
+  // Only a coming update is said: "Only when you ask" needs no second line saying it doesn't update by itself.
   const next = w.nextRunAt
     ? t("widgets.panel.next", { name: look.name, when: upcomingAt(t, i18n.language, w.nextRunAt) })
-    : t("widgets.panel.noRoutine");
+    : undefined;
   const history = w.history.slice(0, HISTORY_SHOWN);
+  // A failed update says why (the agent's own words when it reported them), as the web's panel does: the card's
+  // balloon says only that it couldn't update (ADR 0135 §22).
   const historyLabel = (u: WidgetUpdate) =>
-    u.status === "ok" ? plainInline(u.summary ?? "") || t("widgets.panel.updated") : t("widgets.status.failed");
+    u.status === "ok"
+      ? plainInline(u.summary ?? "") || t("widgets.panel.updated")
+      : u.failureCode === "agent_reported" && u.summary
+        ? plainInline(u.summary)
+        : words.failure({ failure: { code: u.failureCode ?? "error", detail: u.summary || null }, agentId: w.agentId });
   const historyNote = (u: WidgetUpdate) => {
     const notes = [
       u.alert ? t("widgets.panel.alerted", { text: u.alert }) : null,
@@ -210,10 +225,6 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
           contentContainerStyle={{ paddingBottom: insets.bottom + (w.canEdit ? 96 : 28) }}
         >
           <View style={styles.in}>
-            {/* Who looks after it, first under the bar (as a board's line), not as a subtitle in the bar. */}
-            <Text variant="footnote" tone="muted" style={styles.cares}>
-              {t("mobile.dashboards.widget.caresFor", { name: look.name })}
-            </Text>
             <WidgetCard
               big
               // Its name is the bar's: the card under it draws the data alone.
@@ -226,9 +237,10 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 agentId: w.agentId,
                 refreshedAt: w.refreshedAt,
                 schedule: w.schedule,
-                w: 2,
+                w: 8,
                 needsAi,
                 wait: w.wait,
+                step: w.step ?? null,
               }}
             />
             {waiting?.code === "usage_pause" && w.canEdit ? (
@@ -254,27 +266,24 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
             ) : waiting ? (
               <WaitFix agentId={w.agentId} wait={waiting} />
             ) : null}
+            {/* That it failed is its agent's word in the card (ADR 0135 §22), why is the history's: here only the way
+                out. No AI to build with: Connect, or who can (never Resolve, which comes back once one is there); else
+                Resolve. */}
             {w.status === "failed" && w.failure ? (
-              <View style={styles.failure}>
-                <View style={styles.failureLine}>
-                  <LineIcon name={needsAi ? "bolt" : "info"} size={13} color={c.warn} variant="footnote" />
-                  <View style={styles.grow}>
-                    <Text variant="footnote" style={{ color: c.warn }}>
-                      {words.failure(w)}
-                    </Text>
-                    {aiWay && "locked" in aiWay ? (
-                      <Text variant="footnote" tone="muted">
+              needsAi ? (
+                aiWay ? (
+                  <View style={styles.failure}>
+                    {"connect" in aiWay ? (
+                      <Button size="sm" variant="secondary" label={t("noAi.action")} onPress={aiWay.connect} />
+                    ) : (
+                      <Text variant="footnote" tone="muted" style={styles.grow}>
                         {aiWay.locked}
                       </Text>
-                    ) : null}
+                    )}
                   </View>
-                </View>
-                {/* No AI to build with: Connect (or who can), never Resolve, which comes back once one is there. */}
-                {needsAi ? (
-                  aiWay && "connect" in aiWay ? (
-                    <Button size="sm" variant="secondary" label={t("noAi.action")} onPress={aiWay.connect} />
-                  ) : null
-                ) : w.canEdit ? (
+                ) : null
+              ) : w.canEdit ? (
+                <View style={styles.failure}>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -282,21 +291,24 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                     loading={refresh.isPending}
                     onPress={updateNow}
                   />
-                ) : null}
-              </View>
+                </View>
+              ) : null
             ) : null}
 
-            {w.canEdit ? (
+            {screen || w.canEdit ? (
               <>
                 <View style={styles.gap} />
                 <GroupedList>
-                  <GroupedRow
-                    icon="pen"
-                    label={t("mobile.dashboards.widget.title")}
-                    value={shown}
-                    chevron
-                    onPress={() => router.push(widgetEditHref(w.id, "title"))}
-                  />
+                  {screen ? <HomeWidgetRow store={screen} widget={w} /> : null}
+                  {w.canEdit ? (
+                    <GroupedRow
+                      icon="pen"
+                      label={t("mobile.dashboards.widget.title")}
+                      value={shown}
+                      chevron
+                      onPress={() => router.push(widgetEditHref(w.id, "title"))}
+                    />
+                  ) : null}
                 </GroupedList>
               </>
             ) : null}
@@ -315,7 +327,8 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 icon="bell"
                 label={alertLine}
                 labelLines={2}
-                sub={t("widgets.alert.where")}
+                // Where an alert goes, only with one set (as the web's): under "No alerts" it read as a broken line.
+                sub={w.alert.enabled ? t("widgets.alert.where") : undefined}
                 chevron={w.canEdit}
                 {...(w.canEdit ? { onPress: () => router.push(widgetEditHref(w.id, "alert")) } : {})}
               />
@@ -338,7 +351,6 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
               <GroupedRow
                 icon="chart"
                 label={home ? t("dashboards.home") : w.dashboard.title}
-                sub={t("mobile.dashboards.widget.onBoard")}
                 chevron
                 onPress={() => router.push(boardHref(home ? HOME : w.dashboard.id))}
               />
@@ -353,7 +365,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                   <GroupedRow
                     key={u.id}
                     label={historyLabel(u)}
-                    labelLines={2}
+                    labelLines={u.status === "ok" ? 2 : 0}
                     sub={whenAt(t, i18n.language, u.at)}
                     belowText={historyNote(u)}
                   />
@@ -414,11 +426,13 @@ function WaitFix({ agentId, wait }: { agentId: string; wait: WidgetWait }) {
 /**
  * "Ask Theo for a change": a field at the bottom; what is sent goes to the agent, who redoes the widget in place. While
  * the workspace is being deleted it says why it takes none, as a conversation does (ADR 0088 §7). Folded like a book,
- * the field keeps to the half past the fold, never across it (ADR 0212); its fade still spans the screen.
+ * the field keeps to the half past the fold, never across it (ADR 0212); its fade still spans the screen. On Android
+ * the snackbar keeps over the bar while the widget is in view, rising with it on the keyboard. The field is raised, as
+ * a conversation's; send is a quiet circle until there are words to send, then the ink one.
  */
 function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) {
   const { t } = useTranslation();
-  const { colors: c, shadows } = useTheme();
+  const { colors: c, shadows, fieldEdges } = useTheme();
   const insets = useSafeAreaInsets();
   const foldSide = useFoldRoom();
   const { orgId, org } = useOrg();
@@ -426,6 +440,8 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   const failed = useFailed();
   const ask = useAskWidgetChange(orgId);
   const [text, setText] = useState("");
+  // Android: the bar's height as last laid out, which the snackbar keeps over.
+  const [height, setHeight] = useState(0);
   const send = () => {
     const words = text.trim();
     if (!words || ask.isPending) return;
@@ -443,21 +459,44 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   };
   const ready = text.trim().length > 0 && !ask.isPending;
   return (
-    <KeyboardStickyView offset={{ opened: insets.bottom }} style={styles.dock}>
-      <View style={[styles.box, { paddingBottom: insets.bottom + 8 }, foldSide && padPastFold(foldSide, 12)]}>
-        <LinearGradient
-          pointerEvents="none"
-          colors={[`${c.grouped}00`, c.grouped]}
-          locations={[0, 0.3]}
-          style={StyleSheet.absoluteFill}
-        />
+    <KeyboardStickyView
+      offset={{ opened: insets.bottom }}
+      onLayout={ANDROID ? (e) => setHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
+      style={styles.dock}
+    >
+      <View
+        style={
+          ANDROID
+            ? [
+                styles.docked,
+                { paddingBottom: insets.bottom + 12, backgroundColor: c.chrome },
+                foldSide && padPastFold(foldSide, 16),
+              ]
+            : [styles.box, { paddingBottom: insets.bottom + 8 }, foldSide && padPastFold(foldSide, 12)]
+        }
+      >
+        {/* iOS fades the page into the field; Android docks it in Material 3's bar, in the bars' tone. */}
+        {ANDROID ? null : (
+          <LinearGradient
+            pointerEvents="none"
+            colors={[`${c.grouped}00`, c.grouped]}
+            locations={[0, 0.3]}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
         {org?.deletion ? (
           <Text variant="footnote" tone="muted" style={styles.readOnly}>
             {t("deleting.composer")}
           </Text>
         ) : (
           <Locked when={ask.isPending}>
-            <View style={[styles.field, { backgroundColor: c.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}>
+            <View
+              style={[
+                styles.field,
+                { backgroundColor: c.raised },
+                fieldEdges?.shadow ?? { boxShadow: `${shadows.e1}, ${shadows.top}` },
+              ]}
+            >
               <TextInput
                 value={text}
                 onChangeText={setText}
@@ -483,27 +522,28 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
           </Locked>
         )}
       </View>
+      {ANDROID ? <ToastAnchorInView height={height} ridesKeyboard keyboardLift={insets.bottom} /> : null}
     </KeyboardStickyView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  in: { paddingHorizontal: 16 },
-  cares: { paddingHorizontal: 4, paddingTop: 8, marginBottom: 10 },
+  in: { paddingHorizontal: 16, paddingTop: 8 },
   grow: { flex: 1, minWidth: 0 },
+  // Under the card, start-aligned: a failure's or a wait's way out (its button), or who can give it an AI.
   failure: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4, paddingTop: 10 },
-  // The icon on the reason's first line when it wraps (the button stays centered beside the reason).
-  failureLine: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 8 },
   gap: { height: 20 },
   dock: { position: "absolute", left: 0, right: 0, bottom: 0 },
   box: { paddingHorizontal: 12, paddingTop: 16 },
+  // Material 3's docked bar on Android: 16 at its sides, 12 over its field (and under it, over the navigation bar).
+  docked: { paddingHorizontal: 16, paddingTop: 12 },
   field: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 6,
     minHeight: 48,
-    borderRadius: 24,
+    borderRadius: FIELD_RADIUS,
     paddingLeft: 16,
     paddingRight: 6,
     paddingVertical: 6,

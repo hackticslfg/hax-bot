@@ -1,8 +1,7 @@
-import type { Agent, AgentAudience, AudienceMode } from "@agenteschat/client";
+import type { AgentAudience, AudienceMode } from "@agenteschat/client";
 import { useAgents, useAiStatus, useRoles } from "@agenteschat/client";
 import {
   agentsReach,
-  audienceChip,
   audienceModeKey,
   audienceModeTextKey,
   type EditorsMode,
@@ -18,7 +17,6 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Avatar,
   Checkbox,
-  Chip,
   fold,
   HintLine,
   Icon,
@@ -29,6 +27,7 @@ import {
   RadioCard,
   RadioGroup,
   RoleMark,
+  ScrollArea,
   SearchField,
   SettingRow,
   Switch,
@@ -39,11 +38,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { usePersonalView } from "@/hooks/usePersonalView";
 import { RoleChecklist } from "./roles/RoleChecklist";
 
 /** A picture per choice: the whole workspace, the people you pick, only the person responsible. */
-const AUDIENCE_ICON: Record<AudienceMode, IconName> = {
+export const AUDIENCE_ICON: Record<AudienceMode, IconName> = {
   everyone: "audienceEveryone",
   people: "audiencePeople",
   owner: "audienceOwner",
@@ -71,23 +69,6 @@ export function OnlyYouNote({ orgId, viewerId }: { orgId: string; viewerId: stri
         </InfoHint>
       </span>
     </p>
-  );
-}
-
-/**
- * Chip "Pessoal" / "Restrito" next to the agent's name (nothing when everyone can talk to it). Alone in a personal
- * workspace, nothing either: there is nobody else it could answer (ADR 0159).
- */
-export function AudienceChip({ agent }: { agent: Agent }) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const { solo } = usePersonalView();
-  const label = audienceChip(t, agent, { org, meId: me.user.id });
-  if (!label || solo) return null;
-  return (
-    <Chip icon="lock" className="audience-chip">
-      {label}
-    </Chip>
   );
 }
 
@@ -306,7 +287,8 @@ export function EditorsChoice({
           everyRole
         />
       )}
-      <span className="small muted">{t("editors.note", g)}</span>
+      {/* What editing covers: a dialog says it under the choice; the Settings card has it behind its title's ⓘ. */}
+      {layout === "rows" && <span className="small muted">{t("editors.note", g)}</span>}
     </div>
   );
 }
@@ -379,7 +361,17 @@ export function AudiencePeoplePicker({
   const searchLabel = t(peopleOnly ? "audience.searchPeople" : "audience.search");
   const roleGroup = (
     <>
-      <PickerHeading label={t("audience.roles")} description={rolesHint ?? t("audience.rolesHint")} />
+      {/* What a role grants here, behind the ⓘ: a line of its own over the roles added a third block to the card. */}
+      <PickerHeading
+        label={
+          <span className="ac-hintline">
+            {t("audience.roles")}
+            <InfoHint name={t("common.about", { label: t("audience.roles") })}>
+              {rolesHint ?? t("audience.rolesHint")}
+            </InfoHint>
+          </span>
+        }
+      />
       <RoleChecklist
         roles={roleRows}
         picked={pickedRoles}
@@ -448,8 +440,8 @@ export function AudiencePeoplePicker({
         onClear={() => setQuery("")}
         clearLabel={t("filters.clearSearch")}
       />
-      {/* biome-ignore lint/a11y/useSemanticElements: a scroll region, not a fieldset */}
-      <div className="people-picker__results" role="region" aria-label={searchLabel}>
+      {/* A list taller than its room fades at the edge it goes on past, so a row cut there reads as more to scroll. */}
+      <ScrollArea className="people-picker__results" role="region" aria-label={searchLabel}>
         {rows.length === 0 && roleRows.length === 0 ? (
           <p className="small muted">{t(peopleOnly ? "audience.noMatchPeople" : "audience.noMatch")}</p>
         ) : (
@@ -481,7 +473,7 @@ export function AudiencePeoplePicker({
             {roleRows.length > 0 && personal && roleGroup}
           </>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

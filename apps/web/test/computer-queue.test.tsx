@@ -5,6 +5,7 @@ setupDom();
 
 import type { ActiveRun, Agent, ComputerQueue, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { biggerOfferShows } from "@/lib/bigger-computer";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { atRule, builtCss, declarations, topLevel } from "./built-css";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
@@ -441,6 +442,115 @@ describe("a computer's line", () => {
   });
 });
 
+test("the bigger computer's offer: one wait a day, never while Not now hides it", () => {
+  const now = Date.now();
+  expect(biggerOfferShows(null, "r-1", now)).toBe(true);
+  // Shown today on another wait: not on this one, again on the same.
+  expect(biggerOfferShows({ runId: "r-0", at: now - 3_600_000 }, "r-1", now)).toBe(false);
+  expect(biggerOfferShows({ runId: "r-1", at: now - 3_600_000 }, "r-1", now)).toBe(true);
+  expect(biggerOfferShows({ runId: "r-0", at: now - 86_400_000 }, "r-1", now)).toBe(true);
+  const hidden = { runId: "r-0", at: now - 2 * 86_400_000, hiddenUntil: now + 1 };
+  expect(biggerOfferShows(hidden, "r-1", now)).toBe(false);
+  expect(biggerOfferShows({ ...hidden, hiddenUntil: now }, "r-1", now)).toBe(true);
+});
+
+describe("a bigger computer while agents wait for room", () => {
+  /** A provider's computer, full, in a workspace its billing service offers a bigger one to. */
+  function bigger(payer: { you: boolean; name: string | null }, waitedMin = 2, both = false) {
+    const ctx = setup();
+    ctx.state.authConfig = { ...ctx.state.authConfig, billingUrl: "https://billing.example.com" };
+    ctx.state.limits = {
+      members: { used: 2, limit: 5, payer },
+      storage: { usedBytes: 0, limitBytes: null, ownStorage: false },
+      uploads: { usedBytes24h: 0, limitBytesPerDay: null },
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+    };
+    ctx.machines?.setQueue({
+      ...ctx.queue,
+      full: true,
+      waiting: ctx.queue.waiting.map((w) => ({ ...w, since: in_(-waitedMin) })),
+    });
+    ctx.state.messages.push(
+      said({
+        author: { type: "person", id: ctx.me },
+        receipts: {
+          seenBy: [ATLAS_ID],
+          pickedBy: [ATLAS_ID],
+          handled: [
+            { agentId: ATLAS_ID, runId: "r-atlas", status: "waiting_input", computer: "queued" },
+            ...(both
+              ? [{ agentId: RIO_ID, runId: "r-rio", status: "waiting_input", computer: "queued" } as const]
+              : []),
+          ],
+          blocked: [],
+        },
+      }),
+    );
+    return ctx;
+  }
+  const openLine = async () => {
+    await click(screen().getByRole("button", { name: "Computador · 2 aguardando" }));
+    await settle(4);
+    return screen().getByRole("dialog", { name: "Fila de Studio" });
+  };
+
+  test("the payer reads it in the line and on the wait, and Not now hides the wait's link", async () => {
+    const { api, me } = bigger({ you: true, name: null });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const [turn] = turns();
+    expect(
+      within(turn as HTMLElement).getByRole("button", { name: "Espere menos com um computador maior" }),
+    ).toBeTruthy();
+    await click(within(turn as HTMLElement).getByRole("button", { name: "Agora não" }));
+    expect(within(turn as HTMLElement).queryByRole("button", { name: "Agora não" })).toBeNull();
+    const seen = JSON.parse(localStorage.getItem(`${STORAGE_KEYS.biggerSeen}.${me}.${ORG_ID}`) ?? "{}");
+    expect(seen.hiddenUntil).toBeGreaterThan(Date.now() + 13 * 86_400_000);
+    const dialog = await openLine();
+    expect(dialog.textContent).toContain("16 CPUs e 32 GB de memória");
+    expect(within(dialog).getByRole("button", { name: "Ver o plano" })).toBeTruthy();
+  });
+
+  test("anyone else who manages billing asks the payer; a short wait shows no link", async () => {
+    const { api } = bigger({ you: false, name: "Bia" }, 0.2);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const [turn] = turns();
+    expect(turn?.textContent).not.toContain("computador maior");
+    const dialog = await openLine();
+    expect(dialog.textContent).toContain("Peça a Bia, que paga o plano.");
+    expect(within(dialog).queryByRole("button", { name: "Ver o plano" })).toBeNull();
+  });
+
+  test("the payer's wait under a minute shows no link", async () => {
+    const { api } = bigger({ you: true, name: null }, 0.5);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    expect(turns()[0]?.textContent).not.toContain("computador maior");
+  });
+
+  test("two waits on screen: the link shows on one, and Not now hides it on both", async () => {
+    const { api } = bigger({ you: true, name: null }, 2, true);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const links = () => screen().queryAllByRole("button", { name: "Espere menos com um computador maior" });
+    expect(turns()).toHaveLength(2);
+    expect(links()).toHaveLength(1);
+    await click(screen().getByRole("button", { name: "Agora não" }));
+    expect(links()).toHaveLength(0);
+  });
+
+  test("nothing without a bigger computer to offer, or while the line waits on sign-ins alone", async () => {
+    const { api, state, machines, queue } = bigger({ you: true, name: null });
+    machines?.setQueue({ ...queue, full: false, waiting: queue.waiting.map((w) => ({ ...w, since: in_(-5) })) });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    expect(turns()[0]?.textContent).not.toContain("computador maior");
+    expect((await openLine()).textContent).not.toContain("Um computador maior");
+    expect(state.limits?.biggerComputer).toBeTruthy();
+  });
+});
+
 describe("a wait in the conversation holds still", () => {
   const waitingReceipt = {
     seenBy: [ATLAS_ID],
@@ -706,17 +816,15 @@ describe("an offline computer's note", () => {
   });
 });
 
-test("pills never wrap; the pair row before a reply is one 26px line, its question's subject cut first", async () => {
+test("pills never wrap; the talk line before a reply cuts no name", async () => {
   const css = await builtCss("src/styles.css", "src/components/computer-queue.css");
   const value = (selector: string, property: string) =>
     declarations(css, selector).findLast(([p]) => p === property)?.[1];
   expect(value(".ac-chip", "white-space")).toBe("nowrap");
   expect(value(".cq-link", "white-space")).toBe("nowrap");
-  // One line 26 tall, whatever its words: the question's subject is what gives way.
-  expect(value(".consult-pair__row", "white-space")).toBe("nowrap");
-  expect(value(".consult-pair__row", "min-height")).toBe("26px");
-  expect(value(".consult-pair__row>.consult-pair__subject", "text-overflow")).toBe("ellipsis");
-  expect(value(".consult-pair__name", "text-overflow")).toBeUndefined();
+  // Its words wrap whole: nothing gives way with an ellipsis.
+  expect(value(".ac-eventpill__text", "text-overflow")).toBeUndefined();
+  expect(value(".ac-eventpill__text", "overflow-wrap")).toBe("anywhere");
 });
 
 test("a narrow header fits: the waiting count alone beside the computer, the names give way before any button", async () => {

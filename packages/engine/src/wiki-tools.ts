@@ -16,6 +16,7 @@ import {
   updateWikiPage,
   type WikiActor,
   type WikiDeps,
+  wikiIndex,
   wikiPageHeld,
 } from "./wiki";
 import { RESTRICTED_HERE, sendHeldToDm } from "./wiki-dm";
@@ -91,9 +92,33 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
 
   const tools: ToolDefinition[] = [
     {
-      name: "search_wiki",
+      name: "list_wiki_pages",
       description:
-        "Search the organization's wiki (the team's documented knowledge: processes, decisions, guides). Returns pages with their [[link]] to cite.",
+        "Browse the wiki index by folder and title, without a search term. Use each slug with read_wiki_page.",
+      scope: "wiki:read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folder: { type: "string", maxLength: 200, description: "Folder path including its subfolders." },
+          offset: { type: "integer", minimum: 0, maximum: 2_147_483_647 },
+        },
+        additionalProperties: false,
+      },
+      async execute(input, ctx) {
+        try {
+          const index = await wikiIndex(ctx.db, await wikiActorOfCall(ctx), ctx.orgId, {
+            folder: str(input.folder),
+            offset: typeof input.offset === "number" ? input.offset : 0,
+          });
+          return { content: index || "No wiki pages here." };
+        } catch (error) {
+          return failed(error);
+        }
+      },
+    },
+    {
+      name: "search_wiki",
+      description: "Search the team's wiki (processes, decisions, guides). Cite pages by their [[link]].",
       scope: "wiki:read",
       inputSchema: {
         type: "object",
@@ -126,11 +151,19 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     },
     {
       name: "read_wiki_page",
-      description: "Read a wiki page in full (by title or slug), with its version and what links to it.",
+      description: "Read a wiki page, its version and backlinks.",
       scope: "wiki:read",
       inputSchema: {
         type: "object",
-        properties: { page: pageRef },
+        properties: {
+          page: pageRef,
+          offset: {
+            type: "integer",
+            minimum: 0,
+            maximum: 200_000,
+            description: "Resume at the returned character offset.",
+          },
+        },
         required: ["page"],
         additionalProperties: false,
       },
@@ -153,11 +186,15 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
             kind: "opened",
           });
           const backlinks = p.backlinks.filter((b) => b.kind === "page").map((b) => `[[${b.title}]]`);
+          const offset = typeof input.offset === "number" ? input.offset : 0;
+          const part = cutText(p.body.slice(offset), 40_000);
+          const next = offset + part.length;
           return {
             content: [
               `# ${p.title} (slug ${p.slug}, version ${p.version}${p.folder ? `, folder ${p.folder}` : ""}${p.locked ? ", locked" : ""}${p.canEdit ? "" : ", read-only for you"})`,
               p.tags.length ? `Tags: ${p.tags.join(", ")}` : "",
-              cutText(p.body, 40_000),
+              part,
+              next < p.body.length ? `Continues: read_wiki_page with offset ${next}.` : "",
               backlinks.length ? `Linked from: ${backlinks.join(", ")}` : "",
             ]
               .filter(Boolean)

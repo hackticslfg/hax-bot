@@ -18,6 +18,7 @@ import {
 } from "@agenteschat/client/lib/zoom";
 import { Button, Spinner } from "@agenteschat/ui";
 import {
+  type CSSProperties,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -426,11 +427,13 @@ export function ImageZoom({
             data-ready={Boolean(view && img) || undefined}
             style={
               view && img
-                ? {
+                ? ({
                     width: img.w,
                     height: img.h,
                     transform: `translate(${view.x + swipe}px, ${view.y}px) scale(${view.scale})`,
-                  }
+                    // Its scale, for a frame's corners drawn at a steady size on screen whatever the zoom (the viewer).
+                    "--izoom-k": view.scale,
+                  } as CSSProperties)
                 : { visibility: "hidden" }
             }
             onLoad={(e) => {

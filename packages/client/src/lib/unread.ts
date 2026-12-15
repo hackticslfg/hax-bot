@@ -21,6 +21,15 @@ export function unreadTotal(
   return total;
 }
 
+/**
+ * The conversation's newest message is someone else's, so "Marcar como não lida" has something to mark. `mine` when the
+ * server said it (a DM's line), else by its author.
+ */
+export const othersWroteLast = (
+  last: { authorType: string; authorId?: string | null; mine?: boolean } | null | undefined,
+  meId: string,
+) => !!last && !(last.mine ?? (last.authorType === "person" && last.authorId === meId));
+
 const COUNTED = /^\(\d+\+?\) /;
 
 /** The most unread messages a channel's row counts (`MAX_CHANNEL_UNREAD` in packages/engine/src/channels.ts). */
@@ -39,3 +48,17 @@ export function titledWithUnread(title: string, total: number, mine = ""): { tit
   const prefix = total > 0 ? `(${badgeCount(total)}) ` : "";
   return { title: prefix + bare, prefix };
 }
+
+/**
+ * The Threads entry's marks (`GET …/unread-threads`): threads I follow with an unread reply (a dot), and threads that
+ * wait on me (a red count). A server older than `waiting` counts none waiting.
+ */
+export interface UnreadThreads {
+  count: number;
+  waiting: number;
+}
+
+export const unreadThreadsOf = (body: { count?: unknown; waiting?: unknown }): UnreadThreads => ({
+  count: Number(body.count ?? 0),
+  waiting: Number(body.waiting ?? 0),
+});

@@ -67,7 +67,7 @@ export function WikiBulkDeleteDialog({
       title={title}
       description={t("wiki.bulk.deleteText")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button disabled={bulk.isPending} onClick={onClose}>
@@ -124,7 +124,7 @@ export function WikiBulkAgentsDialog({
       title={t("wiki.bulk.agentsTitle", { count: ids.length })}
       description={t("wiki.bulk.agentsText")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogBody>
         <div className="wiki-bulk-agents">
@@ -262,19 +262,17 @@ export function WikiTrash() {
               <span className="small muted">
                 {picked.size ? t("wiki.bulk.selected", { count: picked.size }) : t("wiki.bulk.selectAll")}
               </span>
-              <span className="wiki-trash__acts ac-tail">
-                <Button size="sm" icon="undo" disabled={busy || picked.size === 0} onClick={() => restore([...picked])}>
-                  {t("wiki.trash.restoreMany", { count: picked.size })}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={busy || picked.size === 0}
-                  onClick={() => setPurging([...picked])}
-                >
-                  {t("wiki.trash.purge")}
-                </Button>
-              </span>
+              {/* What it does to the pages picked: nothing picked, nothing to offer (no "Restore 0"). */}
+              {picked.size > 0 && (
+                <span className="wiki-trash__acts ac-tail">
+                  <Button size="sm" icon="undo" disabled={busy} onClick={() => restore([...picked])}>
+                    {t("wiki.trash.restoreMany", { count: picked.size })}
+                  </Button>
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => setPurging([...picked])}>
+                    {t("wiki.trash.purge")}
+                  </Button>
+                </span>
+              )}
             </div>
           )}
           <ul className="wiki-trash__list">
@@ -324,7 +322,7 @@ export function WikiTrash() {
           title={t("wiki.trash.emptyTitle", { count: purging === "all" ? pages.length : purging.length })}
           description={t("wiki.trash.emptyText")}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogFooter>
             <Button disabled={busy} onClick={() => setPurging(null)}>

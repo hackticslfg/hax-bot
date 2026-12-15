@@ -646,7 +646,7 @@ export function wikiRoutes(deps: AppDeps) {
   const github = {
     connectors: {
       db,
-      keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+      keyWrappers: [adapters.keyWrapper],
       oauthApps: connectorOAuthApps(deps.config),
       publicUrl: deps.config.PUBLIC_URL,
       http: deps.extras?.http,

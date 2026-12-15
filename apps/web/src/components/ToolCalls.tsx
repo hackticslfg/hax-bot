@@ -22,6 +22,7 @@ import {
   callLogo,
   formatDuration,
   formatLineTime,
+  leftOutLine,
   oneCall,
   quietLine,
   quietWork,
@@ -37,6 +38,7 @@ import {
   toolNow,
   toolPhrase,
   toolWhy,
+  type Work,
   workApps,
   workFromSteps,
   workMeta,
@@ -93,6 +95,7 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
   readingWiki: "book",
   linkingWiki: "book",
   askingQuestion: "question",
+  askingLocation: "question",
   reacting: "smile",
   sendingGif: "sticker",
   sendingSticker: "sticker",
@@ -104,6 +107,7 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
   browsing: "globe",
   pcFiles: "file",
   creatingImage: "image",
+  creatingVideo: "video",
   checkingComputer: "computer",
   checkingUsage: "chart",
   findingAgent: "search",
@@ -336,9 +340,15 @@ export function LiveTools({
       color={color}
       label={t("chat.work.block", agentGrammar(agentName))}
       one={one}
+      // Done, in its message: "O que ela fez" on the name's line (ADR 0273, addendum of 2026-12-14, second round).
+      quiet={done}
     />
   );
 }
+
+/** The agent's own MCP servers the run left out, a note each. */
+const leftOutNotes = (t: TFunction, work: Work): ToolBlockItem[] =>
+  work.leftOut.map((l) => ({ kind: "note", key: `left-out-${l.name}`, node: leftOutLine(t, l) }));
 
 /**
  * A task's steps in the task manager's panel (ADR 0128): the same block and lines as a reply's, open, from the task's
@@ -359,16 +369,18 @@ export function TaskStepsBlock({
 }) {
   const { t, i18n } = useTranslation();
   const logo = useCallLogo();
-  const saved = toolItemsSaved(workFromSteps(steps, run));
+  const work = workFromSteps(steps, run);
+  const saved = toolItemsSaved(work);
   const last = saved.findLastIndex((i) => i.kind === "call");
   const items: ToolItem[] = saved.map((item, i) =>
     working && i === last && item.kind === "call" && item.line.state === "stop"
       ? { ...item, line: { ...item.line, state: "run" as const } }
       : item,
   );
-  const blockItems = useBlockItems(items);
+  const toolItems = useBlockItems(items);
+  const blockItems = [...leftOutNotes(t, work), ...toolItems];
   const calls = toolCalls(items);
-  if (calls === 0) return null;
+  if (calls === 0 && work.leftOut.length === 0) return null;
   const now = toolNow(items);
   const total = items.reduce((n, i) => n + (i.kind === "call" ? (i.line.ms ?? 0) : 0), 0);
   const head =
@@ -379,7 +391,9 @@ export function TaskStepsBlock({
           state: now.state,
           count: t("chat.work.steps", { count: calls }),
         }
-      : { text: t("chat.work.used", { count: calls }), time: total > 0 ? formatDuration(t, total) : undefined };
+      : calls > 0
+        ? { text: t("chat.work.used", { count: calls }), time: total > 0 ? formatDuration(t, total) : undefined }
+        : { text: t("chat.work.block", agentGrammar(agentName)) };
   return (
     <ToolBlock
       defaultOpen
@@ -393,10 +407,11 @@ export function TaskStepsBlock({
 }
 
 /**
- * The tools of a saved reply: closed, "Usou 4 ferramentas · 12 s" with the apps' logos from `meta.work`; its
- * steps load from `GET …/runs/{id}` only when opened (one request per opened message). A single call is its own
- * line from `meta.work` ("Criou uma rotina"), opening on what it was given and answered. A run that answered on the
- * way lists under each reply only the work that led to it (`replySteps`).
+ * The tools of a saved reply: in its message, closed, a quiet "O que ela fez" on the name's line (the kit's `quiet`;
+ * elsewhere "Usou 4 ferramentas · 12 s" with the apps' logos from `meta.work`); its steps load from `GET …/runs/{id}`
+ * only when opened (one request per opened message). A single call says its own line from `meta.work` ("Criou uma
+ * rotina"), opening on what it was given and answered. A run that answered on the way lists under each reply only the
+ * work that led to it (`replySteps`).
  */
 export function SavedTools({
   runId,
@@ -435,10 +450,12 @@ export function SavedTools({
   const items = work ? toolItemsSaved(work) : [];
   const toolItems = useBlockItems(items);
   const switched = run.data?.run?.accountSwitch;
-  // It went on with another account: said here, never in the chat.
-  const blockItems: ToolBlockItem[] = switched
-    ? [{ kind: "note", key: "account", node: <AccountSwitchLine move={switched} /> }, ...toolItems]
-    : toolItems;
+  // It went on with another account, or left out some of its agent's own MCP servers: said here, never in the chat.
+  const blockItems: ToolBlockItem[] = [
+    ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
+    ...(work ? leftOutNotes(t, work) : []),
+    ...toolItems,
+  ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones
   // its own cards show (where it browsed).
   // No `meta.work` (a reply saved before it): a block that loads the run's steps when opened, gone if it called none.
@@ -466,6 +483,7 @@ export function SavedTools({
         label={t("chat.work.block", agentGrammar(agentName))}
         // Its steps stay once loaded: closing the line doesn't change what it says.
         onToggle={(o) => o && setOpen(true)}
+        quiet
       />
     );
   }
@@ -495,6 +513,8 @@ export function SavedTools({
       color={color}
       label={t("chat.work.block", agentGrammar(agentName))}
       onToggle={setOpen}
+      // In its message: "O que ela fez" on the name's line (ADR 0273, addendum of 2026-12-14, second round).
+      quiet
     />
   );
 }

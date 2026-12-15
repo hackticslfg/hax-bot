@@ -103,8 +103,7 @@ export function FeedbackOfferRow({ message: m }: { message: Message }) {
             label={t(open ? "feedback.offer.hide" : sent ? "feedback.offer.view" : "feedback.offer.see")}
             onPress={() => setOpen(!open)}
           />
-          {/* A server from before the choice can't keep it. */}
-          {sent && org?.chatPrefs !== undefined ? (
+          {sent && org ? (
             <RowAction
               label={t(always ? "feedback.offer.askFirst" : "feedback.offer.always")}
               disabled={prefs.isPending}

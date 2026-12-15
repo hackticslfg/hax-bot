@@ -15,6 +15,8 @@ import {
   useGitHubRepos,
   useMe,
   useMembers,
+  useProposeSkillChange,
+  useSaveSkillText,
   useSkill,
   useSkillAction,
   useSkillSettings,
@@ -30,8 +32,10 @@ import {
   SKILL_ZIP_MB,
 } from "@agenteschat/client/lib/files";
 import { formatPercent, relativeTime } from "@agenteschat/client/lib/format";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { ownerTabOf } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
+import { RIGHT_HAND_DEFAULT, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   changedByText,
   changesSinceLink,
@@ -44,6 +48,8 @@ import {
   SKILL_UPDATE_TOAST,
   type SkillText,
   searchRepos,
+  skillBodyToRead,
+  skillChangedMeanwhile,
   skillPendingViews,
   skillPickOf,
   skillRefusalText,
@@ -51,6 +57,7 @@ import {
   skillScopes,
   skillSourceViaText,
   skillsSplit,
+  skillTextOn,
   skillUpdateErrorText,
   skillUpdateWords,
   skillViaText,
@@ -61,7 +68,7 @@ import { diffLines } from "@agenteschat/ui/diff";
 import { useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -74,6 +81,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  rowFace,
   SCREEN_X,
   SearchField,
   Segmented,
@@ -85,12 +93,12 @@ import { SocialMark } from "@/ui/auth/SocialMarks";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
 import { MessageText } from "../chat/MessageText";
-import { ConnectSheet } from "../connectors/ConnectSheet";
+import { useConnectNow } from "../connectors/connect";
 import { AgentFace } from "../shared/Face";
-import { FirstUse, LoadFailed } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useColors, useDirectory, useErrorToast } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
-import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { SheetHostProvider } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { useStepText } from "./hooks";
 import { isGithubSkillLink, SKILLS_INLINE, searchSkills, skillLine, skillSourceKey } from "./logic";
@@ -143,10 +151,10 @@ export function SkillsScreen() {
     action.isPending && action.variables?.type === "settings" ? action.variables.settings : undefined;
   const improves = pendingSettings?.agentsImprove ?? settings.data?.agentsImprove ?? true;
   const failed = useErrorToast();
-  const toast = useToast();
   const dir = useDirectory();
   const [q, setQ] = useState("");
   const unavailable = skills.isError && (skills.error as { status?: number }).status === 404;
+  const failedToLoad = skills.isError && !skills.data;
   const shown = searchSkills(list, q);
   const none = skills.isSuccess && list.length === 0;
   const mayInstall = admin || scope === "personal";
@@ -157,11 +165,7 @@ export function SkillsScreen() {
       text: skillRemovalText(t, []),
       action: t("skills.remove"),
       cancel: t("common.cancel"),
-      onConfirm: () =>
-        action.mutate(
-          { type: "remove", id },
-          { onSuccess: () => toast({ title: t("skills.removed", { name }), icon: "check" }), onError: failed },
-        ),
+      onConfirm: () => action.mutate({ type: "remove", id }, { onSuccess: successHaptic, onError: failed }),
     });
   // The search shows by the whole library's size, not the shown scope's, so switching Equipe | Pessoal never moves it.
   const searchable = team.length + mine.length > SKILLS_INLINE;
@@ -172,8 +176,8 @@ export function SkillsScreen() {
       // The search's results make room for the keyboard; a pull reads the library again.
       keyboard={searchable}
       onRefresh={() => Promise.allSettled([skills.refetch(), settings.refetch()])}
-      // Installing lives in the bar, as every list's "+".
-      {...(mayInstall && !unavailable && skills.isSuccess
+      // Installing lives in the bar, as every list's "+"; an empty list's own button says it there.
+      {...(mayInstall && !unavailable && skills.isSuccess && !none
         ? { actions: [{ icon: "plus", sf: "plus", label: t("skills.install"), onPress: install }] }
         : {})}
     >
@@ -191,6 +195,7 @@ export function SkillsScreen() {
         <View style={styles.tabs}>
           <Segmented
             wide
+            size="page"
             items={[
               { key: "team", label: t(modeKey(org, "vault.tab.team")), count: team.length },
               { key: "personal", label: t("vault.tab.personal"), count: mine.length },
@@ -200,7 +205,6 @@ export function SkillsScreen() {
           />
         </View>
       ) : null}
-      <GroupedFooter>{t("settings.sectionText.skills")}</GroupedFooter>
       {/* Why there is nothing to do here, in the footer's column under it (an icon's note started elsewhere). */}
       {!mayInstall && none ? (
         <GroupedFooter>{t("settings.readOnly")}</GroupedFooter>
@@ -208,7 +212,7 @@ export function SkillsScreen() {
         <GroupedFooter>{t("skills.unavailable")}</GroupedFooter>
       ) : (
         <>
-          {scope === "team" && settings.data ? (
+          {scope === "team" && settings.data && !failedToLoad ? (
             <>
               <Gap />
               <GroupedList>
@@ -229,24 +233,24 @@ export function SkillsScreen() {
           ) : null}
           <Gap />
           {skills.isLoading ? <SkeletonList rows={4} /> : null}
-          {skills.isError && !skills.data ? <LoadFailed onRetry={() => void skills.refetch()} /> : null}
+          {failedToLoad ? <LoadFailed onRetry={() => void skills.refetch()} /> : null}
           {none && scope === "personal" ? (
-            <EmptyState
+            <FirstUse
+              place="skills"
               size="panel"
-              title={t("skills.personal.emptyTitle")}
-              subtitle={t("skills.personal.emptyText")}
-              action={<Button variant="primary" label={t("skills.install")} onPress={install} />}
+              acts
+              label={t("skills.install")}
+              onPress={install}
+              copy={{ title: "skills.personal.emptyTitle", text: "skills.personal.emptyText" }}
             />
           ) : none ? (
             <FirstUse place="skills" size="panel" acts label={t("skills.install")} onPress={install} />
           ) : null}
           {list.length > 0 && shown.length === 0 ? (
-            <EmptyState
-              size="inline"
+            <NoResults
               title={t("skills.noResults", { q: q.trim() })}
-              action={
-                <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
-              }
+              label={t("filters.clearSearch")}
+              onPress={() => setQ("")}
             />
           ) : null}
           {shown.length > 0 ? (
@@ -304,8 +308,10 @@ export function SkillsScreen() {
 
 /**
  * A skill's page (the web's sheet): where it came from, its version and when it changed under the title; what it is
- * for; its SKILL.md drawn; its files (scripts run on the agent's computer); then Editar, "Atualizar do link" for a
- * skill that came from a link, and Remover (the confirmation names the agents that lose it).
+ * for; its SKILL.md drawn or edited (Ler / Editar, as the web's: the text over its preview, saved as a new version with
+ * Desfazer); "Pedir ao Lodi", whose change shows as a diff and saves nothing until it is applied; its files (scripts
+ * run on the agent's computer); then "Atualizar do link" for a skill that came from a link, and Remover (the
+ * confirmation names the agents that lose it).
  */
 export function SkillScreen({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
@@ -321,13 +327,83 @@ export function SkillScreen({ id }: { id: string }) {
   // A personal skill is its person's to change; a team one, who manages agents'. Everyone else reads it.
   const manages = s ? (s.ownerUserId ? s.ownerUserId === meId : admin) : false;
   const users = usage.get(id) ?? [];
+  const saveText = useSaveSkillText(orgId, id);
+  const [mode, setMode] = useState<"read" | "edit">("read");
+  const [draft, setDraft] = useState<VersionedText | null>(null);
+  // The skill's text the draft was begun on (kept through every refused save), and what changed past it since.
+  const [base, setBase] = useState<VersionedText | null>(null);
+  const [meanwhile, setMeanwhile] = useState<{ before: VersionedText; after: VersionedText } | null>(null);
+  const dirty = Boolean(s && draft && (draft.description !== s.description || draft.body !== s.body));
+  const leave = useUnsavedGuard(dirty);
+  // From Lodi's proposal ("Editar antes") too: what is typed on top is a typed save, so `words` is left behind.
+  const edit = (from?: VersionedText) => {
+    if (!s) return;
+    if (from || !draft) {
+      setBase(skillTextOn(s));
+      setMeanwhile(null);
+    }
+    setDraft(from ? skillTextOn(from) : (draft ?? skillTextOn(s)));
+    setMode("edit");
+  };
+  const stopEditing = () => {
+    setDraft(null);
+    setBase(null);
+    setMeanwhile(null);
+    setMode("read");
+  };
+  const undoText = () =>
+    action.mutate(
+      { type: "undoUpdate", id },
+      { onSuccess: () => toast({ title: t("skills.one.undone", { name: s?.name ?? "" }), icon: "check" }) },
+    );
+  /** Saves `text`; refused as changed meanwhile, `moved` gets the skill's new text to move the change onto. */
+  const save = (
+    text: VersionedText & { words?: string },
+    done: string,
+    after?: () => void,
+    moved?: (fresh: VersionedText) => void,
+  ) =>
+    saveText.mutate(text, {
+      onSuccess: () => {
+        successHaptic();
+        after?.();
+        toast({ title: done, icon: "check", action: { label: t("skills.undo"), onPress: undoText } });
+      },
+      onError: async (e) => {
+        toast({ title: errorText(t, e), icon: "x" });
+        const fresh = (await skill.refetch()).data;
+        if (fresh && skillChangedMeanwhile(e)) moved?.(skillTextOn(fresh));
+      },
+    });
+  const saveDraft = () => {
+    if (!s || !draft || !dirty || saveText.isPending) return;
+    save(
+      skillTextOn(draft),
+      t("skills.saved", { name: s.name }),
+      () => {
+        leave();
+        stopEditing();
+      },
+      // The typed text stays, moved onto the new version beside what changed, so saving again works.
+      (fresh) => {
+        if (base) setMeanwhile({ before: base, after: fresh });
+        setDraft((d) => d && { ...d, version: fresh.version });
+      },
+    );
+  };
   const via = s ? skillSourceViaText(t, s) : null;
+  // What it is for, then where it came from, its version and when it changed: one block under the title.
   const subtitle = s
     ? [
-        t(`skills.source.${skillSourceKey(s)}`),
-        t("skills.version", { version: s.version }),
-        t("skills.updated", { when: relativeTime(t, i18n.language, s.updatedAt) }),
-      ].join(" · ")
+        s.description,
+        [
+          t(`skills.source.${skillSourceKey(s)}`),
+          t("skills.version", { version: s.version }),
+          t("skills.updated", { when: relativeTime(t, i18n.language, s.updatedAt) }),
+        ].join(" · "),
+      ]
+        .filter(Boolean)
+        .join("\n")
     : undefined;
   const failed = useErrorToast();
 
@@ -375,12 +451,25 @@ export function SkillScreen({ id }: { id: string }) {
         : { value: f.mime };
 
   return (
-    <SettingsPage title={s?.name ?? t("skills.title")} subtitle={subtitle}>
+    <SettingsPage
+      title={s?.name ?? t("skills.title")}
+      subtitle={subtitle}
+      {...(s && mode === "edit" && dirty
+        ? {
+            action: {
+              label: t("skills.one.saveAs", { version: s.version + 1 }),
+              disabled: saveText.isPending,
+              onPress: saveDraft,
+            },
+          }
+        : {})}
+      locked={saveText.isPending}
+      toolbar={mode === "edit"}
+    >
       {skill.isLoading ? <SkeletonList rows={3} /> : null}
       {skill.isError && !s ? <LoadFailed onRetry={() => void skill.refetch()} /> : null}
       {s ? (
         <>
-          {s.description ? <GroupedFooter>{s.description}</GroupedFooter> : null}
           {via ? (
             <View style={styles.note}>
               <Note icon={<SocialMark provider="github" color={c.muted} size={15} />}>{via}</Note>
@@ -390,11 +479,96 @@ export function SkillScreen({ id }: { id: string }) {
           {manages ? <SourceUpdate skill={s} /> : null}
           {manages ? <AgentImprove skill={s} /> : null}
           <Gap />
-          <GroupedList>
-            <View style={styles.page}>
-              <MessageText body={s.body} />
+          {manages ? (
+            <View style={styles.tabs}>
+              <Segmented
+                wide
+                items={[
+                  { key: "read", label: t("skills.one.read") },
+                  { key: "edit", label: t("skills.one.edit") },
+                ]}
+                value={mode}
+                onChange={(k) => (k === "edit" ? edit() : setMode("read"))}
+              />
             </View>
-          </GroupedList>
+          ) : null}
+          {mode === "edit" && draft ? (
+            <>
+              {meanwhile ? (
+                <>
+                  <GroupedHeader>{t("skills.one.changes")}</GroupedHeader>
+                  <TextDiff before={meanwhile.before} after={meanwhile.after} />
+                </>
+              ) : null}
+              <GroupedHeader>{t("skills.description")}</GroupedHeader>
+              <TextArea
+                value={draft.description}
+                onChangeText={(description) => setDraft({ ...draft, description })}
+                minHeight={64}
+                {...NEXT_FIELD}
+                accessibilityLabel={t("skills.description")}
+              />
+              <GroupedHeader
+                {...(s.source === "url"
+                  ? {
+                      hint: {
+                        name: t("common.about", { label: t("skills.one.text") }),
+                        text: t("skills.editLinkNote"),
+                      },
+                    }
+                  : {})}
+              >
+                {t("skills.one.text")}
+              </GroupedHeader>
+              <TextArea
+                value={draft.body}
+                onChangeText={(body) => setDraft({ ...draft, body })}
+                minHeight={240}
+                autoCapitalize="none"
+                accessibilityLabel={t("skills.one.text")}
+              />
+              <GroupedHeader>{t("skills.one.preview")}</GroupedHeader>
+              <GroupedList>
+                <View style={styles.page}>
+                  <MessageText body={draft.body} />
+                </View>
+              </GroupedList>
+              {dirty ? (
+                <>
+                  <Gap />
+                  <GroupedList>
+                    <GroupedRow
+                      icon="x"
+                      label={t("edit.discard")}
+                      disabled={saveText.isPending}
+                      onPress={stopEditing}
+                    />
+                  </GroupedList>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              {/* "Read | Edit" stands clear of the text it switches, as of what is above it. */}
+              {manages ? <Gap /> : null}
+              <GroupedList>
+                <View style={styles.page}>
+                  <MessageText body={skillBodyToRead(s.body, s.name)} />
+                </View>
+              </GroupedList>
+            </>
+          )}
+          {/* One change at a time, as the web's: "Editar antes" would replace unsaved text. */}
+          {manages && mode === "read" && !dirty ? (
+            <AskLodi
+              skill={s}
+              applying={saveText.isPending}
+              onEdit={edit}
+              onApply={(p, saved, moved) =>
+                save(p, t("skills.one.changed", { name: s.name }), saved, (fresh) => moved(fresh.version))
+              }
+            />
+          ) : null}
           {s.files.length > 0 ? (
             <>
               <GroupedHeader>{t("skills.files")}</GroupedHeader>
@@ -412,12 +586,20 @@ export function SkillScreen({ id }: { id: string }) {
             <>
               <Gap />
               <GroupedList>
-                <GroupedRow
-                  icon="pen"
-                  label={t("skills.edit")}
-                  chevron
-                  onPress={() => router.push({ pathname: "/settings/skills/edit", params: { id: s.id } })}
-                />
+                {s.ownerUserId ? null : (
+                  <GroupedRow
+                    label={t("skills.defaultForNew")}
+                    labelLines={2}
+                    toggle={pendingPatch(action, s.id)?.defaultForNewAgents ?? s.defaultForNewAgents}
+                    disabled={action.isPending}
+                    onPress={() =>
+                      action.mutate(
+                        { type: "update", id: s.id, patch: { defaultForNewAgents: !s.defaultForNewAgents } },
+                        { onError: failed },
+                      )
+                    }
+                  />
+                )}
                 {s.source === "url" && s.sourceUrl ? (
                   <GroupedRow
                     icon="down"
@@ -439,6 +621,109 @@ export function SkillScreen({ id }: { id: string }) {
         </>
       ) : null}
     </SettingsPage>
+  );
+}
+
+/**
+ * "Pedir ao Lodi", as the web's: the words, then Lodi's change as a diff that saves nothing; Aplicar como vN saves it
+ * (Desfazer on its toast), Editar antes opens it in the editor, Descartar drops it.
+ */
+function AskLodi({
+  skill: s,
+  applying,
+  onEdit,
+  onApply,
+}: {
+  skill: SkillDetail;
+  applying: boolean;
+  onEdit: (text: VersionedText) => void;
+  /** Kept until `saved`; refused as changed meanwhile, `moved` puts it on the new version, diffed against it. */
+  onApply: (text: VersionedText & { words: string }, saved: () => void, moved: (version: number) => void) => void;
+}) {
+  const { t } = useTranslation();
+  const { orgId } = useOrg();
+  const propose = useProposeSkillChange(orgId, s.id);
+  const lodiName = rightHandOf(useDirectory().agents)?.name ?? RIGHT_HAND_DEFAULT.name;
+  const grammar = agentGrammar(lodiName);
+  const [ask, setAsk] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<(VersionedText & { words: string }) | null>(null);
+  const send = () => {
+    const words = ask.trim();
+    if (!words || propose.isPending) return;
+    setError(null);
+    propose.mutate(words, {
+      onSuccess: (p) => {
+        setAsk("");
+        setProposal({ ...p, words });
+      },
+      onError: (e) => setError(errorText(t, e)),
+    });
+  };
+  const same = proposal ? proposal.body === s.body && proposal.description === s.description : false;
+  return (
+    <>
+      {proposal ? (
+        <>
+          <GroupedHeader>{t("skills.one.proposal", grammar)}</GroupedHeader>
+          <GroupedFooter>{t("skills.one.proposalAsked", { words: proposal.words })}</GroupedFooter>
+          <TextDiff before={s} after={proposal} />
+          <Gap />
+          <GroupedList>
+            {same ? null : (
+              <>
+                <GroupedRow
+                  icon="check"
+                  label={t("skills.one.applyAs", { version: s.version + 1 })}
+                  disabled={applying}
+                  onPress={() =>
+                    onApply(
+                      proposal,
+                      () => setProposal(null),
+                      (version) => setProposal((p) => p && { ...p, version }),
+                    )
+                  }
+                />
+                <GroupedRow
+                  icon="pen"
+                  label={t("skills.one.editFirst")}
+                  disabled={applying}
+                  onPress={() => {
+                    onEdit(proposal);
+                    setProposal(null);
+                  }}
+                />
+              </>
+            )}
+            <GroupedRow icon="x" label={t("edit.discard")} disabled={applying} onPress={() => setProposal(null)} />
+          </GroupedList>
+        </>
+      ) : null}
+      <GroupedHeader>{t("skills.one.askLodi", grammar)}</GroupedHeader>
+      <TextArea
+        value={ask}
+        onChangeText={setAsk}
+        minHeight={64}
+        editable={!propose.isPending}
+        placeholder={t("skills.one.askPlaceholder")}
+        accessibilityLabel={t("skills.one.askLodi", grammar)}
+      />
+      <View style={styles.ask}>
+        <Button
+          variant="primary"
+          wide
+          label={t("skills.one.askSend")}
+          loading={propose.isPending}
+          disabled={!ask.trim() || propose.isPending}
+          onPress={send}
+        />
+      </View>
+      {error ? (
+        <View style={styles.error}>
+          <Note icon="x">{error}</Note>
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -466,7 +751,7 @@ function SkillAgents({ skill, users }: { skill: SkillDetail; users: { id: string
               <GroupedRow
                 key={a.id}
                 label={a.name}
-                leading={<AgentFace agentId={a.id} size={36} live={false} />}
+                leading={<AgentFace agentId={a.id} size={rowFace(36)} live={false} />}
                 toggle={checked}
                 disabled={action.isPending}
                 onPress={() =>
@@ -480,10 +765,22 @@ function SkillAgents({ skill, users }: { skill: SkillDetail; users: { id: string
           })}
         </GroupedList>
       )}
-      <GroupedFooter>{t("skills.agents.dialogText")}</GroupedFooter>
     </>
   );
 }
+
+/** A diff on the page: one code block on the cards' surface, its hairline alone being lost on the grouped gray. */
+function SurfaceDiff(props: ComponentProps<typeof DiffView>) {
+  const c = useColors();
+  return (
+    <View style={[styles.surface, { backgroundColor: c.raised }]}>
+      <DiffView {...props} />
+    </View>
+  );
+}
+
+/** A skill's text and the version it is on: a draft, Lodi's proposal, or the skill read again. */
+type VersionedText = SkillText & { version: number };
 
 /** A line diff of two texts, as the web's: what it is for (when it changed) over its SKILL.md. */
 function TextDiff({ before, after }: { before: SkillText; after: SkillText }) {
@@ -493,10 +790,10 @@ function TextDiff({ before, after }: { before: SkillText; after: SkillText }) {
   return (
     <View style={styles.diff}>
       {before.description !== after.description ? (
-        <DiffView prose lines={diffLines([before.description], [after.description])} />
+        <SurfaceDiff prose lines={diffLines([before.description], [after.description])} />
       ) : null}
       {before.body !== after.body ? (
-        <DiffView lines={diffLines(before.body.split("\n"), after.body.split("\n"))} />
+        <SurfaceDiff lines={diffLines(before.body.split("\n"), after.body.split("\n"))} />
       ) : null}
     </View>
   );
@@ -534,7 +831,7 @@ function PendingDiff({ skill: s }: { skill: SkillDetail }) {
                   {t("skills.diff.large")}
                 </Text>
               ) : (
-                <DiffView lines={diffLines(f.before?.split("\n") ?? [], f.after.split("\n"))} />
+                <SurfaceDiff lines={diffLines(f.before?.split("\n") ?? [], f.after.split("\n"))} />
               )}
             </View>
           ))}
@@ -726,14 +1023,9 @@ export function SkillChangeScreen({ id, changeId }: { id: string; changeId: stri
   return (
     <SettingsPage title={skill.data?.name ?? t("skills.history.title")} subtitle={line}>
       {change ? (
-        <>
-          <Gap />
-          <GroupedList>
-            <View style={styles.page}>
-              <DiffView lines={diffLines(change.before.split("\n"), change.after.split("\n"))} />
-            </View>
-          </GroupedList>
-        </>
+        <View style={styles.diff}>
+          <SurfaceDiff lines={diffLines(change.before.split("\n"), change.after.split("\n"))} />
+        </View>
       ) : skill.isLoading ? (
         <SkeletonList rows={3} />
       ) : skill.isError ? (
@@ -829,7 +1121,7 @@ const REPOS_SHOWN = 30;
  * them under the field, each checked to install, and "Instalar" installs those. Those it holds that can't be installed
  * follow, with why. With GitHub connected, its repositories follow the field ("Do GitHub conectado"): one tapped is
  * read to pick its skills. A private repository is read through the workspace's GitHub, and the screen says which
- * connection read it; when none can, "Conectar o GitHub" opens the connect sheet over it (or it says whom to ask),
+ * connection read it; when none can, "Conectar o GitHub" goes straight to GitHub's page (or it says whom to ask),
  * and the link is read again once GitHub is connected.
  */
 export function InstallSkillScreen({
@@ -871,7 +1163,7 @@ function InstallSkill({
   const c = useColors();
   const toast = useToast();
   const qc = useQueryClient();
-  const sheet = useSheet();
+  const connectNow = useConnectNow();
   const { orgId, org } = useOrg();
   const action = useSkillAction(orgId);
   const admin = can(org, "manage_agents");
@@ -1005,13 +1297,11 @@ function InstallSkill({
   const connect = () => {
     if (!github) return;
     const link = url.trim();
-    // Opens on connecting, even over a connection GitHub refuses (a connected service opens on who uses it).
-    sheet.open(<ConnectSheet def={github} start="connect" />, {
-      // Closed with GitHub connected: the link again, to pick.
-      onClose: () => {
-        const now = qc.getQueryData<Connection[]>(keys.connections(orgId)) ?? [];
-        if (now.some((x) => x.connector === "github" && !x.revokedAt)) read(link, true);
-      },
+    // Straight to GitHub's page (or the agentes.chat app), even over a connection GitHub refuses; back with GitHub
+    // connected, the link again, to pick.
+    void connectNow.run({ def: github }).then(() => {
+      const now = qc.getQueryData<Connection[]>(keys.connections(orgId)) ?? [];
+      if (now.some((x) => x.connector === "github" && !x.revokedAt)) read(link, true);
     });
   };
   const found = searchRepos(repos.data, q).flatMap((a) => a.repositories);
@@ -1022,6 +1312,7 @@ function InstallSkill({
       <GroupedRow
         label={t("skills.pickAll")}
         checked={picked.size === choices.length}
+        many
         onPress={() =>
           togglePick(
             choices.map((c) => c.path),
@@ -1040,6 +1331,7 @@ function InstallSkill({
           }
           subLines={c.replaces ? 3 : 2}
           checked={picked.has(c.path)}
+          many
           onPress={() => togglePick([c.path], !picked.has(c.path))}
         />
       ))}
@@ -1182,7 +1474,8 @@ function InstallSkill({
           ? { label: t("common.cancel"), onPress: () => stop.current?.abort() }
           : {
               label: t("skills.installSubmit"),
-              disabled: busy || (tab === "zip" && tooBig),
+              // Off with no link to read, as the zip's is with a file too big.
+              disabled: busy || (tab === "zip" && tooBig) || (tab === "github" && !url.trim()),
               onPress: () => void submit(),
             }
       }
@@ -1316,6 +1609,7 @@ function InstallSkill({
               <GroupedRow
                 label={t("skills.forAgent", { agent: forName, count: Math.max(picked.size, 1) })}
                 checked={turnOn}
+                many
                 onPress={() => setTurnOn((on) => !on)}
               />
             </GroupedList>
@@ -1350,6 +1644,7 @@ function InstallSkill({
               <GroupedRow
                 label={t("skills.forAgent", { agent: forName, count: Math.max(picked.size, 1) })}
                 checked={turnOn}
+                many
                 onPress={() => setTurnOn((on) => !on)}
               />
             </GroupedList>
@@ -1425,105 +1720,17 @@ function InstallSkill({
   );
 }
 
-/**
- * Editar, pushed over a skill's page: what it is for, its instructions (saving makes a new version) and whether new
- * agents get it. "Salvar" in the bar saves and goes back.
- */
-export function EditSkillScreen({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const toast = useToast();
-  const { orgId } = useOrg();
-  const skill = useSkill(orgId, id || null);
-  const action = useSkillAction(orgId);
-  const s = skill.data;
-  const [form, setForm] = useState<{ description: string; body: string; defaultForNewAgents: boolean } | null>(null);
-  // Filled once, from the skill as it is: a refetch must not undo what is being typed.
-  useEffect(() => {
-    if (s && !form) setForm({ description: s.description, body: s.body, defaultForNewAgents: s.defaultForNewAgents });
-  }, [s, form]);
-  const ready = Boolean(form?.description.trim()) && !action.isPending;
-  // Back with what was typed and not saved asks first, as every form does.
-  const dirty = Boolean(
-    s &&
-      form &&
-      (form.description !== s.description ||
-        form.body !== s.body ||
-        form.defaultForNewAgents !== s.defaultForNewAgents),
-  );
-  const leave = useUnsavedGuard(dirty);
-  const save = () => {
-    if (!s || !form || !ready) return;
-    action.mutate(
-      { type: "update", id: s.id, patch: form },
-      {
-        onSuccess: () => {
-          successHaptic();
-          toast({ title: t("skills.saved", { name: s.name }), icon: "check" });
-          leave();
-          goBack();
-        },
-        onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
-      },
-    );
-  };
-  return (
-    <SettingsPage
-      title={t("skills.edit")}
-      subtitle={s?.name}
-      action={{ label: t("skills.save"), disabled: !ready, onPress: save }}
-      locked={action.isPending}
-      // Two long fields: the system's bar over the keyboard walks them and puts it away (‹ › and Done).
-      toolbar
-    >
-      {!form ? (
-        skill.isError ? (
-          <LoadFailed onRetry={() => void skill.refetch()} />
-        ) : (
-          <SkeletonList rows={3} />
-        )
-      ) : (
-        <>
-          {s?.source === "url" ? <GroupedFooter>{t("skills.editLinkNote")}</GroupedFooter> : null}
-          <GroupedHeader>{t("skills.description")}</GroupedHeader>
-          <TextArea
-            value={form.description}
-            onChangeText={(description) => setForm({ ...form, description })}
-            minHeight={64}
-            accessibilityLabel={t("skills.description")}
-          />
-          <GroupedHeader hint={{ name: t("common.about", { label: t("skills.body") }), text: t("skills.newVersion") }}>
-            {t("skills.body")}
-          </GroupedHeader>
-          <TextArea
-            value={form.body}
-            onChangeText={(body) => setForm({ ...form, body })}
-            minHeight={300}
-            autoCapitalize="none"
-            accessibilityLabel={t("skills.body")}
-          />
-          <Gap />
-          <GroupedList>
-            <GroupedRow
-              label={t("skills.defaultForNew")}
-              labelLines={2}
-              toggle={form.defaultForNewAgents}
-              onPress={() => setForm({ ...form, defaultForNewAgents: !form.defaultForNewAgents })}
-            />
-          </GroupedList>
-        </>
-      )}
-    </SettingsPage>
-  );
-}
-
 const styles = StyleSheet.create({
   note: { paddingHorizontal: 4, paddingTop: 10 },
   search: { paddingTop: 4, paddingBottom: 8 },
   page: { paddingHorizontal: 16, paddingVertical: 14 },
   diff: { gap: 8, paddingTop: 10, paddingHorizontal: 4 },
-  tabs: { paddingTop: 10 },
+  // The diff's own corner, so the surface ends where its hairline does.
+  surface: { borderRadius: 14 },
+  tabs: { paddingTop: 8 },
   // Under the page's 16 at its sides: the chips' own row runs from edge to edge.
   bleed: { paddingTop: 10, marginHorizontal: -SCREEN_X },
   error: { paddingTop: 8, paddingHorizontal: 16 },
   hidden: { gap: 12, paddingHorizontal: 4, paddingTop: 10, alignItems: "flex-start" },
+  ask: { paddingTop: 10 },
 });

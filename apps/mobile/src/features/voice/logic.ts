@@ -1,5 +1,6 @@
 import type { Message } from "@agenteschat/client";
 import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, VOICE_SPEEDS, voiceParts } from "@agenteschat/client/lib/voice";
+import { contrastOf, mixHex } from "@agenteschat/ui/agent/engine";
 import type { VoiceSend } from "./outbox";
 
 /**
@@ -8,11 +9,28 @@ import type { VoiceSend } from "./outbox";
  */
 /** How long a press is held before it records. */
 export const HOLD_MS = 220;
+
+/** Keep the unplayed wave distinguishable from the playhead and the small clock legible on custom bubble colors. */
+export function voiceTones(fill: string, ink: string) {
+  const wave = mixHex(fill, ink, 0.64);
+  const clock = mixHex(fill, ink, 0.78);
+  return {
+    wave: contrastOf(wave, fill) >= 3 ? wave : mixHex(fill, ink, 0.86),
+    clock: contrastOf(clock, fill) >= 4.5 ? clock : ink,
+  };
+}
+
 /**
  * The take's start sound (`record`) rings for under this long, and the recorder starts after it: the microphone would
  * take it into the take. Below the time a person takes to start speaking after the haptic.
  */
 export const START_SOUND_MS = 90;
+/**
+ * Whether the recorder still has to be prepared. Android's refuses a second prepare (`AudioRecorderAlreadyPrepared`),
+ * and a press that never reached the hold leaves it prepared: every take after it failed to start. iOS prepares again,
+ * setting its audio session up as it does.
+ */
+export const mustPrepare = (os: string, status: { canRecord: boolean }) => os !== "android" || !status.canRecord;
 /** How far left deletes, and how far up locks. */
 export const CANCEL_X = -110;
 export const LOCK_Y = -70;
@@ -118,7 +136,7 @@ export function spokenWords(message: Pick<Message, "body" | "meta" | "local">): 
 
 export const hasWords = (message: Pick<Message, "body" | "meta" | "local">) => spokenWords(message) !== null;
 
-/** The upload's form fields besides the recording; an older server ignores `text` and `attachments`. */
+/** The upload's form fields besides the recording; an older server ignores `text`, `attachments` and `liveRef`. */
 export function voiceFields(item: VoiceSend): [string, string][] {
   const fields: [string, string][] = [
     ["durationMs", String(item.durationMs)],
@@ -130,19 +148,12 @@ export function voiceFields(item: VoiceSend): [string, string][] {
   if (item.language) fields.push(["language", item.language]);
   if (item.text?.trim()) fields.push(["text", item.text]);
   if (item.artifacts?.length) fields.push(["attachments", JSON.stringify(item.artifacts.map((a) => a.id))]);
+  if (item.liveRef) {
+    const { artifactId, selection } = item.liveRef;
+    fields.push(["liveRef", JSON.stringify(selection ? { artifactId, selection } : { artifactId })]);
+  }
   return fields;
 }
-
-/** A refused take's typed text and files, for the composer of the conversation it was sent from (null anywhere else). */
-export const takeBack = (
-  item: Pick<VoiceSend, "text" | "artifacts" | "channelId" | "threadId">,
-  here: { channelId: string; threadId: string | null },
-) => {
-  const text = item.text ?? "";
-  const artifacts = item.artifacts ?? [];
-  const same = item.channelId === here.channelId && item.threadId === here.threadId;
-  return same && (text || artifacts.length > 0) ? { text, artifacts } : null;
-};
 
 /** Tries before the bubble says it didn't go (the first miss is often a blip the next try fixes). */
 const FAILED_AFTER = 2;
@@ -164,6 +175,7 @@ export const localVoiceMessage = (item: VoiceSend): Message => ({
       ...(item.text ? { text: item.text } : {}),
     },
     ...(item.artifacts?.length ? { artifacts: item.artifacts } : {}),
+    ...(item.liveRef ? { liveRef: item.liveRef } : {}),
     // Why it didn't go yet, under "Não foi enviada" once it failed: a sender is never left guessing.
     ...(item.lastError ? { sendError: item.lastError } : {}),
     // The server has it (it answered 202): it posts the message once the words are made out, which can take a moment;
@@ -171,7 +183,8 @@ export const localVoiceMessage = (item: VoiceSend): Message => ({
     ...(item.accepted ? { voiceAccepted: true } : {}),
   },
   clientId: item.clientId,
-  local: (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
+  ...(item.failure ? { sendFailure: item.failure } : {}),
+  local: item.refused || (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
   createdAt: item.createdAt,
 });
 

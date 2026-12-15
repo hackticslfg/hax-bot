@@ -39,29 +39,43 @@ function worst(status: "pending" | "approved") {
 }
 
 describe("a request card at its worst", () => {
-  test("its why draws code as code, Ver detalhes under its words, a long value on a row of its own", async () => {
+  test("its why draws code as code, Detalhes at its title line's end, a long value on a row of its own", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(worst("pending")) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__lead code.ac-inlinecode")?.textContent).toBe(
+    // In Bolhas the request is the agent's bubble itself: its why the muted line under its title (ADR 0273, addendum of
+    // 2026-12-14, second round).
+    expect(card.querySelector(".rq__why code.ac-inlinecode")?.textContent).toBe(
       "bun test apps/web/test/request-card.test.tsx",
     );
-    expect(card.querySelector(".rq__lead strong")?.textContent).toBe("aprovação");
-    const more = card.querySelector(".rq__wt > .rq__more") as HTMLElement;
-    expect(more).toBeTruthy();
+    expect(card.querySelector(".rq__why strong")?.textContent).toBe("aprovação");
+    const more = card.querySelector(".rq__top .rq__chev") as HTMLElement;
+    expect(more.getAttribute("aria-label")).toBe("Ver detalhes");
     await act(async () => fireEvent.click(more));
     await settle(3);
+    // The text it will write stands on its own over the decision (ADR 0273); the other values are rows, a long one
+    // on a row of its own.
+    expect(more.getAttribute("aria-label")).toBe("Ocultar detalhes");
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(card.querySelectorAll(".rq__why code.ac-inlinecode")).toHaveLength(2);
+    expect(card.querySelector(".rq__details .rq__why-all")).toBeNull();
+    expect(card.querySelector(".rq-change")?.textContent).toContain(LONG_VALUE);
     const rows = [...card.querySelectorAll(".ap-exact__rows > div")] as HTMLElement[];
-    expect(rows.find((r) => r.textContent?.includes(LONG_VALUE))?.hasAttribute("data-long")).toBe(true);
+    expect(rows.find((r) => r.textContent?.includes(LONG_ADDRESS))?.hasAttribute("data-long")).toBe(true);
+    await act(async () => fireEvent.click(more));
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.getAttribute("aria-label")).toBe("Ver detalhes");
+    expect(card.querySelector(".rq__details")).toBeNull();
   });
 
   test("approved ahead: when it runs is a quiet line under who approved, never the card's time", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(worst("approved")) });
     await settle(4);
-    const pill = screen().getByRole("group", { name: "Aprovação concluída" });
-    expect(pill.querySelector(".rq__answer-note")?.textContent).toMatch(/^Agendado para /);
-    expect(pill.querySelector(".rq__answer-time")?.textContent).not.toMatch(/Agendado/);
-    expect(within(pill).getByRole("button", { name: "Cancelar" })).toBeTruthy();
+    const card = screen().getByRole("group", { name: "Aprovação concluída" });
+    // How it ended in the buttons' place: when it runs is the quiet note under it.
+    expect(card.querySelector(".rq__result-note")?.textContent).toMatch(/^Agendado para /);
+    expect(card.querySelector(".rq__result-text")?.textContent).not.toMatch(/Agendado/);
+    expect(within(card).getByRole("button", { name: "Cancelar" })).toBeTruthy();
   });
 
   test("answered with a long answer that never breaks on its own: the card keeps the question and the answer whole", async () => {
@@ -96,16 +110,21 @@ describe("a request card at its worst", () => {
     await settle(4);
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(card.classList.contains("rq--ended")).toBe(true);
-    expect(card.querySelector(".rq__lead")?.textContent).toContain("Para qual endereço mando a nota fiscal");
-    const answer = card.querySelector(".rq__answer-text") as HTMLElement;
+    // What it asked stays its first line.
+    expect(card.querySelector(".rq__top-words")?.textContent).toContain("Para qual endereço mando a nota fiscal");
+    const answer = card.querySelector(".rq__result-text") as HTMLElement;
     expect(answer.textContent).toContain("Respondida por João Guilherme de Albuquerque Vasconcelos Neto");
     expect(answer.querySelector("b")?.textContent).toContain(LONG_ADDRESS);
-    // Ended: the choices are gone and nothing in it can be pressed.
-    expect(within(card).queryByRole("button")).toBeNull();
+    // No choices remain (the name over the bubble is the row's, as any message's).
+    expect(
+      within(card)
+        .queryAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual([]);
   });
 });
 
-/** The seed's request in #eng as one that offers Aprovar sempre: three buttons and the time left in its footer. */
+/** The seed's request in #eng as one that offers Aprovar sempre: two buttons and the ⋯ in its footer. */
 function always(state = worst("pending")) {
   const first = state.approvals[0];
   if (!first) throw new Error("no approval");
@@ -119,7 +138,7 @@ function always(state = worst("pending")) {
 }
 
 describe("an email to an address that never breaks on its own", () => {
-  test("the well's title gets the card's width under the mark, the address breaks only where it must", async () => {
+  test("the title gets the card's width after the kind's mark, the address breaks only where it must", async () => {
     const state = seedState();
     const first = state.approvals[0];
     if (!first) throw new Error("no approval");
@@ -138,20 +157,32 @@ describe("an email to an address that never breaks on its own", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__wt b")?.textContent).toContain(LONG_ADDRESS);
+    expect(card.querySelector(".rq__top-words")?.textContent).toContain(LONG_ADDRESS);
   });
 });
 
 describe("a request card's footer in long languages", () => {
-  test("three buttons and the time left, in German and Japanese: 32 tall, 8 apart, wrapping at their own widths", async () => {
+  test("the decision, its two buttons and its ⋯, in German and Japanese, Detalhes on the title line", async () => {
     const { services } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(always()) });
     await settle(4);
-    const foot = () => document.querySelector('.rq[data-ask-kind="approval"] .rq__foot');
-    expect(foot()?.querySelectorAll(":scope > .ac-btn")).toHaveLength(3);
-    await showIn(services, "de");
-    expect(foot()?.querySelectorAll(":scope > .ac-btn")).toHaveLength(3);
-    await showIn(services, "ja");
-    expect(foot()?.querySelectorAll(":scope > .ac-btn")).toHaveLength(3);
+    const card = () => document.querySelector('.rq[data-ask-kind="approval"]');
+    const row = () =>
+      [...(card()?.querySelector(".rq__foot")?.children ?? [])].map((el) =>
+        el.matches(".rq__end")
+          ? "end"
+          : el.matches(".ap-more")
+            ? "more"
+            : el.className.includes("ac-btn")
+              ? "button"
+              : el.className,
+      );
+    // "Detalhes" is the chevron at the title line's end, never in the footer (ADR 0273, addendum of 2026-12-14, second
+    // round).
+    for (const language of ["pt-BR", "de", "ja"] as const) {
+      if (language !== "pt-BR") await showIn(services, language);
+      expect(row()).toEqual(["button", "button", "more"]);
+      expect(card()?.querySelector(":scope > .rq__top .rq__chev")).not.toBeNull();
+    }
   });
 });
 
@@ -293,7 +324,7 @@ describe("headers at their worst: the name wraps whole, the glyphs go under it a
     expect(acts.lastElementChild?.matches(".dm-side-toggle")).toBe(true);
   });
 
-  test("a channel: the # and its name, then threads, pins, settings, members and the search", async () => {
+  test("a channel: the # and its name (its menu), then the search and the column's toggle", async () => {
     const state = seedState();
     const eng = state.channels.find((c) => c.id === ENG_ID);
     if (!eng) throw new Error("no #eng");
@@ -303,6 +334,8 @@ describe("headers at their worst: the name wraps whole, the glyphs go under it a
     const { header, line, acts } = lineOf();
     expect(line.firstElementChild?.matches(".channel__head-text")).toBe(true);
     expect(within(header).getByRole("heading", { level: 1, name: LONG_CHANNEL })).toBeTruthy();
-    expect(within(acts).getByRole("button", { name: "Configurações do canal" })).toBeTruthy();
+    expect(within(header).getByRole("button", { name: LONG_CHANNEL }).getAttribute("aria-haspopup")).toBe("menu");
+    expect(within(acts).getByRole("button", { name: "Buscar" })).toBeTruthy();
+    expect(acts.lastElementChild?.matches(".channel__side-toggle")).toBe(true);
   });
 });

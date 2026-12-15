@@ -175,12 +175,19 @@ describe("runner MCP bridge (ADR 0032)", () => {
       error: { code: "tool.not_allowed" },
     });
 
+    // A run the engine executes keeps its transcript: the pending calls the resume reads, and the pause later calls join.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { messages: [] } })
+      .where(eq(schema.agentRuns.id, run.id));
     const merge = await runner.call(token, "github_merge_pr", {
       repo: "a/b",
       pr: 3,
       why: "The checks passed and the change was reviewed: this action finishes what was asked.",
     });
-    expect(merge.ok && merge.text).toContain("Waiting for a person to approve");
+    expect(merge.ok && merge.text).toContain("Asked a person to approve");
+    // A computer's brain obeys the tool result: it asks for the other independent actions before ending its turn.
+    expect(merge.ok && merge.text).toContain("call them now: they join the same card");
     expect(gh.executed).toHaveLength(1);
     const [approval] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, run.id));
     expect(approval).toMatchObject({ tool: "github_merge_pr", status: "pending" });
@@ -189,11 +196,25 @@ describe("runner MCP bridge (ADR 0032)", () => {
     expect(card?.authorAgentId).toBe(f.agent.id);
     const [after] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
     expect(after?.status).toBe("waiting_approval");
-    // While it waits, the brain gets no more tools.
+    // While it waits, the brain may only ask for more: a call that needs no approval is refused, never run.
     expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 4 })).toMatchObject({
       ok: false,
       error: { code: "bridge.run_waiting" },
     });
+    expect(gh.executed).toHaveLength(1);
+    // Two more merges asked in the same turn join the same card: the person decides the three together.
+    for (const pr of [4, 5]) {
+      const more = await runner.call(token, "github_merge_pr", {
+        repo: "a/b",
+        pr,
+        why: "The checks passed and the change was reviewed: this one is independent of the first.",
+      });
+      expect(more.ok && more.text).toContain("Asked a person to approve");
+    }
+    const asked = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, run.id));
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked.map((a) => a.messageId))).toEqual(new Set([approval?.messageId ?? null]));
+    expect(gh.executed).toHaveLength(1);
   });
 
   test("a token from another machine, of an ended run, revoked or unknown is refused", async () => {
@@ -237,6 +258,17 @@ describe("runner MCP bridge (ADR 0032)", () => {
 
     await revokeRunToolTokens(f.db, { runId: run.id });
     expect(await runner.list(token)).toMatchObject({ ok: false, error: { code: "bridge.invalid_token" } });
+    // A refused call never reaches the gateway: the run's own steps still show it.
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 3 })).toMatchObject({
+      ok: false,
+      error: { code: "bridge.invalid_token" },
+    });
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    expect(steps.map((s) => s.data)).toContainEqual({
+      reason: "bridge_refused",
+      code: "bridge.invalid_token",
+      tool: "github_get_pr",
+    });
   });
 });
 

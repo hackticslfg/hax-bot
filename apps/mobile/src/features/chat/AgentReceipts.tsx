@@ -34,7 +34,8 @@ import {
   useToast,
 } from "@/ui";
 import { openAgentAi, openAgentModel } from "../ai/AgentAiScreen";
-import { openConnectAi } from "../ai/NoAiCard";
+import { brainStepOf, opensAgentBrain } from "../ai/brain-flow";
+import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
 import { Note, OpenPage, usePlanHold } from "../ai/parts";
 import { ReportProblemButton } from "../report/ReportProblemButton";
 import { AgentFace, Face } from "../shared/Face";
@@ -153,7 +154,18 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
           (notYours || noAiLine?.connect === false || !mayConnectAi(only ? dir.agentById.get(only) : null, meId, org))
         ? null
         : line.action;
+  // One agent's no-AI line, for who may change its AI: its own brain screens at the step the line asked for (the web's
+  // "Who thinks"), the message answered once it can think; else Connect, which says who connects it.
   const connect = () => {
+    if (only && opensAgentBrain(dir.agentById.get(only), meId, dir.memberById))
+      return openAgentBrain(
+        only,
+        brainStepOf(
+          { intent: receipt?.noAi?.intent, provider: receipt?.noAi?.provider },
+          { keys: can(org, "manage_credentials"), hold: held },
+        ),
+        m.id,
+      );
     openConnectAi({
       from: m.id,
       ...(receipt?.noAi?.intent ? { intent: receipt.noAi.intent } : {}),
@@ -235,7 +247,9 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
           label={t(fix === "useKey" ? "noAi.rightHand.useKey" : `usageCard.${fix}`)}
           onPress={() =>
             fix === "useKey"
-              ? openConnectAi({ agentId: failedAgent, intent: "api_key" })
+              ? opensAgentBrain(dir.agentById.get(failedAgent), meId, dir.memberById)
+                ? openAgentBrain(failedAgent, { at: "key" })
+                : openConnectAi({ agentId: failedAgent, intent: "api_key" })
               : fix === "changeModel"
                 ? openAgentModel(failedAgent)
                 : openAgentAi(failedAgent)
@@ -409,7 +423,7 @@ function Mark({ mark, color }: { mark: ReceiptLine["mark"]; color: string }) {
 }
 
 /** The web's icon for what a rule follows: the reply, the one person with the agent, the thread. */
-const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "coordinator" | "alone">, IconName> = {
+const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "alone">, IconName> = {
   reply: "replyTo",
   only_agent: "person",
   follow_up: "reply",

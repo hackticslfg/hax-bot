@@ -6,6 +6,29 @@
 /** Versioned because the service that calls it deploys apart from this server. */
 export const SURFACE_PREFIX = "/api/surface/v1";
 
+/**
+ * What a linked person sends on the surface to see their workspaces and move to another. The service owns it and
+ * answers it without the model (bridge `GET /senders/{externalId}/workspaces`, `PUT /links/{linkId}/workspace`); core
+ * only tells the assistant its name, so it can point the person to it.
+ */
+export const SURFACE_SWITCH_COMMAND = "/workspaces";
+
+/**
+ * The right hand's tool that sends a link to a page of ours with its reply (`surfaces/views.ts`). Named here, where
+ * nothing is imported, for the turn's instruction.
+ */
+export const SEND_VIEW_LINK_TOOL = "send_view_link";
+
+/** The right hand's tool that undoes what it just did at once for the person on the surface (`surfaces/setup-words.ts`). */
+export const SURFACE_UNDO_TOOL = "undo_last_change";
+
+/**
+ * The `workspace.changed` receipts (`params.action`) of what a surface turn made at once through a card's own flow:
+ * a new agent from its proposal, and a team from its card (`after.messageId`). Only undone (`workspace-actions.ts`).
+ */
+export const CREATED_AGENT_ACTION = "create_agent";
+export const CREATED_TEAM_ACTION = "create_team";
+
 export interface SurfaceConfig {
   /** The lower-cased name: what rows and `meta.via` store. */
   id: string;

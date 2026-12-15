@@ -32,6 +32,15 @@ afterEach(() => {
 
 const nav = () => document.getElementById("app-nav") as HTMLElement;
 const agentRow = (id: string) => nav().querySelector(`[data-agent-row="${id}"] a.sidebar__item`) as HTMLElement;
+const openMenu = async (label: string) => {
+  const button = within(nav()).getByRole("button", { name: label });
+  await act(async () => {
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyUp(button, { key: "Enter" });
+  });
+  await settle(2);
+  return screen().getByRole("menu", { name: label });
+};
 const click = async (el: Element) => {
   await act(async () => fireEvent.click(el));
   await settle(4);
@@ -53,21 +62,25 @@ const go = async (state: FakeState) => {
 };
 
 describe("the detailed list (the default)", () => {
-  test("an agent: its role as a tag, the time, its last message, and its mark beside the count", async () => {
+  test("an agent: its role after its name, the time, its last message alone, and the count on its face", async () => {
     await go(team());
     expect(nav().dataset.list).toBe("detailed");
     const ada = agentRow(ADA_ID);
     expect(ada.classList.contains("sidebar__item--lines")).toBe(true);
-    expect(ada.querySelector(".sidebar__lines-top .sidebar__kind")?.textContent).toBe("Dev");
+    expect(ada.querySelector(".sidebar__lines-top > .sidebar__who > .sidebar__kind")?.textContent).toBe("Dev");
     expect(ada.querySelector(".sidebar__time")?.textContent).not.toBe("");
     expect(ada.querySelector(".sidebar__preview")?.textContent).toBe("Separei três ideias para a campanha");
-    // Everyone may talk to it: a globe, and the count beside it (never in its place).
-    const marks = ada.querySelector(".sidebar__marks") as HTMLElement;
-    expect(marks.querySelector(".sidebar__open")?.getAttribute("aria-label")).toBe("Todos do workspace");
-    expect(within(marks).getByRole("img", { name: "2 mensagens não lidas" }).textContent).toBe("2");
+    // Nothing after the last message: no globe, lock, pin or count there.
+    expect(ada.querySelector(".sidebar__lines-sub")?.children).toHaveLength(1);
+    expect(ada.querySelector(".ac-icon")).toBeNull();
+    // The count on the face's corner, in its presence badge's place; the row says it in words.
+    const face = ada.querySelector(".ac-avatar") as HTMLElement;
+    expect(face.querySelector(".ac-avatar__badge--count .sidebar__face-count")?.textContent).toBe("2");
+    expect(face.querySelector(".ac-presence")).toBeNull();
+    expect(within(ada).getByText("2 mensagens não lidas").className).toBe("ac-visually-hidden");
   });
 
-  test("my own last message says so; a conversation with nothing yet says that; a lock for who talks to few", async () => {
+  test("my own last message says so; a conversation with nothing yet says that; no lock for who talks to few", async () => {
     await go(team());
     const joao = within(nav()).getByRole("link", { name: /João/ });
     expect(joao.querySelector(".sidebar__preview")?.textContent).toBe("Você: Viu o orçamento?");
@@ -75,33 +88,81 @@ describe("the detailed list (the default)", () => {
     const atlas = agentRow(ATLAS_ID);
     expect(atlas.querySelector(".sidebar__preview")?.textContent).toBe("Nenhuma mensagem ainda");
     expect(atlas.querySelector(".sidebar__time")).toBeNull();
-    expect(atlas.querySelector(".sidebar__marks .sidebar__lock")).not.toBeNull();
-    expect(atlas.querySelector(".sidebar__open")).toBeNull();
+    expect(atlas.querySelector(".ac-icon")).toBeNull();
   });
 });
 
 describe("the compact list", () => {
-  test("one line: the name, the role's tag, the marks and the count; no last message", async () => {
+  test("one line: the name, its role right after it, the count at the row's end; no last message, no mark", async () => {
     await go(team({ listStyle: "compact" }));
     expect(nav().dataset.list).toBe("compact");
     const ada = agentRow(ADA_ID);
     expect(ada.classList.contains("sidebar__item--line")).toBe(true);
     expect(ada.querySelector(".sidebar__preview")).toBeNull();
-    expect(ada.querySelector(":scope > .sidebar__kind")?.textContent).toBe("Dev");
-    const marks = ada.querySelector(":scope > .sidebar__marks") as HTMLElement;
-    expect(marks.querySelector(".sidebar__open")).not.toBeNull();
-    expect(marks.querySelector(".sidebar__unread")?.textContent).toBe("2");
+    expect(ada.querySelector(":scope > .sidebar__who > .sidebar__kind")?.textContent).toBe("Dev");
+    expect(ada.lastElementChild?.classList.contains("sidebar__unread")).toBe(true);
+    expect(ada.lastElementChild?.textContent).toBe("2");
+    expect(ada.querySelector(".ac-icon")).toBeNull();
   });
 
-  test("the chat settings switch it, saved with the other chat choices", async () => {
+  test("Aparência › Barra lateral switches it, saved with the other chat choices", async () => {
     const state = team();
-    await renderApp(`/org/${ORG_ID}/settings/account`, { api: createFakeApi(state) });
+    await renderApp(`/org/${ORG_ID}/settings/appearance`, { api: createFakeApi(state) });
     await settle(8);
     const list = screen().getByRole("radiogroup", { name: "Lista de conversas" });
     expect(within(list).getByRole("radio", { name: "Detalhada" }).getAttribute("aria-checked")).toBe("true");
+    // One control, no picture per choice: the sidebar beside it is the preview.
+    expect(document.querySelector(".chat-look__list-rows")).toBeNull();
     await click(within(list).getByRole("radio", { name: "Compacta" }));
     expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { listStyle: "compact" }] });
     expect(nav().dataset.list).toBe("compact");
+  });
+});
+
+describe("where the agents are listed", () => {
+  test("with the people by default; apart, Agentes holds the ones in no sector and each sector has its part", async () => {
+    const state = team({ agentList: "sections" });
+    state.agentGroups = [{ id: "g-1", name: "Produto", agentIds: [ADA_ID] }];
+    await go(state);
+    const part = (id: string) => nav().querySelector(`[data-section="${id}"]`) as HTMLElement | null;
+    expect(part("agents")?.querySelector(`[data-agent-row="${ATLAS_ID}"]`)).not.toBeNull();
+    expect(within(part("agents") as HTMLElement).getByRole("button", { name: "Novo agente" })).toBeTruthy();
+    const sector = part("sector") as HTMLElement;
+    expect(within(sector).getByRole("button", { name: "Produto" })).toBeTruthy();
+    expect(sector.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
+    const people = part("people") as HTMLElement;
+    expect(people.querySelector("[data-agent-row]")).toBeNull();
+    expect(within(people).getByRole("link", { name: /João/ })).toBeTruthy();
+    expect(within(people).queryByRole("button", { name: "Novo agente" })).toBeNull();
+  });
+
+  test("apart, Só conversas recentes filters the agents too, and its choice is on Agentes' ⋯", async () => {
+    const state = team({ agentList: "sections" });
+    state.sidebarView = { agentSort: "workspace", pins: null, dms: "recent" };
+    await go(state);
+    const part = (id: string) => nav().querySelector(`[data-section="${id}"]`) as HTMLElement;
+    // Ada wrote; Atlas never did.
+    expect(part("agents").querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
+    expect(part("agents").querySelector(`[data-agent-row="${ATLAS_ID}"]`)).toBeNull();
+    const agents = await openMenu("Opções de Agentes");
+    expect(within(agents).queryByRole("menuitemcheckbox")).toBeNull();
+    expect(within(agents).getByRole("menuitemradio", { name: "Só conversas recentes" })).toBeTruthy();
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+    const people = await openMenu("Opções de Mensagens diretas");
+    expect(within(people).queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
+  test("Aparência › Barra lateral switches it, saved with the other chat choices", async () => {
+    const state = team();
+    await renderApp(`/org/${ORG_ID}/settings/appearance`, { api: createFakeApi(state) });
+    await settle(8);
+    expect(nav().querySelector('[data-section="agents"]')).toBeNull();
+    const agents = screen().getByRole("radiogroup", { name: "Agentes na lista" });
+    expect(within(agents).getByRole("radio", { name: "Com as pessoas" }).getAttribute("aria-checked")).toBe("true");
+    await click(within(agents).getByRole("radio", { name: "Separados" }));
+    expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { agentList: "sections" }] });
+    expect(nav().querySelector('[data-section="agents"]')).not.toBeNull();
   });
 });
 
@@ -131,7 +192,8 @@ describe("the sidebar's width", () => {
       list.querySelector(`[data-agent-row="${ADA_ID}"] a[href="/org/${ORG_ID}/dm/agent/${ADA_ID}"]`),
     ).not.toBeNull();
     expect(within(list).getByRole("link", { name: /general/ })).toBeTruthy();
-    expect(within(list).getByRole("img", { name: "2 mensagens não lidas" })).toBeTruthy();
+    expect(within(list).getByText("2 mensagens não lidas")).toBeTruthy();
+    expect(list.querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__face-count`)?.textContent).toBe("2");
     expect(within(nav()).queryByRole("separator", { name: "Largura da barra lateral" })).toBeNull();
     // Back as it was: the collapse is remembered for the next screens.
     await click(within(nav()).getByRole("button", { name: "Expandir barra lateral" }));

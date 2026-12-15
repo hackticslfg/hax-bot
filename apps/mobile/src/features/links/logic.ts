@@ -1,4 +1,5 @@
-import type { AiStatus, AppNotification, NotificationKind, NotificationSource } from "@agenteschat/client";
+import type { AiStatus, AppNotification, NotificationKind, NotificationSource, RecentPlace } from "@agenteschat/client";
+import { APP_PAGES } from "@agenteschat/client/lib/app-pages";
 import { openTarget, ROUTINE_TROUBLE, targetPath } from "@agenteschat/client/lib/notifications";
 import { deviceHref, deviceNoticeOf } from "../devices/logic";
 import { isSafeId } from "../shared/logic";
@@ -9,11 +10,15 @@ import { isSafeId } from "../shared/logic";
  * `join-requests`), push payloads (ADR 0035 §4) and inbox items all end up here.
  */
 
+export const IMPROVEMENTS_HREF = APP_PAGES.proposals.phone;
+
 export type AppHref =
   | `/chat/${string}`
   | `/chat/${string}?thread=${string}`
   | `/chat/${string}?m=${string}`
   | `/chat/${string}?thread=${string}&m=${string}`
+  | `/chat/${string}?end=1`
+  | `/chat/${string}?thread=${string}&end=1`
   | `/approval/${string}`
   | `/mission/${string}`
   | `/chat/${string}?handoff=${string}`
@@ -26,6 +31,7 @@ export type AppHref =
   | `/issues/${number}?m=${string}`
   | `/file/${string}`
   | `/file/${string}?m=${string}`
+  | `/coding/${string}`
   | `/routines/${string}`
   | `/settings/computers/${string}`
   | `/settings/devices/${string}`
@@ -38,7 +44,9 @@ export type AppHref =
   | `/connectors/tools?id=${string}`
   | "/me/members"
   | "/me/approvals"
+  | "/me/account"
   | "/settings/right-hand"
+  | "/settings/storage"
   | "/settings/computers"
   | "/settings/devices"
   | "/settings/skills"
@@ -48,11 +56,13 @@ export type AppHref =
   | "/computer-setup"
   | "/connect-ai?ready=1"
   | "/usage"
-  | "/proposals"
+  | typeof IMPROVEMENTS_HREF
   | "/dashboards"
   | "/ai-accounts"
   | `/board/${string}`
-  | `/widget/${string}`;
+  | `/widget/${string}`
+  | `/call/${string}`
+  | `/call-recap/${string}`;
 
 /**
  * A live file, opened on its own screen (the file screen sends it on to its kind's); with `messageId`, its
@@ -69,6 +79,22 @@ export const chatHref = (channelId: string, threadId?: string | null, messageId?
   ].filter(Boolean);
   return params.length ? `/chat/${channelId}?${params.join("&")}` : `/chat/${channelId}`;
 };
+
+/**
+ * A conversation opened at its latest message (`end=1`), whatever "Abrir em" says and whatever is unread above it:
+ * where a tapped push lands. A push goes out only for the first message of a group (`notify`), so its message falls
+ * behind as more come, and a push left in the system's list is older still.
+ */
+export const chatEndHref = (channelId: string, threadId?: string | null): AppHref =>
+  threadId && threadId !== channelId ? `/chat/${channelId}?thread=${threadId}&end=1` : `/chat/${channelId}?end=1`;
+
+/** Where a place I was opens (`GET …/recents`): a task, a file or a code session on its screen, else its conversation. */
+export function recentHref(p: RecentPlace): AppHref {
+  if (p.kind === "task" && p.issueNumber != null) return `/issues/${p.issueNumber}`;
+  if (p.kind === "file" && p.artifactId) return fileHref(p.artifactId);
+  if (p.kind === "code" && p.codeSessionId) return `/coding/${p.codeSessionId}`;
+  return chatHref(p.channelId, p.threadId);
+}
 
 /**
  * Two agents' conversation for a question asked in a conversation, read only. `group`: the questions of a row of
@@ -125,6 +151,8 @@ export interface PushPayload {
   dashboardId?: unknown;
   widgetId?: unknown;
   artifactId?: unknown;
+  /** A call that rings or was missed (ADR 0297). */
+  callId?: unknown;
 }
 
 const PUSH_IDS = [
@@ -170,14 +198,18 @@ export const computerReadyHref = (ai: Pick<AiStatus, "any" | "agents"> | undefin
   ai !== undefined && !ai.any && ai.agents.length > 0 ? "/connect-ai?ready=1" : "/computer-setup";
 
 /**
- * The screen a push opens: where its row in Atividade opens (`notificationHref`). A high-risk approval opens the
- * request, and someone asking to join opens the requests (neither is ever answered from the push). `ai`: the
- * workspace's AI status, for the computer being ready. Null: the app has no screen for it (`notificationWebPath`).
+ * The screen a push opens: where its row in Atividade opens (`notificationHref`), a conversation at its latest
+ * message (`chatEndHref`) rather than at the one that sent the push. A high-risk approval opens the request, and
+ * someone asking to join opens the requests (neither is ever answered from the push). `ai`: the workspace's AI status,
+ * for the computer being ready. Null: the app has no screen for it (`notificationWebPath`).
  */
 export function hrefForPush(p: PushPayload, ai?: Pick<AiStatus, "any" | "agents">): AppHref | null {
   if (isSafeId(p.approvalId)) return `/approval/${p.approvalId}`;
+  // A ringing call opens its screen, which answers or declines; a missed one, the conversation it rang in.
+  if (p.kind === "call_incoming" && isSafeId(p.callId)) return `/call/${p.callId}`;
+  if (p.kind === "call_missed" && isSafeId(p.channelId)) return chatEndHref(p.channelId);
   const n = pushAsNotification(p);
-  const href = notificationHref(n, ai);
+  const href = notificationHref(n, ai, "end");
   if (href) return href;
   if (isSafeId(p.missionId)) return `/mission/${p.missionId}`;
   return notificationWebPath(n, "x") ? null : "/activity";
@@ -194,15 +226,14 @@ export function hrefFromUrl(url: string): AppHref | null {
   const id = rawId ? safeDecode(rawId) : undefined;
   switch (screen.toLowerCase()) {
     case "activity":
-      return "/activity";
+      return queryParam(query, "filter") === "proposals" ? IMPROVEMENTS_HREF : "/activity";
     case "threads":
-      // Through Conversas' list route, which shows them where a personal workspace has no Threads tab (ADR 0159) and
-      // sends a team's to the tab.
+      // Their list, pushed over the tabs in every workspace (the Drive took their tab: ADR 0035, 2026-11-29 addendum).
       return "/conversations/threads";
     case "join-requests":
       return "/join-requests";
     case "proposals":
-      return "/proposals";
+      return IMPROVEMENTS_HREF;
     case "chat": {
       if (!isSafeId(id)) return null;
       const thread = queryParam(query, "thread");
@@ -258,11 +289,13 @@ function queryParam(query: string, name: string): string | undefined {
  * routine found opens the agent's message in its conversation; a routine's trouble (failed, paused,
  * waiting for its computer), or what it found without a message, opens the routine, where its state says
  * what happened and how to fix it (as on the web). The computer being ready: `computerReadyHref` with the
- * workspace's AI status (`ai`).
+ * workspace's AI status (`ai`). `at`: where a conversation opens, at the item's message or at its latest one
+ * (`chatEndHref`, a push).
  */
 export function notificationHref(
   n: Pick<AppNotification, "kind" | "source"> & Partial<Pick<AppNotification, "latest">>,
   ai?: Pick<AiStatus, "any" | "agents">,
+  at: "message" | "end" = "message",
 ): AppHref | null {
   const s = n.source;
   if (n.kind === "computer_ready") return computerReadyHref(ai);
@@ -272,19 +305,27 @@ export function notificationHref(
   if (n.kind === "agent_unreached" || n.kind === "browser_profile_request" || n.kind === "desktop_taken")
     return isSafeId(s.agentId) ? `/agent/${s.agentId}` : null;
   if (n.kind === "approval") return isSafeId(s.approvalId) ? `/approval/${s.approvalId}` : null;
+  // A sign-in on another device: Conta, where a new password on the web ends every other session.
+  if (n.kind === "new_sign_in") return "/me/account";
   // The agent's model left its plan's list: its model, to choose another.
   if (n.kind === "plan_model_dropped") return isSafeId(s.agentId) ? `/agent-model/${s.agentId}` : null;
   // An agent paused on its budget: its page, where its budget is raised.
   if (n.kind === "budget_paused") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : "/usage";
   // Someone gave an agent the person's plan: their AI accounts, where the agents on each plan are.
-  if (n.kind === "plan_lent") return "/ai-accounts";
-  if (n.kind === "plan_serves") return "/usage";
+  // Whom a plan serves is the account's own: AI accounts too, where each account opens its usage.
+  if (n.kind === "plan_lent" || n.kind === "plan_serves") return "/ai-accounts";
   // What the right hand found (ADR 0177 §1) opens where it is fixed: the AI accounts, the agent whose budget it is,
   // the computer, the connections. A database is reconnected on the web alone, and a cause this build doesn't know
   // has no screen: neither opens anything here, so the tap goes to its web page (`notificationWebPath`).
   if (n.kind === "team_watch") {
     const cause = n.latest?.reason;
-    if (cause === "sign_in") return "/ai-accounts";
+    if (cause === "sign_in" || cause === "sign_in_soon" || cause === "sign_in_hold" || cause === "plan_limit")
+      return "/ai-accounts";
+    // The team rubbing: one agent's opens its page; a dashboard's stopped routines, the routines; a wall several agents
+    // hit, the connections. Approvals several agents got have no screen of their own here: their web page.
+    if (cause === "routines_orphaned") return "/routines";
+    if (cause === "access_gap" || cause === "always_candidate")
+      return isSafeId(s.agentId) ? `/agent/${s.agentId}` : cause === "access_gap" ? "/connectors" : null;
     if (cause === "budget_out" || cause === "budget_low") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : "/usage";
     if (cause === "computer") return isSafeId(s.machineId) ? `/settings/devices/${s.machineId}` : "/settings/devices";
     return cause === "connector" || cause === "mailbox" ? "/connectors" : null;
@@ -293,9 +334,7 @@ export function notificationHref(
   if (n.kind === "app_created")
     return isSafeId(s.agentId) ? `/agent/${s.agentId}` : s.routineId ? routineHref(s.routineId) : null;
   if (n.kind === "join_request") return "/join-requests";
-  if (n.kind === "proposal_waiting") return "/proposals";
-  // What agents applied today (ADR 0219): the history of their improvements, newest first, each with Undo there.
-  if (n.kind === "proposal_applied") return "/proposals";
+  if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return IMPROVEMENTS_HREF;
   // Someone who joined: Membros, where they now are (the app has no "say hi" of its own for them).
   if (n.kind === "invitation_accepted") return "/me/members";
   // Who approves for whom (ADR 0139): Perfil › Aprovações, where it is set and declined.
@@ -318,13 +357,17 @@ export function notificationHref(
   // A widget's alert or failure opens the widget; an agent asking to publish a dashboard, the dashboard (ADR 0135).
   if (n.kind === "widget_alert" || n.kind === "widget_failed") return widgetHref(s.widgetId, s.dashboardId);
   if (n.kind === "dashboard_proposal") return boardHref(s.dashboardId);
+  // The workspace's own Cloud computer's disk is almost full: Armazenamento, where its disk and the way to clear it show.
+  if (n.kind === "computer_disk_full" && n.latest?.storage) return "/settings/storage";
   // A computer's disk is almost full (ADR 0115): that computer, where its shared folder's size shows.
   // A computer that isn't answering, or is back (ADR 0241): that computer, where its agents can move elsewhere.
   if (
     n.kind === "computer_disk_full" ||
     n.kind === "computer_no_chrome" ||
     n.kind === "computer_down" ||
-    n.kind === "computer_back"
+    n.kind === "computer_back" ||
+    // Its agents have no internet: the computer cut off, where "use only" is (a lent one) or its state shows.
+    n.kind === "agents_no_internet"
   )
     return isSafeId(s.machineId) ? `/settings/devices/${s.machineId}` : null;
   // An agent's browser handoff (ADR 0040): its conversation, with the request's card in control.
@@ -342,8 +385,11 @@ export function notificationHref(
     return isSafeId(s.messageId) ? `/issues/${s.issueNumber}?m=${s.messageId}` : `/issues/${s.issueNumber}`;
   if (s.issueId) return "/issues";
   const channelId = s.channelId ?? s.dmId;
-  if (isSafeId(channelId))
-    return chatHref(channelId, isSafeId(s.threadId) ? s.threadId : null, isSafeId(s.messageId) ? s.messageId : null);
+  if (isSafeId(channelId)) {
+    const threadId = isSafeId(s.threadId) ? s.threadId : null;
+    if (at === "end") return chatEndHref(channelId, threadId);
+    return chatHref(channelId, threadId, isSafeId(s.messageId) ? s.messageId : null);
+  }
   if (isSafeId(s.missionId)) return `/mission/${s.missionId}`;
   return null;
 }

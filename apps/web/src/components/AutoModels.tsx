@@ -66,9 +66,7 @@ export function AutoModelsRow() {
         open={chosen !== null}
         onOpenChange={(o) => !o && setChosen(null)}
         title={t("settings.autoModels.title")}
-        description={t("settings.autoModels.text")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <Locked when={update.isPending}>
           <DialogBody>

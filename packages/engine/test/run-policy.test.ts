@@ -7,6 +7,7 @@ import {
   bridgeToolsFor,
   createChannel,
   createMissionRunToolSource,
+  createProductHelpToolSource,
   createToolGateway,
   createWebToolSource,
   grantScopes,
@@ -88,6 +89,8 @@ describe("run policy table", () => {
     // Rewriting a skill is a change, whatever its scope is called.
     expect(toolKind(builtIn("update_skill", "skills:read"))).toEqual({ kind: "internal", area: "skills" });
     expect(toolKind(builtIn("load_skill", "skills:read")).kind).toBe("read");
+    // The help pages need no scope and only read: a routine may look something up too.
+    expect(toolKind(builtIn("product_help")).kind).toBe("read");
     // The computer's own background task is code work; the mission's (no scope) is the mission's.
     expect(toolKind(builtIn("start_task", "sandbox:run"))).toEqual({ kind: "internal", area: "code" });
     expect(toolKind(builtIn("start_task")).kind).toBe("mission");
@@ -224,13 +227,43 @@ describe("run policy table", () => {
       expect(decide(reportWoke, tool)).not.toBe("refuse");
     }
     expect(decide(reportWoke, builtIn("search_context", "memory:read"))).toBe("allow");
-    for (const tool of [builtIn("web_search"), builtIn("web_fetch"), builtIn("react"), builtIn("ask_user")])
+    for (const tool of [
+      builtIn("web_search"),
+      builtIn("web_fetch"),
+      builtIn("product_help"),
+      builtIn("react"),
+      builtIn("ask_user"),
+    ])
       expect(decide(fromApp, tool)).toBe("allow");
     expect(decide(fromApp, app("github_create_issue", "github:issues.write"))).toBe("approve");
     expect(toolPolicy(fromApp, builtIn("create_routine", "schedule:write"))).toEqual({
       action: "refuse",
       reason: REFUSALS.fedElsewhere,
     });
+  });
+
+  test("search_files is a read like read_file for every run at every level: no card where a webhook feeds the run, one where an app's message started it", () => {
+    const search = builtIn("search_files", "sandbox:files");
+    const read = builtIn("read_file", "sandbox:files");
+    expect(toolKind(search)).toEqual({ kind: "read" });
+    const webhookRoutine: RunAuthority = {
+      kind: "routine",
+      personId: null,
+      brief: { ...briefOf("act"), webhook: true },
+    };
+    const webhookWoke: RunAuthority = { ...reportWoke, brief: { ...briefOf("act"), webhook: true } } as RunAuthority;
+    const fromApp: RunAuthority = { kind: "unattended", personId: null, reason: "app", appId: "app_1" };
+    for (const authority of [person, unattended, routine("act"), reportWoke, webhookRoutine, webhookWoke, fromApp])
+      for (const level of ["risky", "never", "always"] as const)
+        expect(toolPolicy(authority, search, level)).toEqual(toolPolicy(authority, read, level));
+    for (const level of ["risky", "never"] as const) {
+      expect(toolPolicy(webhookRoutine, search, level).action).toBe("allow");
+      expect(toolPolicy(webhookWoke, search, level).action).toBe("allow");
+    }
+    for (const level of ["risky", "never", "always"] as const)
+      expect(toolPolicy(fromApp, search, level).action).toBe("approve");
+    // A command reading the same files still asks there: code is code.
+    expect(toolPolicy(webhookRoutine, builtIn("run_code", "sandbox:run"), "risky").action).toBe("approve");
   });
 
   test("the computer's own permission prompt is listed for every run; a mission's tools never for a routine", () => {
@@ -257,6 +290,12 @@ describe("run policy table", () => {
     expect(toolPolicy(routine("act"), write, "risky", false)).toEqual({ action: "approve" });
     expect(toolPolicy(routine("act"), write, "always", true)).toEqual({ action: "approve" });
     expect(toolPolicy(reportWoke, write, "risky", true)).toEqual({ action: "approve" });
+    // Fed by a plain webhook's calls (anyone holding its address wrote them): a person approves first, or its own job.
+    const hooked: RunAuthority = { kind: "routine", personId: null, brief: { ...briefOf("act"), webhook: true } };
+    expect(toolPolicy(hooked, write, "risky", true)).toEqual({ action: "approve" });
+    expect(toolPolicy(hooked, app("github_get_issue", "github:issues.read"), "risky", true)).toEqual({
+      action: "allow",
+    });
   });
 
   test("connected tools with built-in names keep their external policy", () => {
@@ -785,18 +824,21 @@ describe("the gateway applies the run policy", () => {
     expect(bridged.map((t) => t.name)).toContain("permission_prompt");
   });
 
-  test("a computer brain (Codex, Claude Code) gets the web through the bridge, beside the browser", async () => {
+  test("a computer brain (Codex, Claude Code) gets the web and the help pages through the bridge, beside the browser", async () => {
     await gatewaySetup();
     const { run } = await runAs("person");
     const gateway = createToolGateway({
-      sources: [createWebToolSource({ fetch: async () => new Response(""), resolveHost: async () => [] })],
+      sources: [
+        createWebToolSource({ fetch: async () => new Response(""), resolveHost: async () => [] }),
+        createProductHelpToolSource("cloud"),
+      ],
     });
     const bridged = await bridgeToolsFor(
       { db: f.db, pubsub: f.pubsub, tools: gateway },
       { orgId: f.org.id, agentId: f.agent.id, runId: run.id, machineId: crypto.randomUUID() },
     );
     // `image_search` is the web's too (ADR 0196 §8): pictures found for a live file.
-    expect(bridged.map((t) => t.name).sort()).toEqual(["image_search", "web_fetch", "web_search"]);
+    expect(bridged.map((t) => t.name).sort()).toEqual(["image_search", "product_help", "web_fetch", "web_search"]);
   });
 
   test("the bridge lists exactly what the model loop does, why included", async () => {

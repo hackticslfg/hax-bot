@@ -10,7 +10,7 @@ describe("Agents", () => {
   test("the team's rows while it loads, a failed load with Try again, never the first agent's invitation", () => {
     const screen = src("agents/AgentsScreen.tsx");
     const skeleton = screen.indexOf("<SkeletonList rows={4} />");
-    const failed = screen.indexOf("<LoadFailed onRetry={() => void directory.refetch()} />");
+    const failed = screen.indexOf('<LoadFailed onRetry={() => void directory.refetch()} size="page" />');
     const first = screen.indexOf('place="agents"');
     expect(skeleton).toBeGreaterThan(-1);
     expect(failed).toBeGreaterThan(skeleton);
@@ -68,13 +68,12 @@ describe("an agent's profile", () => {
     expect(screen.indexOf("{forYou.data ? (")).toBeLessThan(screen.indexOf("mobile.intentAgents.did.empty"));
   });
 
-  test("the message field and Ask for access open a conversation it knows at once, else wait and take no second tap", () => {
+  test("Ask for access opens a conversation it knows at once, else waits and takes no second tap", () => {
     const screen = src("agents/AgentProfileScreen.tsx");
     expect(screen).toContain("if (opening) return;");
     expect(screen).toContain("const known = dms.data?.find(");
     expect(screen).toMatch(/if \(known\) \{\s+router\.push\(chatHref\(known\.channelId\)\);/);
     expect(screen.match(/loading=\{opening\}/g)).toHaveLength(1);
-    expect(screen).toContain("busy={opening}");
     expect(screen).toContain(".finally(() => setOpening(false));");
   });
 
@@ -134,7 +133,7 @@ describe("saving forms", () => {
     expect(edit).not.toContain("usePreventRemove");
     const sector = src("team/SectorScreen.tsx");
     expect(sector).toContain("busy={action.isPending}");
-    expect(sector).toContain("<LoadFailed onRetry={() => void groups.refetch()} />");
+    expect(sector).toContain('<LoadFailed onRetry={() => void groups.refetch()} size="page" />');
     expect(sector).not.toContain("<EmptyState");
   });
 
@@ -143,7 +142,8 @@ describe("saving forms", () => {
     // One toast for the result, one for a failure.
     expect(setup.match(/toast\(\{/g)).toHaveLength(2);
     expect(setup).toContain('...(rest.length > 0 ? { subtitle: rest.join(" ") } : {}),');
-    expect(setup).toMatch(/loading=\{busy\}\s+disabled=\{chosen\.length === 0\}/);
+    // It waits too while the preview of another AI is on its way.
+    expect(setup).toMatch(/loading=\{busy\}\s+disabled=\{chosen\.length === 0 \|\| preview\.isPlaceholderData\}/);
   });
 
   test("a device code's Copied says Copy again after a moment, with a tap of success; Start spins in place", () => {
@@ -157,12 +157,12 @@ describe("saving forms", () => {
   });
 
   test("Next goes on to the next field, the keyboard up between them", () => {
+    // The new agent's card: Next on its name goes on to what it will do (its @ follows the name, ADR 0164).
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toMatch(
-      /returnKeyType="next"\s+submitBehavior="submit"\s+onSubmitEditing=\{\(\) => \{\s+toHandle\.current = true;\s+nameDone\(\);/,
+      /returnKeyType="next"\s+submitBehavior="submit"\s+onSubmitEditing=\{\(\) => \{\s+nameDone\(\);\s+whatField\.current\?\.focus\(\);/,
     );
-    expect(create).toContain("handleField.current?.focus();");
-    expect(create).toContain("ref={handleField}");
+    expect(create).toContain("ref={whatField}");
     expect(src("agents/HandleInput.tsx")).toContain("ref={ref}");
     const suggest = src("members/SuggestPerson.tsx");
     expect(suggest).toMatch(/returnKeyType="next"\s+submitBehavior="submit"/);
@@ -182,9 +182,13 @@ describe("members", () => {
     expect(src("members/JoinRequestsScreen.tsx")).toContain("<LoadFailed");
   });
 
-  test("Remove and Leave confirm at once: what goes with the person is read as the row's menu opens", () => {
+  test("Remove and Leave confirm at once: what goes with the person is read as the finger lands on the row's menu", () => {
     const page = src("members/MembersPage.tsx");
-    expect(page).toContain("if (removes) void qc.prefetchQuery(removalQuery(api, orgId, m.userId));");
+    expect(page).toContain(
+      "const willOpen = useLatest((m: Person) => void qc.prefetchQuery(removalQuery(api, orgId, m.userId)));",
+    );
+    expect(page).toContain("...(removable ? { onOpen: () => onOpen(m) } : {}),");
+    expect(src("../ui/Grouped.tsx")).toContain("{...(actions.onOpen ? { onTouchStart: actions.onOpen } : {})}");
     expect(page).toContain("preview = await qc.fetchQuery(removalQuery(api, orgId, m.userId));");
     expect(page).not.toContain("staleTime: 0");
   });
@@ -225,6 +229,8 @@ describe("the agents' pages on the phone's standards", () => {
     const brakes = src("agents/BrakesSection.tsx");
     expect(brakes).toContain("multi: true,");
     expect(brakes).not.toContain("toggle={b.callAgentIds.includes(a.id)}");
+    // Several to choose: a checkbox per agent on Android, never a radio that says only one is taken.
+    expect(src("agents/AgentChooseScreen.tsx")).toMatch(/checked=\{picked\.has\(a\.id\)\}\s*many=\{pick\.multi\}/);
     // Each opener closes its choice when it goes away, so a stale form never hears a pick.
     for (const file of ["agents/ReportsToSection.tsx", "agents/BrakesSection.tsx", "agents/LookPicker.tsx"])
       expect(src(file)).toMatch(/useEffect\(\(\) => \(\) => close\w+\(\), \[\]\);/);
@@ -233,14 +239,20 @@ describe("the agents' pages on the phone's standards", () => {
     expect(roleWho).not.toContain("pickOne(");
   });
 
+  test("Reports to's one row says its name: the gap of a group without a header, as Settings' lone groups", () => {
+    const reports = src("agents/ReportsToSection.tsx");
+    expect(reports).toContain("<Gap />");
+    expect(reports).not.toContain("GroupedHeader");
+    expect(src("settings/parts.tsx")).not.toContain("HeaderRoom");
+  });
+
   test("states: the rows' shape while loading, a failed load with Try again, never a bare spinner or a blank page", () => {
     const steps = src("agents/setup/SetupStepScreen.tsx");
     expect(steps).not.toContain("ActivityIndicator");
     expect(steps.match(/<Bones \/>/g)).toHaveLength(3);
     const team = src("team/TeamScreen.tsx");
     expect(team).toContain("<SkeletonList rows={4} />");
-    expect(team).toContain("<LoadFailed onRetry={() => void team.refetch()} />");
-    expect(src("agents/ProposalsScreen.tsx")).toContain("{proposals.isPending ? <SkeletonList rows={3} /> : null}");
+    expect(team).toContain('<LoadFailed onRetry={() => void team.refetch()} size="page" />');
     expect(src("team/SectorScreen.tsx")).not.toContain("ActivityIndicator");
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toContain("{proposal.isPending ? (");
@@ -275,8 +287,13 @@ describe("the agents' pages on the phone's standards", () => {
     expect(imp).not.toContain("<Toggle");
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toMatch(/label=\{t\("approval\.refuse"\)\}\s+danger/);
-    // Back and Continue pinned under the step's scroll in the app's bottom bar, as a settings page's one action.
-    expect(create).toContain("<BottomBar bottom={insets.bottom}>");
+    // Back and Continue pinned under the step's scroll in the app's bottom bar, as a settings page's one action. The
+    // keyboard's padding raises it by the keyboard's whole height (measured where the view sits, under Android's opaque
+    // bar): Android's snackbar keeps over it there too.
+    expect(create).toContain(
+      '<KeyboardAvoidingView behavior="padding" automaticOffset={Platform.OS === "android"} style={styles.fill}>',
+    );
+    expect(create).toContain("<BottomBar bottom={insets.bottom} ridesKeyboard>");
     expect(src("agents/LookPicker.tsx")).not.toContain("export function LookPicker(");
     // The fields are only ever rows of a grouped list: no loose bordered look-alike left behind.
     for (const field of ["agents/RoleInput.tsx", "agents/HandleInput.tsx"])

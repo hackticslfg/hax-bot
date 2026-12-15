@@ -1,5 +1,6 @@
-import { type ArtifactDetail, useApi } from "@agenteschat/client";
+import { type ArtifactDetail, keys, useApi } from "@agenteschat/client";
 import { relativeDay } from "@agenteschat/client/lib/format";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking } from "react-native";
@@ -8,10 +9,12 @@ import { router } from "@/ui/navigation";
 import { useOrgId, useWhen } from "../shared/hooks";
 import { whenKind } from "../shared/logic";
 import { successHaptic } from "../shared/parts";
-import { openInDrive, saveToPhotos, shareFile } from "./source";
+import { saveDownload } from "./download";
+import type { FileRef } from "./logic";
+import { downloadFile, localCopy, openInDrive, saveToPhotos, shareFile } from "./source";
 
 /**
- * Compartilhar (who sees it and its link, ADR 0157), Enviar cópia (the system's share sheet with the file), Salvar
+ * Baixar (a local copy in Files), Compartilhar (who sees it and its link, ADR 0157), Enviar cópia (the system's share sheet with the file), Salvar
  * em Fotos and Ver no Drive for one file, with their toasts; one at a time. The file screen and the picture viewer
  * both use these, under the same words and icons.
  */
@@ -20,7 +23,38 @@ export function useFileActions(detail: ArtifactDetail | undefined) {
   const api = useApi();
   const orgId = useOrgId();
   const toast = useToast();
-  const [busy, setBusy] = useState<"share" | "photos" | null>(null);
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<"download" | "share" | "photos" | null>(null);
+
+  const download = async (ref: FileRef | undefined = detail) => {
+    if (busy || !ref) return;
+    setBusy("download");
+    try {
+      const saved = await saveDownload(
+        async () => {
+          // A long press can beat the tile's request. Join it at the exact version named by the message.
+          const file =
+            detail ??
+            (await qc.ensureQueryData({
+              queryKey: keys.artifact(orgId, ref.id, ref.version),
+              queryFn: () => api.artifacts.get(orgId, ref.id, ref.version),
+            }));
+          if (!file) throw new Error("File unavailable");
+          return localCopy(api, orgId, file);
+        },
+        downloadFile,
+        () => toast({ title: t("mobile.settings.import.preparing"), icon: "down" }),
+      );
+      if (saved) {
+        successHaptic();
+        toast({ title: t("common.saved") });
+      }
+    } catch {
+      toast({ title: t("mobile.settings.import.failed"), icon: "x" });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const share = async () => {
     if (!detail || busy) return;
@@ -64,7 +98,7 @@ export function useFileActions(detail: ArtifactDetail | undefined) {
     if (detail) router.push({ pathname: "/file-share", params: { id: detail.id } });
   };
 
-  return { share, shareSheet, savePhotos, drive, busy };
+  return { download, share, shareSheet, savePhotos, drive, busy };
 }
 
 /** "hoje 10:03", "ontem 18:20", "12 de out. 09:15": when the file was saved. */

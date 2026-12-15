@@ -1,6 +1,7 @@
 import type { DeviceJoinRequest } from "@agenteschat/client";
 import { defaultLinkAudience, joinFacts, joinLends } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { newName } from "@agenteschat/client/lib/format";
 import { computerKind } from "@agenteschat/client/lib/machines";
 import {
   Button,
@@ -44,14 +45,14 @@ export function RenameDeviceDialog({
     setValue(name);
     setError(null);
   }, [open, name]);
-  const clean = value.trim();
+  const clean = newName(value, name);
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={t("devices.renameTitle")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         onSubmit={(e) => {
@@ -122,7 +123,7 @@ export function RemoveDeviceDialog({
             : t(phone ? "devices.forgetText" : "devices.removeText")
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -238,7 +239,6 @@ export function JoinRequestDialog({ request, onClose }: { request: DeviceJoinReq
             : ""
       }
       closeLabel={t("common.close")}
-      width={520}
     >
       {joined ? (
         <Joined joined={joined} server={false} onClose={onClose} />
@@ -291,7 +291,10 @@ export function Joined({
           </span>
         </div>
         <ComputerShareSwitch machineId={joined.machineId} server={server} />
-        <p className="small muted">
+      </DialogBody>
+      {/* Its page beside Done, on the footer's line: not a row of its own under the switch. */}
+      <DialogFooter
+        note={
           <Link
             to="/org/$orgId/settings/devices/$deviceId"
             params={{ orgId: org.id, deviceId: joined.machineId }}
@@ -300,9 +303,8 @@ export function Joined({
           >
             {t("devices.link.openPage")}
           </Link>
-        </p>
-      </DialogBody>
-      <DialogFooter>
+        }
+      >
         <Button variant="primary" onClick={onClose}>
           {t("devices.done")}
         </Button>

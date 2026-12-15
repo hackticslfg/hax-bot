@@ -14,7 +14,7 @@ import {
   widgetTileVars,
   widgetTones,
 } from "../src";
-import { chartBlockToWidgetSpec, type WidgetSpec } from "../src/widgets/spec";
+import { chartBlockToWidgetSpec, WIDGET_KINDS, type WidgetSpec } from "../src/widgets/spec";
 
 afterEach(() => cleanup());
 
@@ -35,19 +35,26 @@ const tipOf = (root: ParentNode) => {
   return tip?.getAttribute("data-on") === "true" ? tip.textContent : null;
 };
 
-const card = (spec: WidgetSpec | null, over: Partial<Parameters<typeof WidgetCard>[0]> = {}) =>
+/** `width`: the card in a frame that wide, as a board's cell holds it, where the geometry check lays it out. */
+const card = (spec: WidgetSpec | null, over: Partial<Parameters<typeof WidgetCard>[0]> = {}, width?: number) =>
   render(
     <WidgetCard
       title="Vendas hoje"
       spec={spec}
       status="ok"
       color="amber"
-      size={{ w: 2, h: 1 }}
+      size={{ w: 4, h: 2 }}
       locale="pt-BR"
-      footer={<span>Theo · há 12 min · a cada hora</span>}
+      agent={{ face: <span className="face">T</span>, name: "Theo" }}
+      when="há 12 min"
+      working={{ building: "montando…", updating: "atualizando…" }}
+      words={WORDS}
       {...over}
     />,
+    width ? { wrapper: ({ children }) => <div style={{ width }}>{children}</div> } : {},
   );
+
+const WORDS = { went: (pct: string) => `${pct} seguiram`, fewer: "menos", more: "mais" };
 
 describe("the widget's numbers (ADR 0135)", () => {
   test("in the reader's language: grouped, fractions only for small numbers, the unit where the chat puts it", () => {
@@ -63,7 +70,7 @@ describe("the widget's numbers (ADR 0135)", () => {
 });
 
 describe("a widget's body, by kind", () => {
-  test("a number: its prefix, the value in the app's bold tabular style, how it moved, the note and the trend", () => {
+  test("a number: its prefix, the value in the app's bold tabular style, how it moved on its own line, the trend; the note in the agent's balloon", () => {
     const { container } = card({
       kind: "kpi",
       value: 18420,
@@ -76,7 +83,9 @@ describe("a widget's body, by kind", () => {
     expect(num?.textContent).toBe("R$18.420");
     expect(num?.querySelector(".wk-num__pre")?.textContent).toBe("R$");
     expect(container.querySelector(".wk-up")?.textContent).toBe("+12%");
-    expect(container.querySelector(".wk-sub")?.textContent).toBe("+12% vs. ontem até agora");
+    expect(container.querySelector(".wk-delta")?.textContent).toBe("+12%");
+    expect(container.querySelector(".wg__body")?.textContent).not.toContain("vs. ontem");
+    expect(container.querySelector(".wg__line")?.textContent).toBe("vs. ontem até agora");
     expect(container.querySelector(".wk-spark")).toBeTruthy();
     // Down is the attention tone, whatever the sign says.
     cleanup();
@@ -92,15 +101,36 @@ describe("a widget's body, by kind", () => {
     expect(card({ kind: "kpi", value: 5, prefix: "$" }).container.querySelector(".wk-num__mark")).toBeNull();
   });
 
-  test("a number's trend runs edge to edge at the card's bottom, under the footer", () => {
-    const { container } = card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5] });
+  test("a number's trend takes the card's free height; its dither is cut on the curve; its last point ringed", () => {
+    const { container } = withWidth(300, () => card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }));
+    const spark = container.querySelector(".wg__bleed .wk-spark") as HTMLElement;
+    // As tall as its room (the card's free height), 40 at least: no height of its own.
+    expect(spark.style.minHeight).toBe("40px");
+    expect(spark.style.height).toBe("");
+    // The dither starts in the line's own cell and its canvas is cut on the curve, level out to the card's sides.
+    const clip = spark.querySelector(".ac-dline__area")?.getAttribute("style") ?? "";
+    expect(clip).toContain("clip-path");
+    expect(clip).toContain("path(");
+    expect(clip).toContain("M0,");
+    expect(clip).toContain("L300,40 L0,40 Z");
+    // The last point's square stands out of the line in a ring of the card's color.
+    expect(spark.querySelector("svg rect.ac-dline__on")).toBeTruthy();
+  });
+
+  test("a number's trend runs edge to edge under what the agent says, down to the card's end", () => {
+    const { container } = card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5], note: "Subiu." });
     const article = container.querySelector("article") as HTMLElement;
     expect(article.getAttribute("data-kind")).toBe("kpi");
-    // Not in the padded body: after the footer, in its own clipped strip.
+    // Not in the padded body: its own strip after the agent's balloon, the card's last.
     expect(article.querySelector(".wg__body .wk-spark")).toBeNull();
     const bleed = article.querySelector(".wg__bleed");
     expect(bleed?.querySelector(".wk-spark")).toBeTruthy();
-    expect(bleed?.previousElementSibling?.classList.contains("wg__foot")).toBe(true);
+    expect(bleed?.previousElementSibling?.classList.contains("wg__say")).toBe(true);
+    expect(article.lastElementChild).toBe(bleed);
+    // With nothing to say, the agent's face and name after it.
+    cleanup();
+    const quiet = card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }).container.querySelector("article");
+    expect(quiet?.querySelector(".wg__bleed")?.nextElementSibling?.classList.contains("wg__rest")).toBe(true);
     // Alone (the chat's own renderers), the body still draws it.
     cleanup();
     const alone = render(
@@ -108,7 +138,7 @@ describe("a widget's body, by kind", () => {
         spec={{ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }}
         status="ok"
         color="sky"
-        size={{ w: 1, h: 1 }}
+        size={{ w: 2, h: 2 }}
         locale="en"
       />,
     );
@@ -118,7 +148,7 @@ describe("a widget's body, by kind", () => {
     expect(card({ kind: "kpi", value: 7 }).container.querySelector(".wg__bleed")).toBeNull();
   });
 
-  test("bars read only their numbers; the unit is one tag above them and the note a caption under them", () => {
+  test("bars read only their numbers; the unit is one quiet word above them and the note in the agent's foot", () => {
     const { container } = card({
       kind: "bars",
       labels: ["Theo", "Atlas", "Ada"],
@@ -128,9 +158,25 @@ describe("a widget's body, by kind", () => {
     });
     expect(container.querySelector(".wk-cap")?.textContent).toBe("rodadas por dia");
     expect([...container.querySelectorAll(".wk-bar__v")].map((v) => v.textContent)).toEqual(["48", "1.240", "0"]);
-    const note = container.querySelector(".wk-note");
-    expect(note?.textContent).toBe("Ada não tem rotina, mas carrega 35 issues abertas.");
-    expect(note?.classList.contains("wk-clamp")).toBe(true);
+    expect(container.querySelector(".wk-note")).toBeNull();
+    const line = container.querySelector(".wg__line");
+    expect(line?.textContent).toBe("Ada não tem rotina, mas carrega 35 issues abertas.");
+    // Ended in "…" when the card is too narrow: the whole sentence on hover.
+    expect(container.querySelector(".wg__saybub")?.getAttribute("title")).toBe(
+      "Ada não tem rotina, mas carrega 35 issues abertas.",
+    );
+    // A preview (the body alone) keeps it as a caption under the chart.
+    cleanup();
+    const alone = render(
+      <WidgetBody
+        spec={{ kind: "bars", labels: ["A"], values: [1], note: "Só um." }}
+        status="ok"
+        color="sky"
+        size={{ w: 4, h: 2 }}
+        locale="pt-BR"
+      />,
+    );
+    expect(alone.container.querySelector(".wk-note")?.textContent).toBe("Só um.");
     // The unit still reads in each bar's tip.
     cleanup();
     const tipped = withWidth(300, () =>
@@ -140,18 +186,35 @@ describe("a widget's body, by kind", () => {
     expect(tipOf(tipped.container)).toBe("Theo: 48 rodadas por dia");
   });
 
-  test("the agent's face leads the title when given", () => {
-    const { container } = card({ kind: "kpi", value: 1 }, { face: <span className="face">T</span> });
+  test("the head: the title and when its data was read; the balloon: the agent's face and what it says", () => {
+    const { container } = card({ kind: "kpi", value: 1, note: "Estável desde as 13h." });
     const head = container.querySelector(".wg__head");
-    expect(head?.firstElementChild?.classList.contains("wg__face")).toBe(true);
-    expect(head?.querySelector(".wg__face .face")).toBeTruthy();
+    expect(head?.querySelector(".wg__title")?.textContent).toBe("Vendas hoje");
+    expect(head?.querySelector(".wg__time")?.textContent).toBe("há 12 min");
+    expect(head?.querySelector(".face")).toBeNull();
+    const say = container.querySelector(".wg__say");
+    expect(say?.querySelector(".wg__saybub > .wg__sayface .face")?.textContent).toBe("T");
+    expect(say?.querySelector(".wg__line")?.textContent).toBe("Estável desde as 13h.");
+    // Its name to a screen reader, before its words: the face shows who on the card.
+    expect(say?.querySelector(".ac-visually-hidden")?.textContent).toBe("Theo: ");
+    // Right after the number: no foot under it.
+    expect(container.querySelector(".wg__body")?.nextElementSibling).toBe(say);
+    expect(container.querySelector(".wg__foot")).toBeNull();
+    // Without a note its face and its name close the card.
+    cleanup();
+    const quiet = card({ kind: "kpi", value: 1 }).container;
+    expect(quiet.querySelector(".wg__say")).toBeNull();
+    expect(quiet.querySelector(".wg__rest .wg__sayface .face")?.textContent).toBe("T");
+    expect(quiet.querySelector(".wg__rest .wg__name")?.textContent).toBe("Theo");
+    expect(quiet.querySelector("article")?.lastElementChild?.classList.contains("wg__rest")).toBe(true);
   });
 
-  test("a goal: its share, the track filled that far, its line and its note", () => {
+  test("a goal: its share, the track filled that far, its line; its note in the foot", () => {
     const { container } = card({ kind: "goal", pct: 62, line: "R$ 248 mil de R$ 400 mil", note: "Bate no dia 27." });
     expect(container.querySelector(".wk-num")?.textContent).toBe("62%");
     expect((container.querySelector(".wk-goal__fill") as HTMLElement).style.width).toBe("62%");
-    expect(container.querySelector(".wk-sub")?.textContent).toBe("R$ 248 mil de R$ 400 milBate no dia 27.");
+    expect(container.querySelector(".wk-sub")?.textContent).toBe("R$ 248 mil de R$ 400 mil");
+    expect(container.querySelector(".wg__line")?.textContent).toBe("Bate no dia 27.");
   });
 
   test("bars: one per label with its value, the alert's bar called out, the tallest full height", () => {
@@ -173,7 +236,7 @@ describe("a widget's body, by kind", () => {
     ]);
   });
 
-  test("a line: the dither line, its labels and its note", () => {
+  test("a line: the dither line and its labels; its note in the foot", () => {
     const { container } = card({
       kind: "line",
       labels: ["qua", "qui", "sex", "sáb", "dom", "seg", "ter"],
@@ -182,7 +245,7 @@ describe("a widget's body, by kind", () => {
     });
     expect(container.querySelector(".wk-line")).toBeTruthy();
     expect(container.querySelectorAll(".wk-axis span")).toHaveLength(7);
-    expect(container.querySelector(".wk-note")?.textContent).toBe("3,9 min no último · −36%");
+    expect(container.querySelector(".wg__line")?.textContent).toBe("3,9 min no último · −36%");
   });
 
   test("a list: each row with its word, in its tone; a summary: its sentences", () => {
@@ -221,9 +284,156 @@ describe("a widget's body, by kind", () => {
     );
     if (!read) throw new Error("not a chart");
     const { container } = render(
-      <WidgetBody spec={read.spec} status="ok" color="sky" size={{ w: 2, h: 1 }} locale="pt-BR" />,
+      <WidgetBody spec={read.spec} status="ok" color="sky" size={{ w: 4, h: 2 }} locale="pt-BR" />,
     );
     expect([...container.querySelectorAll(".wk-bar__v")].map((v) => v.textContent)).toEqual(["41", "26"]);
+  });
+});
+
+describe("the newer kinds (ADR 0135 §21)", () => {
+  test("stats: each number with its name, its prefix, its move and its trend", () => {
+    const { container } = card({
+      kind: "stats",
+      items: [
+        { label: "Visitantes", value: 5295, delta: { text: "−50,5%", up: false }, spark: [9, 7, 5] },
+        { label: "Receita", value: 1800, prefix: "R$", delta: { text: "+3%", up: true } },
+      ],
+      note: "A campanha acabou dia 22.",
+    });
+    const stats = [...container.querySelectorAll(".wk-stat")];
+    expect(stats.map((x) => x.querySelector(".wk-stat__l")?.textContent)).toEqual(["Visitantes", "Receita"]);
+    expect(stats.map((x) => x.querySelector(".wk-stat__v")?.textContent)).toEqual(["5.295", "R$1.800"]);
+    expect(stats[0]?.querySelector(".wk-down")?.textContent).toBe("−50,5%");
+    expect(stats[1]?.querySelector(".wk-up")?.textContent).toBe("+3%");
+    expect(stats[0]?.querySelector(".wk-stat__spark")).toBeTruthy();
+    expect(stats[1]?.querySelector(".wk-stat__spark")).toBeNull();
+    expect((container.querySelector(".wk-stats") as HTMLElement).style.getPropertyValue("--n")).toBe("2");
+    expect(container.querySelector(".wg__line")?.textContent).toBe("A campanha acabou dia 22.");
+  });
+
+  test("rank: name, bar, move and number in their columns; the biggest bar full, the unit once", () => {
+    const { container } = card({
+      kind: "rank",
+      rows: [
+        { label: "Direto", value: 7867 },
+        { label: "YouTube", value: 506, delta: { text: "+18%", up: true } },
+        { label: "Instagram", value: 0 },
+      ],
+      unit: "sessões",
+    });
+    expect(container.querySelector(".wk-rank__unit")?.textContent).toBe("sessões");
+    const rows = [...container.querySelectorAll(".wk-rank li")];
+    expect(rows.map((r) => r.querySelector(".wk-rank__v")?.textContent)).toEqual(["7.867", "506", "0"]);
+    expect(rows.map((r) => r.children.length)).toEqual([4, 4, 4]);
+    const width = (i: number) => (rows[i]?.querySelector(".wk-rank__bar > span") as HTMLElement | null)?.style.width;
+    expect(width(0)).toBe("100%");
+    // A row that has nothing still shows a sliver, never nothing.
+    expect(width(2)).toBe("1.2%");
+    expect(rows[1]?.querySelector(".wk-rank__d .wk-up")?.textContent).toBe("+18%");
+  });
+
+  test("rank, worst case: a long name and wide figures on a whole-width card of a 320 phone, the name whole", () => {
+    // 288px: the card on a 320 phone's page. There the bar goes under the name and the move goes (a container query),
+    // or the figures squeeze the name to a few letters a line: the geometry check lays this out.
+    const name = "/um_caminho_sem_nenhuma_quebra_bem_mais_largo_que_o_cartão";
+    const { container } = card(
+      {
+        kind: "rank",
+        rows: [
+          { label: name, value: 98765432, delta: { text: "−1.000%", up: false } },
+          { label: "Loja online, região Nordeste", value: 1234567, delta: { text: "+12%", up: true } },
+        ],
+        unit: "sessões por dia no site inteiro",
+      },
+      {},
+      288,
+    );
+    const rows = [...container.querySelectorAll(".wk-rank li")];
+    expect(rows.map((r) => r.querySelector(".wk-rank__l")?.textContent)).toEqual([
+      name,
+      "Loja online, região Nordeste",
+    ]);
+    expect(rows.map((r) => r.querySelector(".wk-rank__v")?.textContent)).toEqual(["98.765.432", "1.234.567"]);
+  });
+
+  test("days: a column per week from Monday, a cell per day, the last one outlined, months and the key in words", () => {
+    // Wednesday 2026-12-02 and the 9 days before it: Monday 23 Nov to Wednesday 2 Dec.
+    const { container } = card({
+      kind: "days",
+      end: "2026-12-02",
+      values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    const cells = [...container.querySelectorAll(".wk-days__c")];
+    // Monday first: no empty cell before the first day, two weeks.
+    expect(cells).toHaveLength(10);
+    expect((container.querySelector(".wk-days") as HTMLElement).style.getPropertyValue("--weeks")).toBe("2");
+    expect(cells[0]?.getAttribute("data-l")).toBe("-1");
+    expect(cells[9]?.getAttribute("data-l")).toBe("0");
+    expect(cells[9]?.hasAttribute("data-today")).toBe(true);
+    // A month is named over its first week (its Monday in its first seven days) and over the first column.
+    expect([...container.querySelectorAll(".wk-days__months span")].map((m) => m.textContent)).toEqual(["nov"]);
+    expect(container.querySelectorAll(".wk-days__wd")).toHaveLength(4);
+    expect(container.querySelector(".wk-days__key")?.textContent).toBe("menosmais");
+  });
+
+  test("status: a row per service, its checks as ticks, its state in words; one grid for all rows", () => {
+    const { container } = card({
+      kind: "status",
+      rows: [
+        { label: "API", state: "ok", value: "99,98%", checks: [1, 1, 1] },
+        { label: "Fila de e-mails", state: "warn", value: "lenta há 40 min", checks: [1, 0.5, 0] },
+      ],
+    });
+    const rows = [...container.querySelectorAll(".wk-status li")];
+    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["ok", "warn"]);
+    expect(rows.map((r) => r.querySelector(".wk-status__v")?.textContent)).toEqual(["99,98%", "lenta há 40 min"]);
+    expect([...(rows[1]?.querySelectorAll(".wk-status__ticks i") ?? [])].map((i) => i.getAttribute("data-c"))).toEqual([
+      "ok",
+      "slow",
+      "down",
+    ]);
+  });
+
+  test("funnel: each bar the first step's width, the kept part and the part this step lost; the share that went on", () => {
+    const { container } = card({
+      kind: "funnel",
+      steps: [
+        { label: "Visitaram", value: 1000 },
+        { label: "Criaram conta", value: 120 },
+        { label: "Assinaram", value: 60 },
+      ],
+    });
+    const rows = [...container.querySelectorAll(".wk-funnel li")];
+    expect(rows.map((r) => r.querySelector(".wk-funnel__v")?.textContent)).toEqual(["1.000", "120", "60"]);
+    expect(rows[0]?.querySelector(".wk-funnel__p")).toBeNull();
+    expect(rows[1]?.querySelector(".wk-funnel__p")?.textContent).toBe("12% seguiram");
+    expect(rows[2]?.querySelector(".wk-funnel__p")?.textContent).toBe("50% seguiram");
+    const kept = (i: number) => (rows[i]?.querySelector(".wk-funnel__kept") as HTMLElement | null)?.style.width;
+    const lost = (i: number) => (rows[i]?.querySelector(".wk-funnel__lost") as HTMLElement | null)?.style.width;
+    expect(kept(0)).toBe("100%");
+    expect(lost(0)).toBeUndefined();
+    expect(kept(1)).toBe("12%");
+    expect(lost(1)).toBe("88%");
+    expect(lost(2)).toBe("6%");
+  });
+
+  test("share: the bar cut in the parts' sizes, densest first, and each part's share", () => {
+    const { container } = card({
+      kind: "share",
+      parts: [
+        { label: "Time", value: 41 },
+        { label: "Pessoal", value: 33 },
+        { label: "Grátis", value: 26 },
+      ],
+    });
+    const segs = [...container.querySelectorAll(".wk-share__seg")] as HTMLElement[];
+    expect(segs.map((x) => x.style.flexGrow)).toEqual(["41", "33", "26"]);
+    expect(segs[0]?.style.background).not.toBe(segs[1]?.style.background);
+    expect([...container.querySelectorAll(".wk-share__legend b")].map((b) => b.textContent)).toEqual([
+      "41%",
+      "33%",
+      "26%",
+    ]);
   });
 });
 
@@ -314,36 +524,42 @@ describe("a widget's charts answer the pointer, a tap and the keys, as the chat'
 });
 
 describe("a widget's states", () => {
-  test("being built: the agent's dither and what it is doing; no data yet", () => {
-    const { container, getByRole } = card(null, {
-      status: "building",
-      buildingText: "Theo está montando o widget e a rotina que vai atualizar…",
-    });
+  test("being built: the agent's dither wave alone; its balloon says it, with the face it was given (in its aura)", () => {
+    const { container, getByRole } = card(null, { status: "building" });
     expect(container.querySelector(".wk-build__dither")).toBeTruthy();
-    expect(container.querySelector(".wk-build p")?.textContent).toBe(
-      "Theo está montando o widget e a rotina que vai atualizar…",
-    );
+    expect(container.querySelector(".wk-build p")).toBeNull();
     const article = getByRole("article", { name: "Vendas hoje" });
     expect(article.getAttribute("data-state")).toBe("building");
     expect(article.getAttribute("aria-busy")).toBe("true");
+    const foot = getByRole("status");
+    expect(foot.querySelector(".wg__line")?.textContent).toBe("montando…");
+    expect(foot.querySelector(".wg__sayface > .face")).toBeTruthy();
+    // The step opens the balloon with a capital (its words are written to follow a name).
+    expect(foot.getAttribute("data-busy")).toBe("true");
+    // No time yet, and what the agent is doing when it is known.
+    expect(container.querySelector(".wg__time")).toBeNull();
+    cleanup();
+    const step = card(null, { status: "building", step: "lendo o Stripe" }).getByRole("status");
+    expect(step.querySelector(".wg__line")?.textContent).toBe("lendo o Stripe");
   });
 
-  test("updating keeps the last data under the sweep; failed keeps it, greyed; new data flashes once", async () => {
-    const spec: WidgetSpec = { kind: "kpi", value: 100 };
-    const view = card(spec, { status: "updating" });
+  test("updating keeps the last data readable; failed keeps it, greyed; new data flashes once", async () => {
+    const spec: WidgetSpec = { kind: "kpi", value: 100, note: "Estável." };
+    const view = card(spec, { status: "updating", step: "lendo o GitHub" });
     const article = view.getByRole("article", { name: "Vendas hoje" });
     expect(article.getAttribute("data-state")).toBe("updating");
-    expect(article.querySelector(".wg__sweep")).toBeTruthy();
+    expect(article.querySelector(".wg__sweep")).toBeNull();
     expect(article.querySelector(".wk-num")?.textContent).toBe("100");
+    expect(view.getByRole("status").querySelector(".wg__line")?.textContent).toBe("lendo o GitHub");
     view.rerender(
       <WidgetCard
         title="Vendas hoje"
         spec={{ kind: "kpi", value: 140 }}
         status="ok"
         color="amber"
-        size={{ w: 2, h: 1 }}
+        size={{ w: 4, h: 2 }}
         locale="pt-BR"
-        footer={null}
+        agent={{ face: <span>T</span>, name: "Theo" }}
       />,
     );
     await act(async () => {});
@@ -355,14 +571,86 @@ describe("a widget's states", () => {
         spec={{ kind: "kpi", value: 140 }}
         status="failed"
         color="amber"
-        size={{ w: 2, h: 1 }}
+        size={{ w: 4, h: 2 }}
         locale="pt-BR"
-        footer={<span className="wg__warn">Não atualizou</span>}
+        agent={{ face: <span>T</span>, name: "Theo" }}
+        failure={{ line: "Não consegui atualizar" }}
       />,
     );
     expect(article.getAttribute("data-state")).toBe("failed");
     expect(article.querySelector(".wk-num")).toBeTruthy();
-    expect(article.querySelector(".wg__foot")?.textContent).toBe("Não atualizou");
+    // Its agent says it in its balloon (ADR 0135 §22), in place of its note; no foot.
+    expect(article.querySelector(".wg__say .wg__line")?.textContent).toBe("Não consegui atualizar");
+    expect(article.querySelector(".wg__foot--note")).toBeNull();
+    expect(article.querySelector(".wg__rest")).toBeNull();
+  });
+
+  test("a failure: one short line in the agent's balloon, the reason on hover, the way out beside it", () => {
+    const reason =
+      "O Stripe continua sem acesso para mim: precisa ser reconectado e um admin precisa ativar as ferramentas.";
+    let resolved = 0;
+    const view = card(
+      { kind: "kpi", value: 55203, note: "Estável." },
+      {
+        status: "failed",
+        failure: {
+          line: "Não consegui atualizar",
+          detail: reason,
+          action: (
+            <button type="button" onClick={() => resolved++}>
+              Resolver
+            </button>
+          ),
+        },
+      },
+    );
+    const say = view.getByRole("status");
+    expect(say.classList.contains("wg__say")).toBe(true);
+    // The short line, never the reason's paragraph; the whole reason only as the balloon's hover text.
+    expect(say.querySelector(".wg__line")?.textContent).toBe("Não consegui atualizar");
+    expect(say.textContent).not.toContain("reconectado");
+    expect(say.querySelector(".wg__saybub")?.getAttribute("title")).toBe(reason);
+    // The note it had gives way; the way out sits beside the balloon.
+    expect(view.container.textContent).not.toContain("Estável.");
+    fireEvent.click(view.getByRole("button", { name: "Resolver" }));
+    expect(resolved).toBe(1);
+    expect(view.getByRole("button", { name: "Resolver" }).closest(".wg__sayact")).toBeTruthy();
+    expect(view.container.querySelector(".wg__foot")).toBeNull();
+  });
+
+  test("a failure with no detail: its line is the hover text; a wait's foot wins over it", () => {
+    const view = card({ kind: "kpi", value: 1 }, { status: "failed", failure: { line: "Não consegui atualizar" } });
+    expect(view.container.querySelector(".wg__saybub")?.getAttribute("title")).toBe("Não consegui atualizar");
+    expect(view.container.querySelector(".wg__sayact")).toBeNull();
+    view.rerender(
+      <WidgetCard
+        title="Vendas hoje"
+        spec={{ kind: "kpi", value: 1 }}
+        status="failed"
+        color="amber"
+        size={{ w: 4, h: 2 }}
+        locale="pt-BR"
+        agent={{ face: <span>T</span>, name: "Theo" }}
+        failure={{ line: "Não consegui atualizar" }}
+        footer={<span>Esperando o plano do Theo voltar às 13:00</span>}
+      />,
+    );
+    expect(view.container.querySelector(".wg__say")).toBeNull();
+    expect(view.container.querySelector(".wg__foot--note")?.textContent).toBe(
+      "Esperando o plano do Theo voltar às 13:00",
+    );
+  });
+
+  test("under a mouse the agent peeks over the card's top edge (drawn from the first time, then risen)", async () => {
+    const { container } = card({ kind: "kpi", value: 1 });
+    const article = container.querySelector("article") as HTMLElement;
+    expect(container.querySelector(".wg__peek")).toBeNull();
+    fireEvent.pointerEnter(article, { pointerType: "touch" });
+    expect(container.querySelector(".wg__peek")).toBeNull();
+    fireEvent.pointerEnter(article, { pointerType: "mouse" });
+    expect(container.querySelector(".wg__peek .face")).toBeTruthy();
+    await act(() => new Promise((r) => setTimeout(r, 40)));
+    expect(article.hasAttribute("data-peek")).toBe(true);
   });
 
   test("its title opens it; its actions sit in the head", () => {
@@ -378,7 +666,7 @@ describe("a widget's states", () => {
 });
 
 describe("Organize on a widget", () => {
-  test("the size, remove and the grip take the actions' place; the grip's arrows move it", () => {
+  test("the size menu, remove and the grip take the actions' place; the grip's arrows move it", () => {
     const calls: string[] = [];
     const view = card(
       { kind: "kpi", value: 1 },
@@ -386,30 +674,43 @@ describe("Organize on a widget", () => {
         actions: <button type="button">Mais</button>,
         organize: {
           sizeLabel: "Tamanho",
-          sizeText: "M",
+          size: "4x2",
+          sizeText: "4 × 2",
+          sizes: [
+            { value: "4x2", label: "4 × 2", w: 4, h: 2 },
+            { value: "4x3", label: "4 × 3", w: 4, h: 3 },
+          ],
           removeLabel: "Tirar do Início",
           dragLabel: "Arraste para mover",
-          onSize: () => calls.push("size"),
+          onSize: (size) => calls.push(`size ${size}`),
           onRemove: () => calls.push("remove"),
           onMove: (d) => calls.push(`move ${d}`),
         },
       },
     );
     expect(view.queryByRole("button", { name: "Mais" })).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: "Tamanho: M" }));
+    // The size opens its menu (ADR 0135 §23): each size drawn on the board, the one it has checked.
+    const size = view.getByRole("button", { name: "Tamanho: 4 × 2" });
+    size.focus();
+    fireEvent.keyDown(size, { key: "Enter" });
+    fireEvent.keyUp(size, { key: "Enter" });
+    const menu = view.getByRole("menu");
+    expect(menu.querySelectorAll(".ac-wglyph--size")).toHaveLength(2);
+    expect(view.getByRole("menuitemradio", { name: "4 × 2" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(view.getByRole("menuitemradio", { name: "4 × 3" }));
     fireEvent.click(view.getByRole("button", { name: "Tirar do Início" }));
     const grip = view.getByRole("button", { name: "Arraste para mover" });
     fireEvent.keyDown(grip, { key: "ArrowRight" });
     fireEvent.keyDown(grip, { key: "ArrowUp" });
     fireEvent.keyDown(grip, { key: "a" });
-    expect(calls).toEqual(["size", "remove", "move 1", "move -1"]);
+    expect(calls).toEqual(["size 4x3", "remove", "move 1", "move -1"]);
     // The title doesn't open while organizing.
     expect(view.queryByRole("button", { name: "Vendas hoje" })).toBeNull();
   });
 });
 
 describe("the agent's tones", () => {
-  test("the stroke deep on a light page and light on a dark one; the fill a 2px Bayer tile", () => {
+  test("the stroke deep on a light page and light on a dark one; the fill a fine 1px Bayer tile, half its cells (ADR 0135 §22)", () => {
     const light = widgetTones("amber", false);
     const dark = widgetTones("amber", true);
     expect(light.stroke).not.toBe(dark.stroke);
@@ -419,13 +720,15 @@ describe("the agent's tones", () => {
     expect(vars["--wg-tile"]).toBe(ditherTile(light.fill));
     const svg = decodeURIComponent(vars["--wg-tile"] ?? "");
     expect(svg).toContain('width="8" height="8"');
-    expect(svg).toContain('width="2" height="2"');
+    expect(svg).toContain('width="1" height="1"');
+    expect(svg).not.toContain('width="2" height="2"');
+    expect(svg.match(/<rect /g)).toHaveLength(32);
     // Cached: the same string for the same tone.
     expect(ditherTile(light.fill)).toBe(vars["--wg-tile"] as string);
   });
 
   test("each format has its glyph, decorative", () => {
-    for (const kind of ["auto", "kpi", "goal", "bars", "line", "list", "text"] as const) {
+    for (const kind of ["auto", ...WIDGET_KINDS] as const) {
       const { container } = render(<WidgetGlyph kind={kind} size={28} />);
       const svg = container.querySelector("svg");
       expect(svg?.getAttribute("aria-hidden")).toBe("true");

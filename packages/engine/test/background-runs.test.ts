@@ -477,6 +477,38 @@ describe("a routine's background run never posts by itself", () => {
     expect(ends()).toEqual([{ runId: run.id, status: "done", text: "Resumo: 3 PRs abertos, nenhum novo." }]);
   });
 
+  test("still getting somewhere near its cap, it never goes on by itself: it is told to wrap up", async () => {
+    const pages: ToolSource = {
+      name: "report",
+      tools: async () => [
+        {
+          name: "read_page",
+          description: "Read a page of the report",
+          scope: "context:read",
+          inputSchema: { type: "object", properties: { page: { type: "number" } } },
+          execute: async (args) => ({ content: `Page ${String(args.page)} read.` }),
+        },
+      ],
+    };
+    f = await setup({
+      toolSources: [pages],
+      reply: (req, n) =>
+        lastText(req).includes(WRAP_UP_NOTE)
+          ? { chunks: ["Li até a página 8."] }
+          : { chunks: [], toolUses: [{ name: "read_page", input: { page: n } }] },
+    });
+    const { run } = await backgroundRun();
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 10 }));
+
+    // Two calls before a cap of 10, its window of 8 steps all found something new: a conversation run would go on.
+    const requests = f.provider.calls.map((c) => c.request);
+    expect(requests).toHaveLength(9);
+    expect(lastText(requests[8] as ModelRequest)).toContain(WRAP_UP_NOTE);
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    expect(steps.flatMap((s) => (s.data as { autoContinued?: unknown }).autoContinued ?? [])).toEqual([]);
+    expect(ends()).toEqual([{ runId: run.id, status: "done", text: "Li até a página 8." }]);
+  });
+
   test("going in circles: one note, then told to hand off what it has, then it fails as stuck in its ledger", async () => {
     f = await setup({
       toolSources: [workTools()],

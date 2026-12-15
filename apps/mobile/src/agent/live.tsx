@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -26,29 +27,15 @@ export function LivePause({ paused, children }: { paused: boolean; children?: Re
 
 export const useLivePaused = () => useContext(PausedContext);
 
-/** What a list says is on its screen, by row (`createStickerStage` is one): rows it doesn't name are off screen. */
-export interface RowsOnScreen {
-  isLive(id: string): boolean;
-  subscribe(listener: () => void): () => void;
-}
-
 /**
- * A row of a list of many: its living things (faces, rings) hold still while the list says it is off screen (its
- * viewability, `RowsOnScreen`), as on a screen that isn't showing. Only this row redraws when its own answer changes.
+ * On the UI thread: an agent at work holds still now (a screen sliding in, the app in the background; never a list
+ * moving), as the shared frame clock's faces at work do. What moves on the UI thread's own clock (an agent's aura,
+ * `AuraFace`) reads it on each frame, with no message to the JS thread and no render.
  */
-export function LiveRow({ rows, id, children }: { rows: RowsOnScreen; id: string; children?: ReactNode }) {
-  const onScreen = useSyncExternalStore(rows.subscribe, () => rows.isLive(id));
-  return <LivePause paused={!onScreen}>{children}</LivePause>;
-}
-
-/**
- * On the UI thread: living things hold still now (a list moving, a screen sliding in, the app in the background), as
- * the shared frame clock does. What moves on the UI thread's own clock (an agent's rings, `OrbitFace`) reads it on each
- * frame, so a list's scroll holds it with no message to the JS thread and no render.
- */
-export const livingStill = makeMutable(false);
+export const workStill = makeMutable(false);
 frameClock.watchStill((still) => {
-  if (livingStill.value !== still) livingStill.value = still;
+  // The clock already filters unchanged values. Reading a shared value here would wait on UIKit before a push.
+  workStill.value = still;
 });
 
 /**
@@ -83,8 +70,9 @@ export const useFacesAwake = () => useSyncExternalStore(subscribeWake, isAwake, 
 const SETTLE_MS = 150;
 
 /**
- * Living things hold still while a list moves (`frameClock.hold`): the faces' frames are work on the same thread that
- * places the rows. `hold` when a drag or a glide starts, `settle` when it ends.
+ * Idle living things hold still while a list moves (`frameClock.holdIdle`): the faces' frames are work on the same
+ * thread that places the rows. An agent at work keeps moving, its face and its aura: frozen under the finger, its sign
+ * of work read as a stuck app. `hold` when a drag or a glide starts, `settle` when it ends.
  */
 export function useStillWhileScrolling() {
   const release = useRef<(() => void) | null>(null);
@@ -92,7 +80,7 @@ export function useStillWhileScrolling() {
   const hold = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (!release.current) release.current = frameClock.hold();
+    if (!release.current) release.current = frameClock.holdIdle();
   }, []);
   const settle = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -110,7 +98,7 @@ export function useStillWhileScrolling() {
     },
     [],
   );
-  return { hold, settle };
+  return useMemo(() => ({ hold, settle }), [hold, settle]);
 }
 
 /** The longest a screen's slide holds the clock, in case its end is never told. */

@@ -13,8 +13,23 @@ const profile = require("../plugins/with-android-baseline-profile") as {
 const shrink = require("../plugins/with-android-shrink-resources") as {
   withShrinkResources: (properties: Property[]) => Property[];
 };
+const theme = require("../plugins/with-android-theme") as {
+  INK: { light: string; dark: string };
+  THEME_ITEMS: { name: string; value: string; targetApi?: string }[];
+  TOOLBAR_STYLE: { name: string; parent: string };
+  withThemeItems: (styles: StylesXml) => StylesXml;
+  withNavigationContrast: (activity: string) => string;
+};
+const preconnect = require("../plugins/with-native-preconnect") as {
+  IOS_KEY: string;
+  ANDROID_META_NAME: string;
+  originOf: (url: unknown) => string | null;
+};
 
 type Property = { type: "property"; key: string; value: string } | { type: "comment"; value: string };
+/** An Android styles.xml as the config plugins read it (xml2js). */
+type StyleGroup = { $: { name: string; parent?: string }; item?: { $: { name: string }; _: string }[] };
+type StylesXml = { resources: { style?: StyleGroup[] } };
 
 const ROOT = join(import.meta.dir, "..");
 const plugins = (config({ config: {} } as never).plugins ?? []) as (string | [string, unknown])[];
@@ -81,21 +96,119 @@ describe("Android resource shrinking", () => {
   });
 });
 
+describe("Android's own controls in the app's ink", () => {
+  test("the theme's accent is the ink in both themes, and the navigation bar's strip is off", () => {
+    // The palette's ink (src/ui/palette.ts), never the template's teal.
+    expect(theme.INK).toEqual({ light: "#000000", dark: "#efefec" });
+    const items = Object.fromEntries(theme.THEME_ITEMS.map((i) => [i.name, i]));
+    expect(items.colorAccent?.value).toBe("@color/appInk");
+    expect(items.colorControlActivated?.value).toBe("@color/appInk");
+    expect(items["android:enforceNavigationBarContrast"]).toEqual({
+      name: "android:enforceNavigationBarContrast",
+      value: "false",
+      targetApi: "29",
+    });
+  });
+
+  test("a transparent navigation bar uses the DayNight theme for the contrast of the system buttons", () => {
+    const template: StylesXml = {
+      resources: { style: [{ $: { name: "AppTheme", parent: "Theme.AppCompat.DayNight.NoActionBar" }, item: [] }] },
+    };
+    const out = theme.withThemeItems(theme.withThemeItems(template));
+    const items = out.resources.style?.find((style) => style.$.name === "AppTheme")?.item;
+    const controls = items?.filter((item) => item.$.name === "android:windowLightNavigationBar");
+    expect(controls?.map((item) => item._)).toEqual(["?attr/isLightTheme"]);
+  });
+
+  test("changing the theme without restarting updates the existing window once", () => {
+    const template = `class MainActivity : ReactActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(null)
+  }
+
+  override fun getMainComponentName(): String = "main"
+}`;
+    const out = theme.withNavigationContrast(template);
+    expect(theme.withNavigationContrast(out)).toBe(out);
+    expect(out.indexOf("addOnConfigurationChangedListener")).toBeGreaterThan(out.indexOf("super.onCreate"));
+    expect(out.indexOf("addOnConfigurationChangedListener")).toBeLessThan(out.indexOf("getMainComponentName"));
+    expect(out).toContain("config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK");
+    expect(out).toContain(
+      "isAppearanceLightNavigationBars = night != android.content.res.Configuration.UI_MODE_NIGHT_YES",
+    );
+    expect(() => theme.withNavigationContrast("class MainActivity")).toThrow("onCreate");
+  });
+
+  test("the top bar is Material 3's small app bar: 64dp, its back arrow in the middle, the title right after it", () => {
+    // The template's theme, as prebuild writes it.
+    const template: StylesXml = {
+      resources: { style: [{ $: { name: "AppTheme", parent: "Theme.AppCompat.DayNight.NoActionBar" }, item: [] }] },
+    };
+    const values = (group: StyleGroup | undefined) =>
+      Object.fromEntries((group?.item ?? []).map((i) => [i.$.name, i._]));
+    const groups = (xml: StylesXml) => xml.resources.style ?? [];
+    const out = theme.withThemeItems(template);
+    const app = groups(out).find((s) => s.$.name === "AppTheme");
+    // The theme keeps its AppCompat parent (dialogs and colors don't change) and points its toolbars at the bar's style.
+    expect(app?.$.parent).toBe("Theme.AppCompat.DayNight.NoActionBar");
+    expect(values(app).toolbarStyle).toBe("@style/AppToolbar");
+    const bar = groups(out).find((s) => s.$.name === theme.TOOLBAR_STYLE.name);
+    expect(bar?.$.parent).toBe("Widget.AppCompat.Toolbar");
+    expect(values(bar)).toEqual({
+      // 64dp (AppBarSmallTokens.ContainerHeight): the toolbar sizes its content by its buttons, the status bar's room
+      // being padding inside it, so the buttons' height is the bar's.
+      "android:minHeight": "64dp",
+      maxButtonHeight: "64dp",
+      buttonGravity: "center_vertical",
+      // The title right after the 56dp back arrow (Material's own toolbar style's 0, AppCompat's 72 before), or at 16.
+      contentInsetStartWithNavigation: "0dp",
+      titleMarginStart: "0dp",
+    });
+    // A second prebuild over the first doubles nothing.
+    const again = theme.withThemeItems(out);
+    expect(groups(again).filter((s) => s.$.name === theme.TOOLBAR_STYLE.name)).toHaveLength(1);
+    expect(groups(again).find((s) => s.$.name === theme.TOOLBAR_STYLE.name)?.item).toHaveLength(5);
+    expect(groups(again).find((s) => s.$.name === "AppTheme")?.item).toHaveLength(theme.THEME_ITEMS.length);
+  });
+});
+
 describe("the native build's config", () => {
   test("registers the Android plugins and embeds the two brand fonts", () => {
     // React Native's prepared text layout stays off: in 0.88 it isn't on even in its experimental channel, and it
     // swaps the renderer of every Text (links, selection, ellipsis); it waits for a device test of its own.
     expect(pluginNames).not.toContain("./plugins/with-android-feature-flags");
-    for (const name of ["./plugins/with-android-baseline-profile", "./plugins/with-android-shrink-resources"]) {
+    for (const name of [
+      "./plugins/with-android-baseline-profile",
+      "./plugins/with-android-shrink-resources",
+      "./plugins/with-android-theme",
+      "./plugins/with-native-preconnect",
+    ]) {
       expect(pluginNames).toContain(name);
       expect(existsSync(join(ROOT, `${name}.js`))).toBe(true);
     }
+    expect(profile.PACKAGES).toContain("com/shopify/reactnative/skia");
+    expect(profile.PACKAGES).toContain("com/horcrux/svg");
+    expect(profile.PACKAGES).toContain("chat/agentes");
+    expect(preconnect.originOf("https://api.example.com/v1/chat")).toBe("https://api.example.com");
+    expect(preconnect.originOf("http://localhost:3000/api")).toBe("http://localhost:3000");
+    expect(preconnect.originOf("ftp://example.com")).toBeNull();
+    expect(preconnect.originOf("")).toBeNull();
+    expect(existsSync(join(ROOT, "modules/app-perf/expo-module.config.json"))).toBe(true);
     const font = plugins.find((p) => Array.isArray(p) && p[0] === "expo-font") as [string, { fonts: string[] }];
     expect(font[1].fonts).toEqual([
       "./assets/fonts/FunnelDisplay-Light.ttf",
       "./assets/fonts/Doto-Rond100-SemiBold.ttf",
     ]);
     for (const file of font[1].fonts) expect(existsSync(join(ROOT, file))).toBe(true);
+  });
+
+  test("calls: the call library's plugin, and Android's call service module", () => {
+    const pkg = require("../package.json") as { dependencies: Record<string, string> };
+    const plugin = pluginNames.find((name) => name.endsWith("/react-native-expo-plugin"));
+    expect(plugin).toBeDefined();
+    expect(pkg.dependencies[plugin ?? ""]).toBeDefined();
+    const module = require("../modules/call-service/expo-module.config.json") as { platforms: string[] };
+    expect(module.platforms).toEqual(["android"]);
   });
 
   test("Reanimated's static flags: Android's synchronous props on, iOS's off", () => {

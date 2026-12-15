@@ -24,7 +24,6 @@ import {
   ROUTINE_ACCESS,
   ROUTINE_EVENTS,
   ROUTINE_REPORT,
-  type RoutineDeps,
   readSchedule,
   removeRoutineHookSecret,
   requirePermission,
@@ -54,7 +53,7 @@ import {
   noContent,
   OrgParams,
   requireSession,
-  routineConnectorDeps,
+  routineDepsOf,
   routineHookDeps,
   security,
 } from "./context";
@@ -70,6 +69,24 @@ const MailFilterSchema = z
     text: z.string().max(200).optional(),
   })
   .openapi("MailFilter");
+/** Which pull requests and comments fire a GitHub pull request routine; the defaults fill what's left out. */
+const GitHubFilterSchema = z
+  .object({
+    repos: z
+      .array(z.string().max(300))
+      .max(50)
+      .openapi({ description: "`owner/name` or `owner/*`; empty: the agent's." }),
+    byOurAgents: z.boolean().openapi({ description: "Pull requests our agents opened." }),
+    prAuthors: z.array(z.string().max(60)).max(50).openapi({ description: "GitHub usernames; empty: anyone." }),
+    commentAuthors: z.array(z.string().max(100)).max(50).openapi({
+      description: "Members (user ids) whose comments count, by their GitHub sign-in; empty: people with write access.",
+    }),
+    paths: z.array(z.string().max(200)).max(50).openapi({ description: "At least one changed file matches." }),
+    ignorePaths: z.array(z.string().max(200)).max(50).openapi({ description: "Changed files that don't count." }),
+    sameRepoOnly: z.boolean().openapi({ description: "A fork's pull requests are left out." }),
+    maxRunsPerPr: z.number().int().min(1).max(50).openapi({ description: "Runs per pull request a day, at most." }),
+  })
+  .openapi("GitHubRoutineFilter");
 const Reminder = z
   .object({
     id: z.uuid().openapi({ description: "A one-off routine: also listed in Routines." }),
@@ -254,7 +271,7 @@ const Routine = z
         description: z.string(),
         rule: ScheduleRuleSchema.nullable(),
       }),
-      z.object({ type: z.literal("event"), event: Event }),
+      z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.optional() }),
       z.object({
         type: z.literal("once"),
         at: z.string(),
@@ -281,6 +298,10 @@ const Routine = z
         methods: z.array(HookMethodSchema).openapi({ description: "The HTTP methods its address answers." }),
         groupBy: z.string().nullable().openapi({
           description: "A dot path into each call's data: calls with the same value run in order, others side by side.",
+        }),
+        trusted: z.boolean().openapi({
+          description:
+            "The workspace's own systems call it: its runs act as any routine's, not for nobody as a webhook's do.",
         }),
       }),
       z.object({
@@ -417,7 +438,7 @@ const TriggerInput = z.union([
       timezone: z.string().max(64).optional(),
     })
     .openapi({ description: "A phrase (`weekdays at 9am`, or pt `dias úteis às 9h`) or a `rule` from the picker." }),
-  z.object({ type: z.literal("event"), event: Event }),
+  z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.partial().optional() }),
   z.object({
     type: z.literal("once"),
     at: z.iso.datetime({ offset: true }),
@@ -440,6 +461,10 @@ const TriggerInput = z.union([
       groupBy: z.string().max(200).nullable().optional().openapi({
         description:
           "Group calls by a dot path into each call's data (`conversation.id`): the same value runs in order, different ones side by side. Null or blank: one line; left out on a change, what it had.",
+      }),
+      trusted: z.boolean().optional().openapi({
+        description:
+          "The workspace's own systems call it (default false; left out on a change, what it had): its runs act as any routine's, with its creator's authority, instead of for nobody. Only its creator turns it on.",
       }),
     })
     .openapi({ description: "A call to an address of its own (`GET …/hook` gives it to who manages the routine)." }),
@@ -477,6 +502,7 @@ const Hook = z
     signed: z.boolean(),
     methods: z.array(HookMethodSchema),
     groupBy: z.string().nullable().openapi({ description: "Group calls by (null: one line for every call)." }),
+    trusted: z.boolean().openapi({ description: "The workspace's own systems call it." }),
     calls: z.array(HookCall).openapi({ description: "The latest calls, newest first (at most 20)." }),
   })
   .openapi("RoutineHook");
@@ -485,18 +511,11 @@ const RoutineParams = OrgParams.extend({ routineId: z.uuid() });
 
 /** Routines: an agent does something on a schedule (in the workspace time zone) or when an event happens. */
 export function routineRoutes(deps: AppDeps) {
-  const { db, adapters } = deps;
+  const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
   const hooks = hookConfig(deps.config);
-  const routines: RoutineDeps = {
-    db,
-    pubsub: adapters.pubsub,
-    context: deps.extras?.context,
-    mail: adapters.mail,
-    hooks,
-    connectors: routineConnectorDeps(deps),
-  };
+  const routines = routineDepsOf(deps);
   const hookDeps = routineHookDeps(deps);
 
   app.openapi(

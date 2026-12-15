@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ASK_AGAIN, inBrowserProfile } from "@agenteschat/adapters/command-policy";
@@ -8,7 +8,10 @@ import {
   browserSetupOf,
   type FileEntry,
   inRange,
+  isProviderFailureCause,
   isStreamId,
+  isTerminalGroup,
+  isTerminalId,
   isTerminalKeep,
   isTerminalSize,
   MAX_INLINE_FILE_BYTES,
@@ -20,13 +23,14 @@ import {
   type RunnerFrame,
   type RunnerPause,
   type RunnerTools,
+  SEARCH_LIMITS,
   STEER_LIMITS,
   TASK_LIMIT_BOUNDS,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
 import { realFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
-import type { AccountFolders, AccountGrant, AccountManager } from "./accounts";
+import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
 import type { AppControl } from "./apps";
 import { type BrainManager, brainKey } from "./brain";
 import { type AntigravityBrainTurnRequest, handleAntigravityBrainTurn } from "./brain-antigravity";
@@ -43,19 +47,31 @@ import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-g
 import type { DesktopManager } from "./desktop";
 import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
 import type { EgressShare } from "./egress-share";
-import { RunnerError, toMachineError } from "./errors";
-import { runCommand } from "./exec";
+import { errnoCode, RunnerError, toMachineError } from "./errors";
+import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
 import { permissionOfOutput, screenRefused } from "./os-permissions";
-import { agentWorkspace, hiddenIn, isInside, resolveForAgent } from "./paths";
+import {
+  agentWorkspace,
+  closedToRead,
+  hiddenIn,
+  hiddenPart,
+  isAbsoluteRequest,
+  isInside,
+  openReal,
+  type Resolved,
+  resolveForAgent,
+  resolveInWorkspace,
+} from "./paths";
 import type { PhoneManager, PhoneRequest } from "./phones";
 import { pullFile } from "./pull";
 import { type FetchLike, pushPath } from "./push";
 import { openDesktopStream } from "./rfb";
 import type { Spawn } from "./scope-gate";
+import { searchFiles } from "./search";
 import { agentSecrets, handleSecret, holdsSecretFile } from "./secrets";
 import type { DataSockets } from "./streams";
 import type { TaskManager } from "./tasks";
@@ -142,11 +158,14 @@ export const ROOM_WAIT_MAX_MS = 60_000;
 export const PAST_FLOOR_NOTE = "This computer is short of memory, so this may be slow.";
 /**
  * Never refused for room nor at the ceiling: a brain turn holds its request for the whole turn, so a computer
- * full of agents' work would otherwise keep people from watching or taking control, or a person in control from
- * being screened (`desktop.text`). Short, and capped per agent on both sides.
+ * full of agents' work would otherwise keep people from watching or taking control, a person in control from
+ * being screened (`desktop.text`), or a person from seeing and closing a code session's terminals (`terminal.list`,
+ * `terminal.end`). Each is short, and the streams are capped per agent on both sides.
  */
 const PEOPLE_OPS: ReadonlySet<string> = new Set([
   "stream.open",
+  "terminal.list",
+  "terminal.end",
   "browser.view.open",
   "desktop.session.status",
   "desktop.session.stop",
@@ -160,6 +179,7 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "read",
   "write",
   "list",
+  "search",
   "push",
   "pull",
   "task.start",
@@ -171,6 +191,9 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "browser.batch",
   "browser.capture",
   "browser.warm",
+  "browser.layout",
+  "browser.snapshot",
+  "browser.picture",
   "browser.stream.start",
   "desktop.session.start",
   "desktop.look",
@@ -202,6 +225,7 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   read: "agent",
   write: "agent",
   list: "agent",
+  search: "agent",
   push: "agent",
   pull: "agent",
   // Keys and staged boxes stay in the root supervisor until DB-committed activation.
@@ -230,6 +254,10 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "browser.batch": "agent",
   "browser.capture": "agent",
   "browser.warm": "agent",
+  // The agent's own Chrome, which in system mode runs as the agent's user in its worker (ADR 0276).
+  "browser.layout": "agent",
+  "browser.snapshot": "agent",
+  "browser.picture": "agent",
   // Root answers it, and refuses it (and every op with `profile`) in system mode until profiles have their own users.
   "browser.profile.delete": "machine",
   // Root's: a stream's data socket needs the machine token, which no worker holds, and a desktop's password file
@@ -238,6 +266,9 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "desktop.session.stop": "machine",
   "desktop.session.status": "machine",
   "stream.open": "machine",
+  // Root's, like `stream.open`: a group's terminals live in the process that opened them (ADR 0215 §4).
+  "terminal.list": "machine",
+  "terminal.end": "machine",
   // The live view's data socket is the process's that holds the server connection (only it has the token).
   "browser.view.open": "machine",
   // The helper runs as the agent's own user, in its worker; the worker asks the supervisor for the desktop.
@@ -579,10 +610,12 @@ async function doExec(
     command,
     cwd,
     timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
+    maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
     signal: scope.signal,
     onOutput: req.stream === true ? scope.output : undefined,
     ...(env ? { env } : {}),
     ...(redact ? { redact: redact.redact, redactHold: redact.hold } : {}),
+    ...(sealed ? { endGroup: true } : {}),
   });
   const output = `${result.stderr}\n${result.stdout}`;
   // A script may go on after a refused screenshot and end well: that refusal still asks.
@@ -605,11 +638,35 @@ async function doExec(
  */
 async function refuseSecretFile(ctx: HandlerContext, secrets: Secrets, requested: string) {
   const target = await resolveToRead(ctx, requested);
+  if (target.exists) refuseSecretName(ctx, target, requested);
   if (inBrowserProfile(target.abs)) {
     throw new RunnerError("bad_request", `${requested} holds your browser's logins. It stays on this computer.`);
   }
   if (secrets && (await holdsSecretFile(ctx.workspaceReal, secrets.files, target.abs))) {
     throw new RunnerError("bad_request", `${requested} holds a secret. It stays on this computer.`);
+  }
+}
+
+/**
+ * A path the file tools keep closed (`closedToRead`: named like a key, a token or an env file, a repository's `.git`,
+ * an account's folder) inside the folder it was found in, as asked or through its links: left out in every folder, as
+ * run_code's commands and Claude Code's own Read refuse it, not only in the agent's home (`hiddenIn`).
+ */
+function refuseSecretName(ctx: HandlerContext, target: Resolved, requested: string) {
+  const root = target.root ?? ctx.workspaceReal;
+  const inRoot = (abs: string) => path.relative(root, abs).split(path.sep).join("/");
+  const typed = requested.trim();
+  const tilde = /^~([/\\]|$)/.test(typed);
+  const asked = !(tilde || isAbsoluteRequest(requested))
+    ? typed.replace(/\\/g, "/")
+    : isInside(root, path.resolve(typed))
+      ? inRoot(path.resolve(typed))
+      : path.basename(typed);
+  if (closedToRead(inRoot(target.abs)) || closedToRead(asked)) {
+    throw new RunnerError(
+      "bad_request",
+      `${requested} is where keys, tokens or sign-ins are kept (a key's or an env file's name, a repository's .git, an account's folder), so the file tools leave it out. It stays on this computer.`,
+    );
   }
 }
 
@@ -620,16 +677,27 @@ async function doRead(
 ): Promise<MachineReplies["read"]> {
   const target = await resolveToRead(ctx, requireString(req.path, "path"));
   if (!target.exists) return { base64: null, size: 0 };
-  const st = await stat(target.abs);
-  if (st.isDirectory()) throw new RunnerError("bad_request", `${req.path} is a folder`);
-  if (!st.isFile()) throw new RunnerError("bad_request", `${req.path} is not a regular file`);
-  const limit = Math.min(
-    clampInt(req.maxBytes, 0, MAX_INLINE_FILE_BYTES, MAX_INLINE_FILE_BYTES),
-    MAX_INLINE_FILE_BYTES,
-  );
-  if (st.size > limit) throw new RunnerError("too_large", `The file has ${st.size} bytes (max ${limit})`);
-  const data = await readFile(target.abs);
-  if (data.byteLength > limit) throw new RunnerError("too_large", `The file is larger than ${limit} bytes`);
+  // Checked again right before reading: a part of the path swapped for a link since it was resolved is refused.
+  const file = await openReal(target.abs).catch((err: unknown) => {
+    // Windows opens no folder to read.
+    if (errnoCode(err) === "EISDIR") throw new RunnerError("bad_request", `${req.path} is a folder`);
+    throw err;
+  });
+  let data: Buffer;
+  try {
+    const st = await file.stat();
+    if (st.isDirectory()) throw new RunnerError("bad_request", `${req.path} is a folder`);
+    if (!st.isFile()) throw new RunnerError("bad_request", `${req.path} is not a regular file`);
+    const limit = Math.min(
+      clampInt(req.maxBytes, 0, MAX_INLINE_FILE_BYTES, MAX_INLINE_FILE_BYTES),
+      MAX_INLINE_FILE_BYTES,
+    );
+    if (st.size > limit) throw new RunnerError("too_large", `The file has ${st.size} bytes (max ${limit})`);
+    data = await file.readFile();
+    if (data.byteLength > limit) throw new RunnerError("too_large", `The file is larger than ${limit} bytes`);
+  } finally {
+    await file.close();
+  }
   // A file a command wrote a value into (`env > dump.txt`) goes back to the model like command output: redacted.
   if (secrets) {
     const text = data.toString("utf8");
@@ -680,8 +748,10 @@ async function doList(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "list" }>,
 ): Promise<MachineReplies["list"]> {
-  const target = await resolveToRead(ctx, typeof req.path === "string" ? req.path : "");
+  const requested = typeof req.path === "string" ? req.path : "";
+  const target = await resolveToRead(ctx, requested);
   if (!target.exists) return { entries: [] };
+  refuseSecretName(ctx, target, requested);
   const root = target.root ?? ctx.workspaceReal;
   const st = await stat(target.abs);
   if (!st.isDirectory()) return { entries: [{ path: target.rel, isDir: false, size: st.size }] };
@@ -724,6 +794,42 @@ async function doList(
   };
   await walk(target.abs, target.rel, 1);
   return { entries };
+}
+
+async function doSearch(
+  ctx: HandlerContext,
+  req: Extract<MachineRequest, { op: "search" }>,
+  secrets: Secrets,
+): Promise<MachineReplies["search"]> {
+  const pattern = requireString(req.pattern, "pattern");
+  const requested = typeof req.path === "string" ? req.path : "";
+  const target = await resolveToRead(ctx, requested);
+  if (!target.exists) throw new RunnerError("not_found", `${requested || "Your folder"} doesn't exist`);
+  refuseSecretName(ctx, target, requested);
+  if (hiddenPart(path.relative(target.root ?? ctx.workspaceReal, target.abs))) {
+    throw new RunnerError(
+      "bad_request",
+      `${requested} is hidden, and search_files leaves hidden files and folders out. Read a file there with read_file.`,
+    );
+  }
+  // Files that hold the agent's saved secrets, found once: the walk leaves them out.
+  const held = new Set<string>();
+  for (const file of secrets?.files ?? []) {
+    const found = await resolveInWorkspace(ctx.workspaceReal, file).catch(() => null);
+    if (found?.exists) held.add(found.abs);
+  }
+  return searchFiles({
+    root: target.root ?? ctx.workspaceReal,
+    start: target,
+    pattern,
+    regex: req.regex === true,
+    ...(typeof req.glob === "string" ? { glob: req.glob } : {}),
+    caseInsensitive: req.caseInsensitive === true,
+    maxResults: clampInt(req.maxResults, 1, SEARCH_LIMITS.maxResults, SEARCH_LIMITS.maxResults),
+    contextLines: clampInt(req.contextLines, 0, SEARCH_LIMITS.contextLines, 0),
+    skip: (abs) => inBrowserProfile(abs) || held.has(abs),
+    ...(secrets ? { redact: secrets.redact } : {}),
+  });
 }
 
 export const PAUSED = "The owner paused this computer. Nothing new starts here until it's resumed.";
@@ -851,6 +957,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     return handleDesktop(ctx, req);
   }
   if (req.op === "stream.open") return handleStream(ctx, req, scope);
+  if (req.op === "terminal.list" || req.op === "terminal.end") return handleTerminalGroup(ctx, req);
   if (req.op === "egress.dial") {
     const { egressShare, streams } = ctx;
     if (!egressShare || !streams) throw new RunnerError("bad_request", "This runner lends no connection");
@@ -939,6 +1046,9 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     req.op === "browser.batch" ||
     req.op === "browser.capture" ||
     req.op === "browser.warm" ||
+    req.op === "browser.layout" ||
+    req.op === "browser.snapshot" ||
+    req.op === "browser.picture" ||
     req.op === "browser.stop" ||
     req.op === "browser.stream.start" ||
     req.op === "browser.stream.stop" ||
@@ -968,10 +1078,11 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
       if (req.kind !== "claude_code" || !ctx.brains || !req.agent) return { open: false, started: false };
       requireTool(ctx, "claude");
       const chat = req.permissions?.mode === "chat";
+      const shell = !chat && req.permissions?.mode !== "files";
       return ctx.brains.prewarm(req, {
         agent: req.agent,
         folder: ctx.workspaceReal,
-        secrets: secrets && !chat ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+        secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
         emit: () => {},
         ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
         ...(ctx.grant ? { grant: ctx.grant } : {}),
@@ -1010,12 +1121,13 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         req,
       );
     case "mission.worktree":
-      // The runner's own git in the agent's folder (like `git.sync`). Making a folder is new work; removing one isn't.
+      // The runner's own git in the agent's folder (like `git.sync`). Making a folder is new work; removing one isn't,
+      // nor is keeping what wasn't committed there first (`save`, ADR 0215 §17, by the agent where git names no one).
       if (!req.agent) throw new RunnerError("bad_request", "A mission's folder belongs to an agent");
       if (req.action === "ensure" && ctx.paused?.()) {
         throw new RunnerError("paused", PAUSED);
       }
-      return missionWorktree(ctx.workspaceReal, req);
+      return missionWorktree(ctx.workspaceReal, req, req.agent);
     case "exec":
       return doExec(ctx, req, scope, secrets);
     case "read":
@@ -1025,6 +1137,8 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
       return doWrite(ctx, req);
     case "list":
       return doList(ctx, req);
+    case "search":
+      return doSearch(ctx, req, secrets);
     case "push":
       await refuseSecretFile(ctx, secrets, requireString(req.path, "path"));
       return pushPath({
@@ -1188,11 +1302,36 @@ async function handleStream(
       throw new RunnerError("bad_request", "The terminal's folder must be a path inside the agent's folder");
     if (req.keep !== undefined && !isTerminalKeep(req.keep))
       throw new RunnerError("bad_request", "The terminal's name isn't one");
-    await ctx.terminals.open(agent, { cols: req.cols, rows: req.rows }, dial, req.cwd, req.keep);
+    // The terminals it counts among (ADR 0215 §4): the agent's own folder's or a code session's.
+    if (req.group !== undefined && !isTerminalGroup(req.group))
+      throw new RunnerError("bad_request", "The terminal's group isn't one");
+    await ctx.terminals.open(agent, { cols: req.cols, rows: req.rows }, dial, req.cwd, req.keep, req.group);
   } else {
     throw new RunnerError("bad_request", "A stream shows a desktop, a terminal or a phone");
   }
   return { opened: true };
+}
+
+/**
+ * `TERMINAL_GROUP_PROTOCOL` (ADR 0215 §4): an agent's terminals in a group, listed, or one of them ended, in the
+ * process whose `stream.open` opened them. With the machine's terminal switch off the list is empty (the switch
+ * closed them all); ending one always goes, as stopping does.
+ */
+function handleTerminalGroup(
+  ctx: HandlerContext,
+  req: Extract<MachineRequest, { op: "terminal.list" | "terminal.end" }>,
+): MachineReplies["terminal.list"] | MachineReplies["terminal.end"] {
+  const terminals = ctx.terminals;
+  if (!terminals) throw new RunnerError("terminal_unavailable", "This runner opens no terminals");
+  const agentId = req.agent?.id;
+  if (typeof agentId !== "string" || !agentId) throw new RunnerError("bad_request", "A terminal belongs to an agent");
+  if (!isTerminalGroup(req.group)) throw new RunnerError("bad_request", "The terminals' group isn't one");
+  if (req.op === "terminal.list") {
+    const listed = terminals.list(agentId, req.group);
+    return toolOn(ctx, "terminal") ? listed : { ...listed, terminals: [], computer: { ...listed.computer, open: 0 } };
+  }
+  if (!isTerminalId(req.terminalId)) throw new RunnerError("bad_request", "The terminal's id isn't one");
+  return terminals.end(agentId, req.group, req.terminalId);
 }
 
 /** Protocol 18: the agent's Chrome goes on its desktop only while the machine's desktop switch is on too. */
@@ -1200,7 +1339,8 @@ const onDesktop = (ctx: HandlerContext, req: { desktop?: unknown }) => req.deskt
 
 /**
  * Protocol 12: the agent's browser (ADR 0040); `browser.batch` and
- * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27.
+ * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27,
+ * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22).
  * Needs the machine's browser switch on; stopping (the browser, its live view)
  * always goes, so Stop works even after the switch went off.
  */
@@ -1214,6 +1354,9 @@ async function handleBrowser(
         | "browser.batch"
         | "browser.capture"
         | "browser.warm"
+        | "browser.layout"
+        | "browser.snapshot"
+        | "browser.picture"
         | "browser.stop"
         | "browser.stream.start"
         | "browser.stream.stop"
@@ -1254,6 +1397,21 @@ async function handleBrowser(
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(req.agent, ctx.workspaceReal, onDesktop(ctx, req));
+    case "browser.layout":
+      requireTool(ctx, "browser");
+      // The markup is the server's and the page reaches no network: nothing of the agent's to redact.
+      return browser.layout(req.agent, ctx.workspaceReal, req.request, onDesktop(ctx, req), scope.signal);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The tab's markup and address, redacted like any answer (ADR 0144).
+      return redacted(
+        ctx,
+        req.agent,
+        await browser.snapshot(req.agent, ctx.workspaceReal, req.allowedDomains, scope.signal),
+      );
+    case "browser.picture":
+      requireTool(ctx, "browser");
+      return { picture: await browser.picture(req.agent, req.allowedDomains, scope.signal) };
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(req.agent, req.mode);
@@ -1359,6 +1517,15 @@ async function handleProfileBrowser(ctx: HandlerContext, req: MachineRequest, sc
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(agent, folder, false);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The profile's tab, captured like an agent's (ADR 0276 §4) and redacted like the session's other answers.
+      return profileRedacted(
+        ctx,
+        actor,
+        agent,
+        await browser.snapshot(agent, folder, req.allowedDomains, scope.signal),
+      );
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(agent, req.mode);
@@ -1447,10 +1614,15 @@ async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessRe
  */
 async function doBrainTurn(
   ctx: HandlerContext,
-  req: Extract<MachineRequest, { op: "brain.turn" }>,
+  asked: Extract<MachineRequest, { op: "brain.turn" }>,
   scope: RequestScope,
   secrets: Secrets,
 ): Promise<MachineReplies["brain.turn"]> {
+  // Only Claude Code has a `files` profile: any other CLI would read it as `work`, so it gets the locked turn.
+  const req =
+    asked.kind !== "claude_code" && asked.permissions?.mode === "files"
+      ? { ...asked, permissions: { ...asked.permissions, mode: "chat" as const } }
+      : asked;
   const cli =
     req.kind === "codex" ||
     req.kind === "cursor" ||
@@ -1466,14 +1638,15 @@ async function doBrainTurn(
   // Its CLI where the person's own is too old or missing: the runner's copy, fetched now if it must be (ADR 0228 §6).
   await ctx.cliEnsure?.(req.kind);
   // A locked-down turn (protocol 41) gets neither the agent's secrets nor its folders, and stops at the first tool
-  // that isn't our bridge's.
+  // that isn't our bridge's. A `files` one (protocol 102) keeps its folders, never its secrets: it has no shell.
   const chat = req.permissions?.mode === "chat";
+  const shell = !chat && req.permissions?.mode !== "files";
   if (cli) return doCodexTurn(ctx, req, scope, runId, chat);
   if (!ctx.brains) throw new RunnerError("bad_request", "This runner runs no brain turns");
   const final = await ctx.brains.turn(req, {
     agent: req.agent,
     folder: ctx.workspaceReal,
-    secrets: secrets && !chat ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+    secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
     signal: scope.signal,
     emit: (event) => scope.emit?.({ type: "brain.event", runId, event }),
     ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
@@ -1558,8 +1731,8 @@ function doBrainSteer(
  */
 function signedOut(
   ctx: HandlerContext,
-  req: { kind?: unknown; account?: unknown },
-  final: { type: string; code?: string } | undefined,
+  req: { op?: unknown; kind?: unknown; account?: unknown },
+  final: { type: string; code?: string; message?: string; cause?: string; httpStatus?: number } | undefined,
 ) {
   const accounts = ctx.accounts;
   if (!accounts || typeof req.account !== "string" || !req.account || final?.type !== "error") return;
@@ -1573,7 +1746,13 @@ function signedOut(
     req.kind === "devin"
       ? req.kind
       : "claude_code";
-  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account) : Promise.resolve())
+  const seen: RefusalSeen = {
+    by: req.op === "task.start" ? "task" : "turn",
+    ...(final.message ? { message: final.message } : {}),
+    ...(isProviderFailureCause(final.cause) ? { cause: final.cause } : {}),
+    ...(final.httpStatus ? { httpStatus: final.httpStatus } : {}),
+  };
+  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account, seen) : Promise.resolve())
     .catch(() => undefined)
     .then(() => {
       accounts.invalidate();
@@ -1634,12 +1813,21 @@ async function doCodexTurn(
       serverToken: token,
     });
   }
+  // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, and whether a process
+  // already open took it (`warm`, an app-server's). Only Codex says `warm` here: another CLI's would read as a cold
+  // start (Antigravity times its own turns).
+  const timedHere = !cursor && !opencode && !grok && !agy && !devin;
+  const startedAt = Date.now();
+  let firstEventMs: number | undefined;
+  let warm = false;
   const emit = (event: CodexBrainEvent) => {
     if (ended) return;
     if (event.type === "done" || event.type === "error") {
+      if (timedHere && !event.timings)
+        event = { ...event, timings: { warm, ...(firstEventMs === undefined ? {} : { firstEventMs }) } };
       final = event;
       ended = true;
-    }
+    } else if (event.type !== "session_fresh") firstEventMs ??= Date.now() - startedAt;
     scope.emit?.({ type: "brain.event", runId, event });
   };
   if (opencode) opencodeRuns.add(runId);
@@ -1707,6 +1895,7 @@ async function doCodexTurn(
           ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
           ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
           ...(codex.spawn ? { spawn: codex.spawn } : {}),
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as OpencodeBrainTurnRequest,
         { signal: scope.signal, emit },
@@ -1741,7 +1930,13 @@ async function doCodexTurn(
           ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as CodexBrainTurnRequest,
-        { signal: scope.signal, emit },
+        {
+          signal: scope.signal,
+          emit,
+          warm: (w) => {
+            warm = w;
+          },
+        },
       );
   } finally {
     codex.runs.delete(runId);
@@ -1798,6 +1993,7 @@ function describeOp(req: MachineRequest): string {
     case "read":
     case "write":
     case "list":
+    case "search":
     case "push":
     case "pull":
       return `${req.op} ${String(req.path ?? "") || "."}`;
@@ -1832,8 +2028,12 @@ function describeOp(req: MachineRequest): string {
       const repos = Array.isArray(req.repos) ? req.repos.map((r) => String(r?.repo ?? "")).join(", ") : "";
       return `git.sync ${repos || "(existing checkouts)"}`;
     }
-    case "mission.worktree":
-      return `mission.worktree ${String(req.action ?? "")} ${String(req.path ?? "")}`;
+    case "mission.worktree": {
+      // Where a new branch starts and whether what isn't committed is kept first; never the message it is kept with.
+      const keeps = req.action === "remove" && req.save ? " (keeping what isn't committed)" : "";
+      const from = req.action === "ensure" && req.startFrom ? ` (starting from the ${String(req.startFrom)})` : "";
+      return `mission.worktree ${String(req.action ?? "")} ${String(req.path ?? "")}${keeps}${from}`;
+    }
     case "access.request":
       return `access.request ${String(req.path ?? "")}`;
     case "browser.act": {
@@ -1850,6 +2050,11 @@ function describeOp(req: MachineRequest): string {
     }
     case "browser.warm":
       return `browser.warm${req.desktop === true ? " (desktop)" : ""}`;
+    case "browser.layout": {
+      // Its size only: never the markup.
+      const html: unknown = req.request?.html;
+      return `browser.layout ${String(req.request?.width ?? "?")}px, ${typeof html === "string" ? html.length : 0} chars`;
+    }
     case "browser.stream.start":
       return `browser.stream.start (${String(req.mode ?? "")})`;
     case "browser.input":
@@ -1860,6 +2065,10 @@ function describeOp(req: MachineRequest): string {
       return req.kind === "terminal"
         ? `stream.open terminal ${String(req.cols)}×${String(req.rows)}`
         : `stream.open ${req.kind === "phone" ? `phone ${String(req.phone?.platform)}/${String(req.phone?.serial)}` : "desktop"} (${String(req.mode)})`;
+    case "terminal.list":
+      return `terminal.list in ${String(req.group ?? "")}`;
+    case "terminal.end":
+      return `terminal.end ${String(req.terminalId ?? "")} in ${String(req.group ?? "")}`;
     case "desktop.act": {
       // The kind and where it lands, its key, app or path; never typed text.
       const a: Record<string, unknown> = isRecordLike(req.action) ? req.action : {};
@@ -2200,7 +2409,7 @@ export class RequestRunner {
         });
       });
     }
-    const locked = req.op === "brain.turn" && req.permissions?.mode === "chat";
+    const locked = req.op === "brain.turn" && (req.permissions?.mode === "chat" || req.permissions?.mode === "files");
     const person = req.op === "brain.turn" && req.personWaiting === true;
     // A paused computer says so (the handler refuses new work), never that it is full.
     if (req.op === "brain.turn" && !this.ctx.paused?.() && !this.admit(locked, person)) {
@@ -2328,6 +2537,9 @@ export class RequestRunner {
       req.op === "browser.batch" ||
       req.op === "browser.capture" ||
       req.op === "browser.warm" ||
+      req.op === "browser.layout" ||
+      req.op === "browser.snapshot" ||
+      req.op === "browser.picture" ||
       req.op === "browser.input" ||
       req.op === "desktop.look" ||
       req.op === "desktop.act" ||

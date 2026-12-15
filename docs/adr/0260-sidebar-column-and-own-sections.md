@@ -62,7 +62,7 @@ list.
    it), then every channel and DM with unread messages, mentions and DMs first, each with its unread messages, an
    Abrir and a Marcar como lida, and Marcar tudo como lido. The inbox page stays (links, pushes, "Ver tudo").
 7. **The usual marks.** An unread channel is bold with no count; a red count only for mentions and DMs. A muted
-   channel rests dim. An agent at work shows it in its face alone (it moves, with its orbit): no light behind its row,
+   channel rests dim. An agent at work shows it in its face alone (it moves, in its aura: ADR 0084 §25): no light behind its row,
    which read as the row chosen.
 8. **The phone.** Conversas' strip of pins becomes Favoritos, reading and changing the same `view.favorites` in its
    order; its grouped view (Seções) lists the person's own sections, then the channels in none, then the DMs, with no
@@ -109,3 +109,76 @@ Now:
 Code: engine `chat-prefs.ts` (`CHAT_LIST_STYLES`), `dms.ts` (`lastMessage.mine`); server `routes/app/schemas.ts`,
 `routes/app/dms.ts`; client `lib/chat-look.ts` (`listStyleOf`), `lib/format.ts` (`listTime`); web `Sidebar.tsx`
 (`ListLines`, `useLastLine`, `railList`), `SidebarGrip.tsx`, `ChatLookSettings.tsx`, `SidebarSetup.tsx`, `layout.css`.
+
+## Addendum (2026-11-29): smaller faces, counts on the faces and on the tiles, agents apart on request
+
+1. **A face as tall as its two lines.** In the detailed list a face is 32px, from the name's capitals to the last
+   message's baseline, and every row with a face (people, agents, Convidar pessoas, Novo agente) is 48px tall.
+2. **A DM's count on its face.** In the detailed list and on the rail, a DM's unread count sits on the face's bottom
+   right corner, in the presence badge's place, which it hides while shown (the presence stays in the row's title).
+   The face is hidden from screen readers, so the
+   row says the count in words. The compact list's 24px face is too small for "99+": its count stays at the row's end.
+   Avatar takes the count as `badge` (packages/ui).
+3. **A tile's mark is a count.** The column's tiles show how many wait in place of §1's dot, as the list counts them:
+   red for what is for the person (mentions of them in tasks), solid ink for what is only unread (tasks with an unread
+   reply, threads with an unread reply plus missions waiting). Their labels say the number.
+4. **Agents apart, a person's choice.** "Agentes na lista" in the chat settings (`chatPrefs.agentList`, every
+   device): `dms`, the default, as above; `sections` lists the agents out of Mensagens diretas, in Agentes (the right
+   hand first, the agents in no sector, Novo agente) and then a part per sector holding its agents, each in Mensagens
+   diretas' order. A personal workspace has no such choice: its agents are its list. The phone already lists agents
+   by sector in its Agentes tab.
+
+Code: engine `chat-prefs.ts` (`CHAT_AGENT_LISTS`); server `routes/app/schemas.ts`; client `lib/chat-look.ts`
+(`agentListOf`); ui `Avatar.tsx` (`badge`), `components.css`; web `Sidebar.tsx` (`useFaceCount`, `markOf`,
+`agentParts`), `ChatLookSettings.tsx`, `layout.css`.
+5. **Nothing after the last message.** The line under a name is the last message alone, in both lists: no lock or
+   globe (who may talk to an agent is in its title and its profile), no pin, no right hand's "Novo", no "esperando"
+   (what an agent waits for is its line in the detailed list and in its title). This replaces addendum §2's row end and
+   the 2026-11-28 section's §4. The compact list keeps only the count at its end.
+6. **A role is never cut.** An agent's role follows its name in the time's quiet words, no plate, in both lists (the
+   compact list moves it from the row's end to the name). It shows whole or not at all: short of room it wraps onto a
+   line the name's one-line box clips (`RowName`), so the name never gives way to it and it never ends in "…"; the
+   row's title has it. Replaces §3's "ends in …". The phone's lists do the same (`Tag`, `ListRow`'s `titleAside`).
+7. **The choices show what they do.** "Lista de conversas" and "Agentes na lista" are pictures, as the conversation's
+   looks are: the list's own rows scaled down (`ListSample` in `ChatSamples.tsx`), with or without the last message,
+   and the agents with the people or in their own part.
+
+Code: web `SidebarLines.tsx` (`ListLines`, `RowName`), `ChatSamples.tsx` (`ListSample`), `chat/looks.css`; mobile
+`ui/Tag.tsx`, `ui/ListRow.tsx`.
+
+## Addendum (2026-12-02): the web at phone width keeps its menu in a top bar, with a count
+
+The web app at phone width (≤ 760px) has no bottom tab bar. In a phone's browser the browser's own bar already takes
+the bottom of the screen (Safari's address bar), so a tab bar of ours would stack on it, take room from the
+conversation and have to hide whenever the keyboard opens. The phone app keeps its tabs.
+
+1. **The ☰ is always on screen, in the same place.** Every page has a top bar with the ☰ at its left: the shell's
+   bar (menu, workspace, search) on pages that aren't a conversation, the conversation's own header on chat pages
+   (channel, DM, thread, mission, a task's conversation). The keyboard no longer pushes it off (`lib/keyboard-viewport.ts`
+   holds the shell at the visual viewport's height while a field has focus).
+2. **The ☰ counts what waits for me behind it.** One red count: the inbox's waiting items (the inbox row's count) plus
+   the tab title's unread total (unread DM messages and mentions of me), plus mentions of me in tasks (Tarefas' red
+   count), plus what Lodi's cursor dropped into the closed menu. Nothing waiting, no count.
+
+Code: web `NavDrawer.tsx` (`NavToggle`, `NavCount`), `hooks/useInboxWaiting.ts` (`useWaitingTotal`), `responsive.css`
+(`.nav-toggle`).
+
+## Addendum (2026-12-02): Threads counts what waits on the person
+
+The Threads tile read 99+ for anyone who follows many threads: every followed thread with an unread reply counted,
+whatever it held. It now counts only what waits on the person, as the inbox does.
+
+1. **Red for what waits.** The tile's red count, and the list row's, is the threads waiting on the person plus the
+   missions waiting for them. A thread waits on someone when an agent's open question is for them (as "Precisa de
+   você" reads it), an approval in it is one they may decide, or a reply in it mentions them and they haven't read it
+   there. Missions' threads are left out of the thread count: the missions' own count holds what waits there.
+2. **A dot for what is only unread.** A followed thread with an unread reply and nothing for the person is a dot on
+   the tile with no number (§3 of the 2026-11-29 addendum, for Threads only); the list row goes bold, as before.
+   "Marcar tudo como lido" clears the dot, never the red count.
+3. **The phone the same.** Você › Trabalho's Threads row shows the same red count, or the dot, from the same read
+   instead of counting the first page of the thread list.
+
+Code: engine `threads.ts` (`countWaitingThreads`); server `routes/app/threads.ts` (`GET …/unread-threads` answers
+`{ count, waiting }`; an older server's answer reads as none waiting); client `lib/unread.ts` (`UnreadThreads`,
+`unreadThreadsOf`); web `Sidebar.tsx` (`markOf`'s `dot`), `layout.css` (`.sidebar__tile-dot`); phone
+`features/shared/queries.ts` (`useThreadMarks`), `MeScreen.tsx`, `shared/parts.tsx` (`UnreadDot`).

@@ -14,11 +14,11 @@
   `setup-tools.ts`, `team-week.ts`, `team-map.ts`, `sidebar-items.ts`; server `routes/app/memory.ts`
   (`POST …/proposals/{id}/undo`, the view's `decidedByAgent`, `review`, `reviewed`, `undoable`, `undoneBy`); client
   `api/queries.ts` (`useUndoProposal`), `lib/notifications.ts`, `lib/errors.ts`; web `components/ChatCards.tsx`
-  (`proposalOutcome`, `ProposalUndo`), `RightHandCards.tsx`, `TeamWeekCard.tsx`, `pages/ProposalsPage.tsx`,
+  (`proposalOutcome`, `ProposalAction`), `RightHandCards.tsx`, `TeamWeekCard.tsx`, `pages/InboxImprovements.tsx`,
   `NotificationsPage.tsx`, `NotificationParts.tsx`, `pages/agent/MemoryTab.tsx`, `pages/MemoryPage.tsx`; phone
-  `features/agents/logic.ts` (`proposalOutcome`), `InstructionProposalCard.tsx` (`UndoProposal`), `ProposalsScreen.tsx`,
-  `features/right-hand/SettingsCard.tsx`, `TeamWeekCard.tsx`, `features/activity/noticeTitle.ts`,
-  `features/memory/MemoryScreen.tsx`
+  `features/agents/logic.ts` (`proposalOutcome`), `InstructionProposalCard.tsx` (`UndoProposal`),
+  `features/activity/InboxImprovements.tsx`, `features/right-hand/SettingsCard.tsx`, `TeamWeekCard.tsx`,
+  `features/activity/noticeTitle.ts`, `features/memory/MemoryScreen.tsx`
 
 ## Context
 
@@ -139,3 +139,30 @@ same rules the model reads, applied at 0.5 or more, with no `why`. A lesson stil
 without one it stays in memory. `reviewAskedSkill` falls back the same way. When the judge can't answer either, the
 change is left out with a line that names the cause and the way out (`NO_REVIEW`: an AI account with an API key, or the
 change made by hand).
+
+*Addendum 2026-12-02 (the review's line, for people in their language):* the review's `why` is what people read under
+a change ("Left out by Lodi", then why), but it was written "in the language the current text is written in": a
+settings change has no text, so the line came in English, and it read the setting as the change block wrote it
+(`channel_add`), so it named the setting by its id. Each change now names the language its line is written in
+(`reviewLanguage`: the app language of the person who asked for it, the week's card's reader too, else of who looks
+after the agent, else of the workspace's first owner), the review is told to say the change in everyday words and never
+a tool's, a setting's or a field's name or id, code or JSON (`WHY_RULE`, and the output schema's description of `why`),
+and a settings change reads in words itself (`settingWords`: "Its seat in #general: not in it → in it", money in
+dollars, people and agents by name). The lines the server writes itself (no AI account could review it, no answer, a
+lesson's rule refused, nobody may make it, the editors refused it) are written in that language too
+(`proposals.reviewLine.*`); the editors' own English reason stays in the audit log. The row keeps the language its line
+was written in (`context_proposals.review_locale`, the view's `reviewLocale`). The apps show a line only through
+`reviewWords`: one written for people, or one from before on a text change (it took the text's language), or one of the
+server's own lines from before, said in the reader's language, and never one that names how the app stores things
+(`namesInternals`); every other line from before shows nothing but how the change ended, with "Make the change" or Undo.
+On the phone and the web a reviewed row's line stops at three lines (the whole of it where the change shows alone, in
+Agent improvements) and its action starts the line under the words, never beside them, where it took half the row.
+
+## Amendment (2026-12-07): the review is for what the person didn't decide
+
+What a person may change and asked for no longer comes here: it is made, or they get one question (ADR 0092, amendment
+of 2026-12-07). The review keeps the lessons of memory, an agent's own fixes, the weekly card and what the person who
+asked can't make. With no key and no judge it runs on the plan of the person who asked, or the one their agent thinks
+with; when that can't answer either, a change they can't make is sent to who can. The line that told people to add an
+API key is gone, and kept rows that still hold it don't show it. A row that deletes an agent is never reviewed: it waits
+for a click. "Apply anyway" is now "Make the change", under a question.

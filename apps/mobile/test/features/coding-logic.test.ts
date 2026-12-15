@@ -5,6 +5,7 @@ import type { CodeSession } from "@agenteschat/client";
 import {
   folderEntries,
   isLocalRepo,
+  sessionBranch,
   sessionChatHref,
   sessionDiffHref,
   sessionFileHref,
@@ -34,6 +35,7 @@ const session = (over: Partial<CodeSession> = {}): CodeSession => ({
   local: false,
   pr: null,
   stat: { files: 3, added: 52, removed: 10, at: "2026-11-20T10:00:00Z" },
+  plan: null,
   work: "idle",
   createdBy: "u1",
   createdAt: "2026-11-20T09:00:00Z",
@@ -114,6 +116,14 @@ describe("a session's screens", () => {
     expect(shortBranch("main")).toBe("main");
   });
 
+  test("the bars say a branch once its worktree stands, never one that is being prepared or failed", () => {
+    expect(sessionBranch(session({ branch: "agentes/atlas/free-shipping-3f9a" }))).toBe("free-shipping-3f9a");
+    const failed = { state: "failed", error: "no access", errorCode: "github_access" } as const;
+    expect(sessionBranch(session({ worktree: failed }))).toBeNull();
+    expect(sessionBranch(session({ worktree: { state: "preparing", error: null, errorCode: null } }))).toBeNull();
+    expect(sessionBranch(session({ branch: null }))).toBeNull();
+  });
+
   test("a path reads as its name, then its folder", () => {
     expect(splitPath("src/cart/total.ts")).toEqual({ name: "total.ts", dir: "src/cart" });
     expect(splitPath("README.md")).toEqual({ name: "README.md", dir: "" });
@@ -170,16 +180,21 @@ describe("a session suggested in the chat (ADR 0215 §11)", () => {
 });
 
 describe("the session's conversation", () => {
-  test("its root is never shown; its pill opens its code, its bar holds its agent's computer and its menu", () => {
+  test("its root is never shown; its pill opens its code; its computer and menu on the bar or in iOS's '…'", () => {
     expect(src("features/chat/screen/useChatRows.ts")).toContain(
       "root && !taskConversationOf(root.meta) && !codeSessionOf(root.meta)",
     );
     const header = src("features/chat/screen/ChatHeader.tsx");
     expect(header).toContain("onPress={codeId ? pressCode : pressOptions}");
     expect(header).toContain('icon={codeId ? "code" : "reply"}');
-    // One button besides "…" at most (its agent's computer): with two, a 393-point phone left the pill a few letters.
+    // On Android and in a pane: one button besides "…" at most (its agent's computer); with two, a 393-point phone
+    // left the pill a few letters.
     expect(header).toContain("const threadExtra = channelExtra + (codeComputer ? 1 : 0);");
     expect(header).toContain("codeMore ?? {");
+    // On iOS's own bar, "…" alone: its agent's computer leads the session's own menu, in a section of its own.
+    expect(header).toContain("computer: Boolean((dmAgentId && !isThread && computerWords) || codeComputer),");
+    expect(header).toContain("session={codeMore?.menu}");
+    expect(header).toContain('session.map((m) => ({ ...m, section: "session" }))');
     // Its agent's live run says "working" at once (the session is read every 15 s).
     expect(header).toContain('codeBusy ? { ...codeSession, work: "working" } : codeSession');
   });

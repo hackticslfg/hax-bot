@@ -129,9 +129,27 @@ const size = (r: ModelRequest) =>
  * and work set out in steps being the agent's to finish (its line in "# How you work") adds 271 (51,564 on the Cloud),
  * and code for a platform the agent can't run (its line in "# How you work", `write_file`'s syntax check and `append`)
  * adds 389 (51,953 on the Cloud), and a connected app's tools before its site in the browser adds 112 (52,065 on the
- * Cloud); the ceiling leaves a little room above them.
+ * Cloud), and the chart line naming a bar's columns and stacks and drawing the style asked for adds about 400 (52,464
+ * on the Cloud), and the short map of the app every agent reads (`PRODUCT_TOUR`) adds 291 (52,755 on the Cloud), and
+ * that a rule or memory never stops an approval card, only "Aprovar sempre" or the level a person applies
+ * (`STOP_ASKING_LINE`, and a word of it on `remember`), adds about 300 (53,052 on the Cloud), and "# People here" (the
+ * workspace's people by name and @handle, those the agent DMed for this person marked, and who a "her" or "him" is)
+ * adds 237 for the one person of this workspace (53,254 on the Cloud); the app's places a prompt names, in the person's
+ * words with their links (`placesNote`), and `request_secret` asking at once add about 400, and Plan and billing named
+ * through AI and usage's page, where it is, adds 52 (53,793 on the Cloud); `web_fetch`'s `offset` and `find` for a
+ * long page adds 357 (54,152 on the Cloud); the approvals line naming its level as the app does and where "Aprovar
+ * sempre" is and isn't offered adds about 180 (about 54,340 on the Cloud); reading back before building on something
+ * not shown above (its line in "# How you work") adds about 200 (about 54,540 on the Cloud); steps in another product
+ * read from its current docs and given click by click (its line in "# How you work") adds 185 (54,729 on the Cloud);
+ * only independent approvals asked together, a dependent one after its decision (`ASK_APPROVALS_TOGETHER`), adds about
+ * 200 (54,937 on the Cloud); a memory's `link` on `remember` and `update_memory` (link, don't copy) adds 290 (55,227
+ * on the Cloud with both); what was made going with the reply as itself (its line in "# How you work"), taste work's
+ * concepts going on with the recommended one (`ASK_CHOICES_LINE`, `ask_choices`' `recommended` and `go_on`), and how a
+ * change was checked and pictures of what people see (`SAY_HOW_CHECKED`, `SHOW_VISUAL_CHANGES`) add 799 (56,084 on the
+ * Cloud); concepts only for work left open, drafts first when a redo would waste hours, and `ask_choices` saying where
+ * `go_on` doesn't end the turn add 143 (56,227 on the Cloud); the ceiling leaves a little room above them.
  */
-const OI_CEILING_CHARS = 52_120;
+const OI_CEILING_CHARS = 56_320;
 
 test("a DM 'oi' stays under the size ceiling", async () => {
   const [request] = await play(TURNS.find((t) => t.id === "greet-dm") as ScriptedTurn);

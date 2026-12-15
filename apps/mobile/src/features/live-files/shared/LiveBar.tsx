@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, EmptyState, type HeaderAction, type HeaderMenuItem, SCREEN_X, useTheme } from "@/ui";
-import { router } from "@/ui/navigation";
+import { landOn } from "@/ui/navigation";
 import { useFileActions } from "../../files/actions";
 import { chooseAction } from "../../settings/parts";
 import { useDirectory } from "../../shared/hooks";
@@ -17,7 +17,7 @@ import type { LiveDoc } from "./useLiveDoc";
  * A live file's bar on the phone (ADR 0196), the same for a spreadsheet, a presentation and a canvas: the system's
  * back, the file's name as the system's own title (centred by it, as the system's document apps have theirs), then on
  * the right, in one capsule, the faces of who else is in it, Compartilhar (who sees and edits it, ADR 0157, 0202) and
- * the "…": Pedir para editar while only viewing it, the screen's own choices, then Desfazer and Refazer (only this person's changes, never an agent's), Enviar cópia
+ * the "…": Pedir para editar while only viewing it, the screen's own choices, then Desfazer and Refazer (only this person's changes, never an agent's), Baixar, Enviar cópia
  * (as the Office file other apps open) and Ver no Drive. On Android the "…" lists the same choices in the app's sheet.
  * Saving goes without saying; what the person must know (read only, no connection) is the line under the title
  * (`useLiveStatus`).
@@ -85,6 +85,12 @@ export function LiveBar({
       : []),
     ...(detail
       ? [
+          {
+            icon: "down" as const,
+            sf: "arrow.down.to.line" as const,
+            label: t("artifacts.download"),
+            onPress: () => void actions.download(),
+          },
           {
             icon: "share" as const,
             sf: "square.and.arrow.up" as const,
@@ -167,13 +173,7 @@ export function LiveUnavailable({ reason }: { reason: LiveClosed }) {
         size="page"
         icon="file"
         title={t(`mobile.live.closed.${reason}`)}
-        action={
-          <Button
-            variant="secondary"
-            label={t("mobile.live.closed.toDrive")}
-            onPress={() => router.replace("/drive")}
-          />
-        }
+        action={<Button variant="secondary" label={t("mobile.live.closed.toDrive")} onPress={() => landOn("/drive")} />}
       />
     </View>
   );

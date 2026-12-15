@@ -21,11 +21,22 @@ import { planState } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SkeletonList, Text, useToast } from "@/ui";
+import {
+  GROUPED_ROW,
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  RefreshControl,
+  SkeletonList,
+  Text,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { CreditsRow } from "../ai/parts";
 import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -205,6 +216,16 @@ function Detail({ account, money, several }: { account: PlanAccountUsage; money:
             )
           ) : null}
           {where ? <GroupedFooter>{where}</GroupedFooter> : null}
+        </>
+      ) : null}
+      {account.accountId === null && account.kind === "codex" && !account.provider ? (
+        <>
+          <View style={styles.gap} />
+          <CreditsRow
+            target={{ machineId: account.machineId }}
+            on={account.usage?.creditsOn === true}
+            mine={account.mine}
+          />
         </>
       ) : null}
       {account.mine && account.accountId && account.serves ? (

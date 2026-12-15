@@ -2,6 +2,7 @@ import type { WikiPageSummary } from "@agenteschat/client";
 import { keys, useWikiPage, useWikiReads, useWikiTrash, useWikiTree } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
+import { helpUrl } from "@agenteschat/client/lib/server";
 import { isImportedPage, outlineOf, type WikiFolder, wikiSlug, wikiTree } from "@agenteschat/client/lib/wiki";
 import {
   Button,
@@ -9,9 +10,8 @@ import {
   EmptyState,
   GroupHeading,
   Icon,
-  Kbd,
-  Menu,
   MenuItem,
+  MoreMenu,
   PageHeader,
   SearchField,
 } from "@agenteschat/ui";
@@ -23,7 +23,6 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { GitHubMark } from "@/components/GitHubMark";
-import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { WikiGraphView } from "@/components/WikiGraph";
@@ -139,7 +138,14 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
         onTag={setTag}
       />
     );
-  else if (view === "graph") center = <WikiGraphView onOpen={() => setView("home")} />;
+  else if (view === "graph")
+    center = (
+      <WikiGraphView
+        onOpen={() => setView("home")}
+        onNew={() => startNew()}
+        onImport={writes ? () => setImporting({}) : undefined}
+      />
+    );
   else if (view === "trash") center = <WikiTrash />;
   else if (slug) center = <WikiReader key={slug} slug={slug} pages={pages} onCreate={startNew} onTag={setTag} />;
   else if (tree.isLoading) center = <LoadingCards count={4} />;
@@ -430,15 +436,11 @@ function WikiNav({
           />
         )}
         {can(org, "edit_wiki") && (
-          <Menu
-            align="end"
-            label={moreLabel}
-            trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={moreLabel} title={moreLabel} />}
-          >
+          <MoreMenu label={moreLabel}>
             <MenuItem icon="upload" onSelect={onImport}>
               {t("wiki.import.cta")}
             </MenuItem>
-          </Menu>
+          </MoreMenu>
         )}
       </div>
       <SearchField
@@ -600,32 +602,33 @@ function HomeHead({
   /** The empty state below takes over its buttons: one way in, in the middle of the page. */
   empty?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   return (
     <PageHeader
       title={t("wiki.homeTitle", { org: org.name })}
-      meta={
-        <>
-          {t("wiki.subtitle")} <HelpLink slug="wiki">{t("wiki.how")}</HelpLink>
-        </>
-      }
+      meta={t("wiki.subtitle")}
       actions={
         <>
           <Button variant="ghost" icon="menu" className="wiki__navbtn" onClick={onNav}>
             {t("wiki.tree")}
           </Button>
           {can(org, "edit_wiki") && !empty && (
-            <>
-              <Button icon="upload" onClick={onImport}>
-                {t("wiki.import.short")}
-              </Button>
-              <Button variant="primary" icon="plus" onClick={onNew}>
-                {t("wiki.new")}
-                <Kbd>N</Kbd>
-              </Button>
-            </>
+            <Button variant="primary" icon="plus" onClick={onNew}>
+              {t("wiki.new")}
+            </Button>
           )}
+          {/* Importing and the help page: what nobody needs at a glance. */}
+          <MoreMenu plain>
+            {can(org, "edit_wiki") && !empty && (
+              <MenuItem icon="upload" onSelect={onImport}>
+                {t("wiki.import.short")}
+              </MenuItem>
+            )}
+            <MenuItem icon="book" onSelect={() => window.open(helpUrl("wiki", i18n.language), "_blank", "noopener")}>
+              {t("wiki.how")}
+            </MenuItem>
+          </MoreMenu>
         </>
       }
     />

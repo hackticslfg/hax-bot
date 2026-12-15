@@ -4,24 +4,20 @@
  */
 
 /* ── The skill's icon ── */
+/* A large face's square (`.ac-avatar--lg`) beside the page's title and the line under it. */
 .sk-mark--xl {
-  width: 72px;
-  height: 72px;
-  border-radius: var(--radius-section);
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
 }
 .sk-mark--xl .ac-icon {
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
 }
 
 /* ── Faces of who knows it ── */
 .sk-faces {
   align-items: center;
-}
-.sk-faces__more {
-  margin-left: 6px;
-  font-size: 12.5px;
-  color: var(--ink-muted);
 }
 
 /* ── The Skills page ── */
@@ -212,6 +208,10 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-foot {
   margin: 0;
 }
+/* The last link keeps its full stop: never a "." alone on a line. */
+.sk-foot__end {
+  white-space: nowrap;
+}
 @media (max-width: 760px) {
   .sk-list,
   .sk-list:has(.sk-row[data-for]) {
@@ -365,9 +365,10 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-one {
   gap: 20px;
 }
-/* Top-aligned: the icon and the actions sit on the title's first line, whatever the line under it wraps to. */
+/* Top-aligned (`.ac-faceline`): the tile and the actions sit on the title's first line, whatever the line under it
+   wraps to. */
 .sk-one__head {
-  gap: 20px;
+  gap: var(--space-4);
 }
 .sk-one__main {
   flex: 1 1 0%;
@@ -383,9 +384,14 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   color: var(--ink);
   text-wrap: balance;
 }
-/* When to use it, two lines at most; "See more" under it opens the rest. */
+/* When to use it, two lines at most; "See more" ends its line while it fits there (`.ac-tailrow`), else starts the
+   next: beside the tile, the title and this line stay two lines (a square never owns a column of three). */
+.sk-one__lines {
+  margin-top: 2px;
+  align-items: flex-start;
+}
 .sk-one__line {
-  margin: 2px 0 0;
+  margin: 0;
   overflow-wrap: anywhere;
   font-size: 16px;
   line-height: 23px;
@@ -396,7 +402,8 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   overflow: hidden;
 }
 .sk-one__more {
-  margin-top: 4px;
+  font-size: 16px;
+  line-height: 23px;
 }
 .sk-one__about {
   margin: 0;
@@ -464,6 +471,22 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   gap: 44px;
   align-items: start;
 }
+/* Editing takes the page's width: the text and its preview side by side need it. */
+.sk-one__grid[data-editing] {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* "Como fazer" with Ler / Editar at its end, as tall as the small switch. */
+.sk-one__dochead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-h-sm);
+  margin-bottom: 10px;
+}
+.sk-one__dochead h2 {
+  margin: 0;
+}
 .sk-one__grid h2 {
   margin: 0 0 10px;
   font-size: 17px;
@@ -490,6 +513,40 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 }
 .sk-files__one .ac-icon {
   color: var(--faint);
+}
+/* Editar: when to use it over the text and its preview, two equal columns of one height, each scrolling inside. */
+.sk-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+}
+.sk-edit__panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.sk-edit__text.ac-input,
+.sk-edit__page {
+  box-sizing: border-box;
+  height: min(60vh, 560px);
+  resize: none;
+}
+.sk-edit__text.ac-input {
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 13px;
+  line-height: 22px;
+}
+/* The preview in the field's box, read-only: the same border, corner and padding as the text beside it. */
+.sk-edit__page {
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--control-r-md);
+}
+.sk-edit__page > .md > :first-child {
+  margin-top: 0;
 }
 .sk-askbox {
   margin-top: 24px;
@@ -520,9 +577,8 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   display: flex;
   flex-direction: column;
 }
-/* An icon line (`.ac-iconline`) in its first line's size: the face or glyph on that line's capitals, 10 between. */
+/* A MediaRow (`.ac-mediarow--row`): the face or glyph on the first line, when and the actions under it at full width. */
 .sk-line {
-  column-gap: 10px;
   padding: 10px 0;
   font-size: 14.5px;
   line-height: 20px;
@@ -531,7 +587,7 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
 .sk-line:last-child {
   border-bottom: 0;
 }
-.sk-line[data-undone] .sk-line__text b {
+.sk-line[data-undone] .sk-line__title {
   color: var(--ink-muted);
   text-decoration: line-through;
 }
@@ -542,13 +598,7 @@ html:not([data-pointer]) .sk-row__link:focus-visible::after {
   place-items: center;
   color: var(--faint);
 }
-.sk-line__text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sk-line__text b,
+.sk-line__title,
 .sk-line__open {
   font-size: 14.5px;
   line-height: 20px;
@@ -571,16 +621,13 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   border-radius: 4px;
   box-shadow: var(--focus-ring);
 }
-.sk-line__text small {
+.sk-line small {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
   font-size: 13.5px;
   line-height: 19px;
   color: var(--ink-muted);
-}
-.sk-line__text .ac-diff {
-  margin-top: 8px;
 }
 .sk-choice {
   display: flex;
@@ -629,8 +676,29 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
 }
 @media (max-width: 900px) {
   .sk-one__grid,
-  .sk-choice__two {
+  .sk-choice__two,
+  .sk-edit__panes {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .sk-edit__text.ac-input,
+  .sk-edit__page {
+    height: min(45vh, 420px);
+  }
+  /* The tile beside the title and its line only; the actions under both, from the page's edge, never in a column
+     the tile would own. */
+  .sk-one__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-3) var(--space-4);
+  }
+  .sk-one__main {
+    display: contents;
+  }
+  .sk-one__acts {
+    grid-column: 1 / -1;
+    height: auto;
+    line-height: normal;
+    margin-block-start: 0;
   }
   .sk-strip > div {
     padding: 12px 16px 12px 0;
@@ -668,16 +736,20 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   align-items: flex-start;
   padding-block-start: 0;
 }
+/* A long name wraps (never cut with "…"), who made it after its last word or under it. */
 .sk-arow__name {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 var(--space-1);
   min-width: 0;
   max-width: 100%;
 }
 .sk-arow .sk-row__link {
   font-size: 14px;
   line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sk-arow > .ac-mediarow__end {
   height: auto;
@@ -689,8 +761,25 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
 .sk-arow:has(.sk-row__link):hover {
   background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
+/* Narrow: how often it used a skill, or Teach, goes under what the skill is for, in the words' column (not under the
+   face, nor a button the row's width), and its "…" stays at the name's end: the name keeps the line's width. */
+@container (max-width: 479px) {
+  .sk-arow > .ac-mediarow__end {
+    display: contents;
+  }
+  .sk-arow > .ac-mediarow__end > :is(.sk-state, .sk-arow__teach) {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+  .sk-arow > .ac-mediarow__end > :not(.sk-state, .sk-arow__teach) {
+    grid-area: 1 / 3;
+    align-self: center;
+  }
+}
+/* A list heading 8 above its list: the card's 12 between its parts, less 4. */
 .sk-agent__group {
   margin-top: 6px;
+  margin-bottom: calc(-1 * var(--space-1));
 }
 .sk-agent__self {
   display: grid;
@@ -716,4 +805,20 @@ html:not([data-pointer]) .sk-line__open:focus-visible {
   font-size: 14px;
   line-height: 20px;
   color: var(--ink-muted);
+}
+
+/* A phone: a smaller tile beside the title alone (its capitals at the tile's top); when to use it goes under both, at
+   the page's width (a tile never owns a column of three lines). */
+@media (max-width: 640px) {
+  .sk-one__head > .sk-mark--xl {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-btn);
+  }
+  .sk-one__titles {
+    display: contents;
+  }
+  .sk-one__lines {
+    grid-column: 1 / -1;
+  }
 }

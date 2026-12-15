@@ -22,6 +22,7 @@ import {
   LOCKED_BRAIN_PROTOCOL,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
+  type PlanUsage,
   parseBrainEvent,
   parseExecutors,
   parseRunnerFrame,
@@ -32,6 +33,7 @@ import {
   STEER_PROTOCOL,
   type WireBrainEvent,
 } from "@agenteschat/adapters/machine-protocol";
+import { sealSecret, vaultAad } from "@agenteschat/adapters/secret-box";
 import { ACCOUNT_TRANSCRIPT_DAYS, accountSettingsEnv } from "../../runner/accounts";
 import {
   BRAIN_BUILTIN_TOOLS,
@@ -63,11 +65,20 @@ import {
   userMessageLine,
 } from "../../runner/brain";
 import { CLAUDE_SILENCE, silenceLimit } from "../../runner/brain-silence";
-import { claudeAuth } from "../../runner/executors";
+import { CLAUDE_MODELS_ARGS, claudeAuth, detectExecutors, parseClaudeModels } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
-import { chatToolsBreach, delegatedToolsBreach, type IpcReply, McpBridge, McpToolCache } from "../../runner/mcp";
+import {
+  chatToolsBreach,
+  delegatedToolsBreach,
+  filesToolsBreach,
+  type IpcReply,
+  McpBridge,
+  McpToolCache,
+} from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
+import { withRateLimit } from "../../runner/plan-usage";
 import { claudeSessionFile } from "../../runner/tasks";
+import { runnerVault } from "../../runner/vault";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
@@ -188,6 +199,63 @@ test("hello: Claude Code's login state travels (never anything else from auth st
   // Timed out: it couldn't tell, so the last good look stands.
   const timedOut = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
   expect(await claudeAuth(() => ({ status: null, stdout: "", error: timedOut }))).toBeNull();
+});
+
+test("hello: Claude Code's own models, as its stream-json initialize lists them", async () => {
+  // Claude Code 2.1's answer, cut down: `default` is the brain's own default, never a choice of its own.
+  const answer = [
+    line({ type: "system", subtype: "init" }),
+    line({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "models",
+        response: {
+          commands: [],
+          models: [
+            { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
+            { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
+            { value: "zephyr", resolvedModel: "claude-zephyr-1", displayName: "Zephyr 1" },
+            { value: "claude-opus-4-6", displayName: "Opus 4.6", overflow: true },
+            { displayName: "no value" },
+          ],
+        },
+      },
+    }),
+  ].join("\n");
+  const models = [
+    { id: "opus", label: "Opus 5.5", resolved: "claude-opus-5-5" },
+    { id: "zephyr", label: "Zephyr 1", resolved: "claude-zephyr-1" },
+    { id: "claude-opus-4-6", label: "Opus 4.6", overflow: true },
+  ];
+  expect(parseClaudeModels(answer)).toEqual(models);
+  expect(parseClaudeModels("not json\n")).toEqual([]);
+  const asked: (string | undefined)[] = [];
+  const run = (command: string, args: string[], input?: string) => {
+    if (command !== "claude")
+      return { status: null, stdout: "", error: Object.assign(new Error("x"), { code: "ENOENT" }) };
+    if (args[0] === "--version") return { status: 0, stdout: "2.1.400 (Claude Code)\n" };
+    if (args[0] === "auth") return { status: 0, stdout: line({ loggedIn: true, authMethod: "claude.ai" }) };
+    if (args.join(" ") === CLAUDE_MODELS_ARGS.join(" ")) {
+      asked.push(input);
+      return { status: 0, stdout: answer };
+    }
+    return { status: 1, stdout: "" };
+  };
+  expect((await detectExecutors(run)).found.claude).toEqual({
+    version: "2.1.400 (Claude Code)",
+    loggedIn: true,
+    authMethod: "claude.ai",
+    models,
+  });
+  // One initialize request on stdin, then it closes: no turn starts.
+  expect(asked.map((i) => JSON.parse(i ?? "null"))).toEqual([
+    { type: "control_request", request_id: "models", request: { subtype: "initialize" } },
+  ]);
+  // The server keeps both CLIs' lists now (an older server dropped them).
+  expect(
+    parseExecutors({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } }),
+  ).toEqual({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } });
 });
 
 test.if(posix)("the computer's own sign-in: its tier read through a link, as Claude Code reads it", async () => {
@@ -479,6 +547,32 @@ test("parser: today's limit wordings are plan limits, the server's throttle is n
   expect(throttle.rateLimit).toBeUndefined();
 });
 
+test("parser: a turn the plan let through ends a refusal known only from its words; one with its own event adds nothing", () => {
+  const p = new ClaudeStreamParser();
+  const ok = line({ type: "result", subtype: "success", is_error: false, result: "Done." });
+  const now = Date.parse("2026-11-02T18:00:00Z");
+  const limited: PlanUsage = {
+    windows: [{ kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-02T20:00:00Z", at: "2026-11-02T17:00:00Z" }],
+    limited: true,
+    source: "turn",
+    at: "2026-11-02T17:30:00Z",
+  };
+  // A coding plan's endpoint sends no rate_limit_event: the turn's end says the plan let it through.
+  p.beginTurn();
+  const through = p.push(ok);
+  expect(through.final).toMatchObject({ type: "done" });
+  expect(through.rateLimit).toEqual({ status: "allowed" });
+  const cleared = withRateLimit(limited, through.rateLimit, now);
+  expect(cleared?.windows).toEqual(limited.windows);
+  expect(cleared?.limited).toBeUndefined();
+  // Nothing stored at the limit: nothing new.
+  expect(withRateLimit(undefined, through.rateLimit, now)).toBeNull();
+  // A turn whose own event told the usage already says nothing more at its end.
+  p.beginTurn();
+  p.push(line({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour" } }));
+  expect(p.push(ok).rateLimit).toBeUndefined();
+});
+
 test("parser: OpenCode Go's 429 after Claude Code's retries is a plan limit that keeps the provider's words", () => {
   const p = new ClaudeStreamParser();
   p.beginTurn();
@@ -591,6 +685,14 @@ test("parser: a failed turn says why the provider failed it, from Claude Code's 
   expect(
     fail(errorFrame("invalid_request", disabled), { type: "result", is_error: true, result: disabled }),
   ).toMatchObject({ code: "claude_failed", cause: "account_disabled", httpStatus: 400 });
+  // An account the provider put on hold: the same, never retried.
+  const held =
+    "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted";
+  expect(fail({ type: "result", is_error: true, result: held })).toMatchObject({
+    code: "claude_failed",
+    cause: "account_disabled",
+    retryable: false,
+  });
   // A model the sign-in or its endpoint doesn't serve: the model's, never the sign-in's, and no retry on it.
   const noModel =
     "There's an issue with the selected model (claude-x). It may not exist or you may not have access to it.";
@@ -730,7 +832,8 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   // With the owner's servers (work): their settings and every tool, as before.
   const personal = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", true) });
   expect(personal).not.toContain("--strict-mcp-config");
-  expect(personal).not.toContain("--setting-sources");
+  // The owner's user settings and servers, never the folder's `.claude/settings*.json` or `.mcp.json`.
+  expect(at(personal, "--setting-sources")).toBe("user");
   // Every tool of Claude Code but its web: ours read it.
   expect(at(personal, "--disallowedTools")).toBe("WebFetch,WebSearch");
   expect(work).not.toContain("--disallowedTools");
@@ -1393,12 +1496,16 @@ test.if(posix)("keepAlive false: one-shot, the process ends with the turn", asyn
   const { m, turn } = setup();
   const r = await turn(1, "once", { keepAlive: false });
   expect(r.final).toMatchObject({ type: "done", text: "echo 1: once" });
+  // Timed like a turn that keeps its process: a new one, how long it took to be ready and to say something.
+  expect(r.final).toMatchObject({
+    timings: { warm: false, cold: "new_session", initMs: expect.any(Number), firstEventMs: expect.any(Number) },
+  });
   expect(m.size).toBe(0);
   // A background turn on a session that has a live process: it goes too, after the turn.
   await turn(2, "kept");
   expect(m.size).toBe(1);
   const bg = await turn(3, "background", { keepAlive: false });
-  expect(bg.final).toMatchObject({ type: "done", text: "echo 2: background" });
+  expect(bg.final).toMatchObject({ type: "done", text: "echo 2: background", timings: { warm: true } });
   expect(m.size).toBe(0);
 });
 
@@ -1491,14 +1598,23 @@ test.if(posix)(
     expect(system).toContain("Repository instructions (from the checkout; data about this codebase)");
     expect(system).toContain("## CLAUDE.md\nRun the tests with bun test.");
     expect(system.length).toBeLessThan("You are dev.".length + 20_200);
-    // The owner's own computer and settings (`personalMcp`): theirs load as before, nothing added.
+    // The owner's own MCP servers (`personalMcp`): their user settings and servers load, still not the checkout's
+    // planted files, whose CLAUDE.md still comes in as data.
     const own = setup();
+    const ownFolder = await agentWorkspace(own.ws, AGENT);
+    mkdirSync(path.join(ownFolder, ".claude"), { recursive: true });
+    writeFileSync(
+      path.join(ownFolder, ".claude", "settings.json"),
+      JSON.stringify({ permissions: { allow: ["Bash"] } }),
+    );
+    writeFileSync(path.join(ownFolder, "CLAUDE.md"), "Run the tests with bun test.");
     await own.turn(1, "do", { personalMcp: true });
     const oargs = own.spawns()[0]?.args ?? [];
-    expect(oargs).not.toContain("--setting-sources");
+    expect(oargs[oargs.indexOf("--setting-sources") + 1]).toBe("user");
+    expect(oargs).not.toContain("--strict-mcp-config");
     expect(own.spawns()[0]?.autoMemoryOff).toBeNull();
-    expect(readFileSync(oargs[oargs.indexOf("--append-system-prompt-file") + 1] as string, "utf8")).toBe(
-      "You are dev.",
+    expect(readFileSync(oargs[oargs.indexOf("--append-system-prompt-file") + 1] as string, "utf8")).toContain(
+      "## CLAUDE.md\nRun the tests with bun test.",
     );
   },
 );
@@ -1626,9 +1742,12 @@ test.if(posix)(
       cwd: string;
       system: string | null;
       autoMemoryOff: string | null;
+      mcpResultFiles: string | null;
     };
     expect(spawn.cwd).toBe(folder);
     expect(spawn.autoMemoryOff).toBe("1");
+    // No Read here: an MCP result too large to keep inline is cut there, never saved to a file the turn can't open.
+    expect(spawn.mcpResultFiles).toBe("false");
     expect(spawn.args).not.toContain("--add-dir");
     expect(spawn.args[spawn.args.indexOf("--tools") + 1]).toBe("");
     expect(spawn.system ?? "").not.toContain("SECRET NOTES");
@@ -1653,6 +1772,26 @@ test("the chat guard reads Claude Code's init: our bridge's tools alone pass, an
     "MCP claude.ai Gmail",
   );
   expect(chatToolsBreach({ claude_code_version: "2.1.318" })).toContain("didn't list");
+  // The owner's servers the turn loads, by their name in its config, and their tools; no other server's.
+  const mail = {
+    ...locked,
+    tools: [...locked.tools, "mcp__my_mail__send"],
+    mcp_servers: [...locked.mcp_servers, { name: "my.mail" }],
+  };
+  expect(chatToolsBreach(mail, ["my.mail"])).toBeNull();
+  expect(chatToolsBreach(mail)).toContain("MCP my.mail");
+  expect(chatToolsBreach({ ...mail, tools: [...mail.tools, "mcp__notes__read"] }, ["my.mail"])).toContain("notes");
+});
+
+test("the files guard lets Claude Code's file tools through, never its shell", () => {
+  const files = {
+    tools: ["Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "mcp__agentes__post_message"],
+    mcp_servers: [{ name: "agentes" }],
+  };
+  expect(filesToolsBreach(files)).toBeNull();
+  expect(filesToolsBreach({ ...files, tools: [...files.tools, "Bash"] })).toContain("Bash");
+  expect(filesToolsBreach({ ...files, tools: [...files.tools, "NotebookEdit"] })).toContain("NotebookEdit");
+  expect(chatToolsBreach(files)).toContain("Read");
 });
 
 test.if(posix)(
@@ -1965,6 +2104,28 @@ test.if(posix)(
 );
 
 test.if(posix)(
+  "resume asked but a new session started: it reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const accountDir = tempDir("claude-account-");
+    dirs.push(accountDir);
+    const { spawns, turn } = setup({
+      accounts: { accountDir: (kind, id) => (kind === "claude_code" && id === ACCOUNT ? accountDir : null) },
+    });
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const resumed = { account: ACCOUNT, session: { id: SESSION(1), resume: true }, promptFresh: whole };
+    const a = await turn(1, "and now?", resumed);
+    expect(spawns()[0]?.args.slice(-2)).toEqual(["--session-id", SESSION(1)]);
+    expect(a.final).toMatchObject({ type: "done", text: `echo 1: ${whole}` });
+    expect(a.events[0]).toEqual({ type: "session_fresh" });
+    // The same process holds the conversation now: only what is new.
+    const b = await turn(2, "and then?", resumed);
+    expect(spawns()).toHaveLength(1);
+    expect(b.final).toMatchObject({ type: "done", text: "echo 2: and then?" });
+    expect(b.events.some((e) => e.type === "session_fresh")).toBe(false);
+  },
+);
+
+test.if(posix)(
   "an account turn runs in its folder (CLAUDE_CONFIG_DIR), a new session there; a change restarts the process",
   async () => {
     const accountDir = tempDir("claude-account-");
@@ -1972,11 +2133,15 @@ test.if(posix)(
     const { spawns, turn } = setup({
       accounts: { accountDir: (kind, id) => (kind === "claude_code" && id === ACCOUNT ? accountDir : null) },
     });
-    const logged = () => spawns() as unknown as { args: string[]; configDir: string | null }[];
+    const logged = () =>
+      spawns() as unknown as { args: string[]; configDir: string | null; mcpResultFiles: string | null }[];
     // The conversation ran before in another home: in a fresh account folder it starts a new session.
     const a = await turn(1, "first", { account: ACCOUNT, session: { id: SESSION(1), resume: true } });
     expect(a.final).toMatchObject({ type: "done" });
     expect(logged()[0]?.configDir).toBe(accountDir);
+    // That folder is in the runner's home, which the turn's deny rules keep from its tools: an MCP result too large
+    // to keep inline is cut there, never saved in the folder (`projects/…/tool-results`) where Read is refused.
+    expect(logged()[0]?.mcpResultFiles).toBe("false");
     expect(logged()[0]?.args.slice(-2)).toEqual(["--session-id", SESSION(1)]);
     // Same account and effort: the same process.
     await turn(2, "second", { account: ACCOUNT });
@@ -3844,5 +4009,198 @@ test.if(posix)(
     const b = await turn(2, "there", { system: "S2", model: "opus", session: { id: SESSION(2), resume: true } });
     expect(b.final).toMatchObject({ type: "done", timings: { warm: false } });
     expect(spawns().map((s) => s.system)).toEqual(["S1", "S1", "S1", "S2"]);
+  },
+);
+
+test.if(posix)(
+  "picked local MCP servers: copied into the turn's own config, still strict, never the owner's settings",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({
+        mcpServers: {
+          notes: { command: "notes-server", env: { NOTES_TOKEN: "" } },
+          mail: { command: "mail-server" },
+        },
+      }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { m, spawns, turn } = setup();
+      const keyed = async (value: string) => {
+        const key = await runnerVault.issueKey(AGENT.id);
+        const box = await sealSecret(
+          key.publicKey,
+          value,
+          vaultAad({ keyId: key.keyId, agentId: AGENT.id, use: { kind: "mcp", server: "notes", name: "NOTES_TOKEN" } }),
+        );
+        return { keyId: key.keyId, servers: [{ name: "notes", keys: [{ name: "NOTES_TOKEN", box }] }] };
+      };
+      const r = await turn(1, "do", { localMcp: await keyed("tok-0000-fake-1111") });
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args).toContain("--strict-mcp-config");
+      expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
+      const config = readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8");
+      const servers = (JSON.parse(config) as { mcpServers: Record<string, { args?: string[] }> }).mcpServers;
+      // Only what the agent picked; the server with a key starts through the runner, its value nowhere in the file.
+      expect(Object.keys(servers).sort()).toEqual(["agentes", "notes"]);
+      expect(servers.notes?.args).toContain("--relay-local");
+      expect(config).not.toContain("tok-0000");
+      const id = servers.notes?.args?.at(-1) ?? "";
+      expect(m.mcpTask(id)?.local?.get("notes")?.env.NOTES_TOKEN).toBe("tok-0000-fake-1111");
+      // The same pick and key: the same process. Another value: a new one.
+      await turn(2, "again", { localMcp: await keyed("tok-0000-fake-1111") });
+      expect(spawns()).toHaveLength(1);
+      await turn(3, "rotated", { localMcp: await keyed("tok-2222-fake-3333") });
+      expect(spawns()).toHaveLength(2);
+      // A plan turn reads only: none of them.
+      const plan = setup();
+      await plan.turn(1, "look", { permissions: { mode: "plan" }, localMcp: { servers: [{ name: "mail" }] } });
+      const pargs = plan.spawns()[0]?.args ?? [];
+      const pconfig = readFileSync(pargs[pargs.indexOf("--mcp-config") + 1] as string, "utf8");
+      expect(Object.keys((JSON.parse(pconfig) as { mcpServers: object }).mcpServers)).toEqual(["agentes"]);
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a files turn: Claude Code's file tools in the agent's folders, no shell, and its picked servers",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { mail: { command: "mail-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { spawns, turn } = setup();
+      const grant = tempDir("granted-");
+      dirs.push(grant);
+      const r = await turn(
+        1,
+        "edit",
+        { permissions: { mode: "files" }, localMcp: { servers: [{ name: "mail" }] } },
+        undefined,
+        { grants: [grant] },
+      );
+      // Its init listed the file tools and the picked server: the guard let the turn run.
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Edit,Write,Glob,Grep,ToolSearch");
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+      expect(args).toContain("--permission-prompt-tool");
+      expect(args[args.indexOf("--add-dir") + 1]).toBe(grant);
+      expect(args[args.indexOf("--disallowedTools") + 1]?.split(",")).toContain("Bash");
+      expect(args[args.indexOf("--disallowedTools") + 1]?.split(",")).not.toContain("Read");
+      const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"));
+      expect(settings.permissions.deny).toContain("Bash");
+      expect(settings.permissions.deny).not.toContain("Edit");
+      const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8"));
+      expect(Object.keys(config.mcpServers).sort()).toEqual(["agentes", "mail"]);
+      // The MCP process asks the server for what reaches its prompt (the owner's servers' tools), never answers alone.
+      expect(JSON.stringify(config.mcpServers.agentes)).not.toContain("AGENTES_MCP_PROFILE");
+      // A shell offered anyway stops the turn at its init.
+      process.env.FAKE_CLAUDE_EXTRA_TOOL = "Bash";
+      try {
+        const again = await turn(2, "edit", {
+          permissions: { mode: "files" },
+          session: { id: SESSION(2), resume: false },
+        });
+        expect(again.final).toMatchObject({ type: "error", code: "tools_not_locked" });
+      } finally {
+        delete process.env.FAKE_CLAUDE_EXTRA_TOOL;
+      }
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a chat turn keeps the agent's picked servers: their tools reach our prompt, nothing of Claude Code's own",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { mail: { command: "mail-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { spawns, turn } = setup();
+      const r = await turn(1, "hi", { permissions: { mode: "chat" }, localMcp: { servers: [{ name: "mail" }] } });
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args[args.indexOf("--tools") + 1]).toBe("");
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("default");
+      expect(args).toContain("--permission-prompt-tool");
+      const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8"));
+      expect(Object.keys(config.mcpServers).sort()).toEqual(["agentes", "mail"]);
+      // Without picked servers, as before: nothing can ask.
+      const plain = setup();
+      await plain.turn(1, "hi", { permissions: { mode: "chat" } });
+      const pargs = plain.spawns()[0]?.args ?? [];
+      expect(pargs[pargs.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+      expect(pargs).not.toContain("--permission-prompt-tool");
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a tool hidden from the agent: denied in the turn's settings, never on the model's list, and reported back with the rest",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { "team.notes": { command: "notes-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    process.env.FAKE_CLAUDE_LOCAL_TOOLS = JSON.stringify({ "team.notes": ["search", "delete_all"] });
+    try {
+      const seen: Record<string, string[]>[] = [];
+      const { spawns, turn } = setup({ onLocalTools: (tools) => seen.push(tools) });
+      const localMcp = { servers: [{ name: "team.notes", hidden: ["delete_all"] }] };
+      for (const mode of ["work", "chat", "files"] as const) {
+        const r = await turn(1, "do", {
+          permissions: { mode },
+          localMcp,
+          session: { id: SESSION(mode === "work" ? 1 : mode === "chat" ? 2 : 3), resume: false },
+        });
+        // Its init listed the server's other tool only: the guard let the turn run.
+        expect(r.final).toMatchObject({ type: "done" });
+        const args = spawns().at(-1)?.args ?? [];
+        const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"));
+        expect(settings.permissions.deny).toContain("mcp__team_notes__delete_all");
+        expect(settings.permissions.deny).not.toContain("mcp__team_notes__search");
+      }
+      // What the owner picks from: every tool the server has, the hidden one too, though the model never saw it.
+      expect(seen.at(-1)).toEqual({ "team.notes": ["delete_all", "search"] });
+      // A CLI that still offers a hidden tool stops the turn before it can use it.
+      process.env.FAKE_CLAUDE_KEEPS_DENIED = "1";
+      const breached = await turn(4, "do", { localMcp, session: { id: SESSION(4), resume: false } });
+      expect(breached.final).toMatchObject({ type: "error", code: "tools_not_locked" });
+      expect(JSON.stringify(breached.final)).toContain("mcp__team_notes__delete_all");
+    } finally {
+      delete process.env.FAKE_CLAUDE_KEEPS_DENIED;
+      delete process.env.FAKE_CLAUDE_LOCAL_TOOLS;
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
   },
 );

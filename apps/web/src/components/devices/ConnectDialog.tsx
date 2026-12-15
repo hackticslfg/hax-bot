@@ -27,28 +27,20 @@ import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ThisMacButton, useAgentsHere } from "@/components/ThisMac";
 import { inDesktopApp } from "@/lib/desktop";
+import { publicOrigin } from "@/lib/public-origin";
+import { BrowserFlow } from "./BrowserDevice";
 import { AndroidFlow, IphoneFlow } from "./ConnectPhone";
 import { Joined, JoinRequestForm } from "./dialogs";
 import { FlowFooter, type FlowProps } from "./flow";
 import { useConnectLink, useDevices, useLinkState } from "./queries";
 import { ComputerShareSwitch } from "./ShareSwitch";
 
-export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone";
+export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone" | "browser";
 /** Which flow the dialog opens on, and the computer a phone flow starts with. */
 export interface ConnectStart {
   step: ConnectStep;
   hostId?: string | null;
 }
-
-const WIDTH: Record<ConnectStep, number> = {
-  choose: 560,
-  this: 560,
-  server: 560,
-  computer: 560,
-  link: 560,
-  android: 720,
-  iphone: 720,
-};
 
 /**
  * "Connect a device": a chooser (this computer, another computer, a server, an Android phone, an iPhone), then each
@@ -77,7 +69,6 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
       title={step === "choose" ? t("devices.connect") : (title ?? t("devices.connect"))}
       leading={step === "choose" ? undefined : <FlowMark step={step} />}
       closeLabel={t("common.close")}
-      width={WIDTH[step]}
     >
       {start !== null &&
         (step === "choose" ? (
@@ -96,6 +87,8 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
           <LinkFlow key={step} kind={step === "server" ? "server" : "computer"} shell={lineShell} {...flowProps} />
         ) : step === "computer" ? (
           <ComputerFlow {...flowProps} onLine={toLine} />
+        ) : step === "browser" ? (
+          <BrowserFlow {...flowProps} />
         ) : step === "android" ? (
           <AndroidFlow {...flowProps} hostId={start.hostId ?? null} onConnectComputer={() => setStep("choose")} />
         ) : (
@@ -110,10 +103,10 @@ const systemMark = (platform: ReturnType<typeof platformOf>) => (platform === "m
 function FlowMark({ step }: { step: ConnectStep }) {
   if (step === "this")
     return <ProviderLogo id={systemMark(platformOf(navigator.userAgent))} size="sm" className="dv-tile" />;
-  if (step === "computer" || step === "link")
+  if (step === "computer" || step === "link" || step === "browser")
     return (
       <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
-        <Icon name="computer" size={16} />
+        <Icon name={step === "browser" ? "globe" : "computer"} size={16} />
       </span>
     );
   const id = step === "android" ? "android" : step === "iphone" ? "apple" : "linux";
@@ -133,6 +126,7 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
   const { org } = useOrg();
   const platform = platformOf(navigator.userAgent);
   const agentsHere = useAgentsHere();
+  const supportsBrowsers = useDevices(org.id).data?.browsers !== undefined;
   const option = (step: ConnectStep, mark: ReactNode, title: string, line: ReactNode): OptionLinkItem => ({
     value: step,
     leading: mark,
@@ -148,7 +142,7 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
     ? "link"
     : isHandheld(navigator.userAgent)
       ? null
-      : appPairsWith(window.location.origin)
+      : appPairsWith(publicOrigin())
         ? "this"
         : "link";
   return (
@@ -171,7 +165,7 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
               options={[
                 ...(inDesktopApp() && agentsHere
                   ? []
-                  : thisStep === "link" && plainHttpServer(window.location.origin)
+                  : thisStep === "link" && plainHttpServer(publicOrigin())
                     ? [
                         option(
                           thisStep,
@@ -216,6 +210,16 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
                   t("devices.choose.server"),
                   t("devices.choose.serverLine"),
                 ),
+                ...(supportsBrowsers
+                  ? [
+                      option(
+                        "browser",
+                        <FlowMark step="browser" />,
+                        t("devices.browser.title"),
+                        t("devices.browser.line"),
+                      ),
+                    ]
+                  : []),
               ]}
             />
           </div>
@@ -274,7 +278,7 @@ function ComputerFlow({
           <li>
             <span className="apps-step">
               <span>{t("devices.computer.step1")}</span>
-              <DownloadWithGuide primary onLine={onLine} />
+              <DownloadWithGuide primary />
             </span>
           </li>
           <li>
@@ -288,7 +292,6 @@ function ComputerFlow({
             </span>
           </li>
         </ol>
-        <p className="small muted">{t("devices.computer.shows")}</p>
         {found ? (
           <p className="setup-progress setup-progress--line ac-iconline" role="status">
             <Icon name="check" size={14} />
@@ -380,7 +383,7 @@ function LinkFlow({
         onDenied={() => void link.refetch()}
       />
     );
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const origin = publicOrigin();
   return (
     <>
       <DialogBody>
@@ -532,7 +535,7 @@ function OpenInApp({
       </div>
       <section className="dv-app dv-app--get" aria-labelledby="dv-app-get">
         <GroupHeading level={3} id="dv-app-get" title={t("devices.thisApp.noApp")} />
-        <DownloadWithGuide onLine={onLine} />
+        <DownloadWithGuide />
         <p className="small muted">{t("devices.thisApp.afterInstall")}</p>
         <p className="small muted">
           <button type="button" className="ac-link" onClick={() => onLine?.()}>

@@ -103,7 +103,8 @@ describe("Esperando você", () => {
     expect(meta?.textContent).toContain("2 coisas esperando você");
     expect(document.querySelector(".ib-filter")?.textContent).toBe("Esperando você");
     const list = screen().getByRole("region", { name: "Esperando você" });
-    expect(list.querySelector(".ac-grouphead")?.textContent).toBe("Esperando você2");
+    // The filter's name and the line under the title say it: no group heading saying it a third time.
+    expect(list.querySelector(".ac-grouphead")).toBeNull();
     // The mention waits on nobody: it is not here.
     expect(rowIds().sort()).toEqual(["n-new", "n-old"]);
     expect(document.querySelector(".ib")?.textContent).not.toContain("viu isso?");

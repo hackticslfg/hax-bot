@@ -39,9 +39,10 @@ const rowsIn = (el: HTMLElement) =>
 /** Every row's name in a part, people, agents and channels. */
 const namesIn = (el: HTMLElement) =>
   [...el.querySelectorAll("a.sidebar__item .sidebar__item-label")].map((l) => l.textContent);
-const channel = (name: string) => nav().querySelector(`a.sidebar__item[title="#${name}"]`) as HTMLElement;
+const channel = (name: string) =>
+  nav().querySelector(`a.sidebar__item [data-tip-whole="#${name}"]`)?.closest("a") as HTMLElement;
 const viewWith = (state: State, over: Partial<NonNullable<State["sidebarView"]>>) => {
-  state.sidebarView = { agentSort: "workspace", showAllAgents: false, pins: null, ...over };
+  state.sidebarView = { agentSort: "workspace", pins: null, ...over };
   return state;
 };
 const dataTransfer = () => {
@@ -117,7 +118,7 @@ const shown = (el: Element) => {
 };
 
 describe("agents in Mensagens diretas", () => {
-  test("an agent at work shows it in its face alone: the orbit, no light behind its row (ADR 0260 §7)", async () => {
+  test("an agent at work shows it in its face alone: its aura, no light behind its row (ADR 0260 §7)", async () => {
     const state = seedState();
     seedDm(state, { type: "agent", id: ATLAS_ID }, { ago: 1, unread: 2 });
     const r = await go(state);
@@ -139,17 +140,22 @@ describe("agents in Mensagens diretas", () => {
     );
     await settle(4);
     const atlas = nav().querySelector(`[data-agent-row="${ATLAS_ID}"]`) as HTMLElement;
-    expect(atlas.querySelector(".ac-orbit > .ac-avatar")).not.toBeNull();
+    expect(atlas.querySelector(".ac-avatar--running > .ac-aura")).not.toBeNull();
     expect(atlas.querySelector(".ac-visually-hidden")?.textContent).toBe("trabalhando em #general");
     expect(atlas.querySelector(".sidebar__trail, .sidebar__glow, .sidebar__busy")).toBeNull();
     expect((atlas.querySelector("a.sidebar__item") as HTMLElement).getAttribute("style")).toBeNull();
-    // One line: its name and its role as the tag, nothing under it (the role is in its title too).
+    // Its name and its role as the tag.
     expect(atlas.querySelector(".sidebar__item-role")).toBeNull();
     expect(atlas.querySelector(".sidebar__kind")?.textContent).toBe("Ops");
-    expect(atlas.querySelector("a")?.getAttribute("title")).toContain("Ops");
+    // Its line says it works and the tip where: the line leaves the place out. The name and the role are on the row.
+    expect(atlas.querySelector("a")?.hasAttribute("title")).toBe(false);
+    const line = atlas.querySelector(".work-line");
+    expect(line?.getAttribute("data-tip-whole")).toBe("Trabalhando · #general");
+    expect(line?.hasAttribute("data-tip-cut")).toBe(true);
+    expect(atlas.querySelector(".sidebar__who")?.getAttribute("data-tip-whole")).toBe("Atlas · Ops");
   });
 
-  test("an owner lists the agents that don't talk to them from the part's ⋯; a member has no such choice", async () => {
+  test("an agent that doesn't talk to me shows once it writes me; no choice to show the rest, for anyone", async () => {
     const state = seedState();
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.audience = { mode: "owner", userIds: [] };
@@ -159,15 +165,16 @@ describe("agents in Mensagens diretas", () => {
       `/org/${ORG_ID}/team`,
     );
     const menu = await openMenu("Opções de Mensagens diretas");
-    await click(within(menu).getByRole("menuitemcheckbox", { name: "Mostrar agentes que não falam comigo" }));
-    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
-    await settle(2);
-    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Ada", "Atlas"]);
-    expect(views(state).at(-1)).toMatchObject({ showAllAgents: true });
+    expect(within(menu).queryByRole("menuitemcheckbox")).toBeNull();
     cleanup();
-    await go(asMember(seedState()));
-    const theirs = await openMenu("Opções de Mensagens diretas");
-    expect(within(theirs).queryByRole("menuitemcheckbox")).toBeNull();
+    const wrote = seedState();
+    const hers = wrote.agents.find((a) => a.id === ADA_ID);
+    if (hers) hers.audience = { mode: "owner", userIds: [] };
+    seedDm(wrote, { type: "agent", id: ADA_ID }, { unread: 1 });
+    await go(wrote);
+    expect(rowsIn(section("Mensagens diretas"))).toEqual(["Ada", "Atlas"]);
+    expect(nav().querySelector(".sidebar__see-all")).toBeNull();
+    expect(views(wrote)).toEqual([]);
   });
 
   test("Só conversas recentes keeps who I talked to, saved for me; Todos do workspace brings everyone back", async () => {
@@ -381,7 +388,8 @@ describe("the worst case (break-ui, measured by CI's geometry step)", () => {
     });
     await go(state);
     const joaoRow = within(section("Mensagens diretas")).getByRole("link", { name: /Maria Eduarda/ });
-    expect(joaoRow.querySelector(".sidebar__unread")?.textContent).toBe("99+");
+    // On the face's corner, in the presence badge's place.
+    expect(joaoRow.querySelector(".ac-avatar__badge--count .sidebar__face-count")?.textContent).toBe("99+");
     const adaRow = within(section("Favoritos")).getByRole("link", { name: /^Assistente/ });
     expect(adaRow.querySelector(".sidebar__kind")?.textContent).toBe("Dev");
     expect(channel("planejamento-estrategico-de-conteudo-2027").querySelector(".sidebar__unread")?.textContent).toBe(

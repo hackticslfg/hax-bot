@@ -364,10 +364,13 @@ export const GROK_ACCOUNT_HOMES = "/var/lib/agentes-runner-grok";
 export const SYSTEM_RUNNER_HOME = "/var/lib/agentes-runner";
 
 /**
- * In the person's home only: the native install (the app, its `.env`, its database). An agent's own folder has a
- * `.agentes` of its own: its mission's files, which it reads, and its browser's profile, which it never does.
+ * In the person's home only: the native install (the app, its `.env`, its database), and the person's own Claude Code
+ * (`~/.claude`: their other sessions' transcripts, history, settings and sign-in; `~/.claude.json`: their account and
+ * projects). The CLI reads its own folder itself, never through these tools. An agent's own folder has a `.agentes`
+ * of its own (its mission's files, which it reads, and its browser's profile, which it never does), and a repository
+ * its `.claude` (its commands and settings), both readable.
  */
-const HOME_SECRET_DIRS = [".agentes"] as const;
+const HOME_SECRETS = [".agentes", ".claude", ".claude.json"] as const;
 
 /**
  * The agent browser's profile, in the agent's folder: its Chrome keeps the agent's logins there (cookies that
@@ -379,6 +382,18 @@ export const AGENT_BROWSER_PROFILE = ".agentes/browser";
 /** Whether a path (either separator) is an agent browser's profile or inside one, whoever's folder it is in. */
 export const inBrowserProfile = (p: string) => /(^|[\\/])\.agentes[\\/]browser([\\/]|$)/i.test(p);
 
+/**
+ * Plugins (ADR 0280): their sessions and keys, and the programs' own stores (WhatsApp's link, X's tokens, a person's
+ * own HeyGen sign-in).
+ */
+const PLUGIN_DIRS = [".agentes-plugins", ".local/state/wacli", ".wacli", ".xurl", ".asc", ".gplay", ".heygen"] as const;
+/** Where plugins' programs go, under the agent's home: not secret (the agent runs them). */
+export const PLUGIN_BIN = ".local/share/agentes-plugins/bin";
+/**
+ * The launchers, under the program's name: of programs that ask the server for short-lived tokens and of programs that
+ * run with variables of their own. Ahead of `PLUGIN_BIN` wherever both are searched, so a name runs its launcher.
+ */
+export const PLUGIN_RUN = ".local/share/agentes-plugins/run";
 /**
  * Folders that hold keys and tokens, anywhere (the runner's own home and its agents' workers' too): nothing
  * under them is read. One list for the server's checks (`SECRET_PATH`) and Claude Code's own rules
@@ -401,6 +416,7 @@ const SECRET_DIRS = [
   SYSTEM_RUNNER_HOME.slice(1),
   ".config/gh",
   ".config/gcloud",
+  ...PLUGIN_DIRS,
 ] as const;
 /**
  * Files that hold tokens, anywhere (a project's `.npmrc` or service account too; Claude Code's own sign-in;
@@ -450,7 +466,7 @@ const SECRET_ENV_FILES = [
   ".env.old",
 ] as const;
 /** Keys and certificates, by name. */
-const SECRET_KEY_FILES = ["*.pem", "*.key", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
+const SECRET_KEY_FILES = ["*.pem", "*.key", "*.p8", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
@@ -469,7 +485,7 @@ const SYSTEM_SECRETS = [
  * scan from every `/` of a long word to its end.
  */
 const SECRET_PATH = new RegExp(
-  `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)|^~/(${HOME_SECRET_DIRS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|\\.env(\\.(?!(example|sample|template|dist|defaults)$)[\\w.-]+)?|id_[a-z0-9]+(\\.pub)?|[^/]*\\.pem|[^/]*\\.key)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
+  `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)|^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|\\.env(\\.(?!(example|sample|template|dist|defaults)$)[\\w.-]+)?|id_[a-z0-9]+(\\.pub)?|[^/]*\\.pem|[^/]*\\.key|[^/]*\\.p8)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
   "i",
 );
 
@@ -483,7 +499,7 @@ function secretPath(scope: CommandScope, p: string) {
     r === null ||
     SECRET_PATH.test(r) ||
     SECRET_PATH.test(p) ||
-    (home !== undefined && HOME_SECRET_DIRS.some((d) => under(r, absoluteIn(scope, path.join(home, d))))) ||
+    (home !== undefined && HOME_SECRETS.some((d) => under(r, absoluteIn(scope, path.join(home, d))))) ||
     (scope.runnerHome !== undefined && under(r, absoluteIn(scope, scope.runnerHome)))
   );
 }
@@ -1086,6 +1102,15 @@ export function readOnlyCall(
 }
 
 /**
+ * A plugin program's rules (ADR 0280): as typed (`wacli send …`) and by the path the agent is told to run it from
+ * (`~/.local/share/agentes-plugins/bin/wacli send …`), which Claude Code's own rules read as written; our checks read
+ * the program's name either way (`normalizedCommand`).
+ */
+function pluginRules(program: string, tails: readonly string[]): string[] {
+  return tails.flatMap((tail) => [`Bash(${program} ${tail})`, `Bash(*/${program} ${tail})`]);
+}
+
+/**
  * What a person approves first, by kind, with the words a refusal names it by (ADR 0053 §3, amended
  * 2026-10-30). Never judged and never run alone: Claude Code checks deny before asking, and the runner's
  * prompt tool, its commands and background tasks, and the server refuse a match at once. Pushes aren't
@@ -1148,13 +1173,113 @@ const SENSITIVE_KINDS: ReadonlyArray<{ what: string; rules: readonly string[] }>
     what: "This calls the GitHub API directly, which can merge, delete or change settings",
     rules: ["Bash(gh api *)"],
   },
+  // Plugins (ADR 0280): what they do outside, by the program's own name or the path the agent is told to run.
+  {
+    what: "This sends a WhatsApp message or changes the WhatsApp account",
+    rules: pluginRules("wacli", [
+      "send *",
+      "--json send *",
+      "groups create*",
+      "groups join*",
+      "groups leave*",
+      "groups rename*",
+      "groups participants*",
+      "profile *",
+      "auth logout*",
+    ]),
+  },
+  {
+    what: "This posts, deletes or changes something on X",
+    rules: pluginRules("xurl", [
+      ...["POST", "PUT", "PATCH", "DELETE"].flatMap((m) => [
+        `-X ${m}*`,
+        `* -X ${m}*`,
+        `--method ${m}*`,
+        `* --method ${m}*`,
+      ]),
+      "-d *",
+      "* -d *",
+      "--data*",
+      "* --data*",
+      "media *",
+      "auth *",
+      ...["post", "reply", "quote", "delete", "like", "unlike", "repost", "unrepost", "follow", "unfollow"].map(
+        (verb) => `${verb} *`,
+      ),
+      ...["block", "unblock", "mute", "unmute", "dm", "bookmark", "unbookmark"].map((verb) => `${verb} *`),
+    ]),
+  },
+  {
+    what: "This changes something in App Store Connect",
+    rules: pluginRules("asc", [
+      "*--confirm*",
+      "*--submit*",
+      ...[
+        "submit",
+        "publish",
+        "release",
+        "create",
+        "update",
+        "delete",
+        "add",
+        "remove",
+        "upload",
+        "set",
+        "expire",
+      ].flatMap((verb) => [`${verb} *`, `* ${verb}*`]),
+      "*respond*",
+      "*reply*",
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
+  {
+    what: "This changes something in Google Play Console",
+    rules: pluginRules("gplay", [
+      ...[
+        "upload",
+        "release",
+        "promote",
+        "rollout",
+        "reply",
+        "commit",
+        "update",
+        "delete",
+        "create",
+        "halt",
+        "patch",
+        "publish",
+      ].flatMap((verb) => [`${verb}*`, `* ${verb}*`]),
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
+  {
+    // `update` is also heygen's own update, which would replace the pinned build; `feedback` writes to HeyGen.
+    what: "This makes, changes or deletes something in HeyGen, which can use the account's credits",
+    rules: pluginRules("heygen", [
+      ...["create", "update", "delete", "generate", "send", "stop", "rotate-secret", "feedback"].flatMap((verb) => [
+        `${verb}*`,
+        `* ${verb}*`,
+      ]),
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
 ];
 
-/** The person's GitHub token, printed: refused like any secret, never asked. */
+/**
+ * The person's GitHub token, printed: refused like any secret, never asked. So is a plugin's X token, and a HeyGen
+ * address or sign-in of the command's own, which would send the account's session there (ADR 0280).
+ */
 const TOKEN_RULES: readonly string[] = [
   "Bash(gh auth token*)",
   "Bash(gh auth status *--show-token*)",
   "Bash(gh auth status *-t*)",
+  ...pluginRules("xurl", ["token*", "* token*"]),
+  "Bash(*HEYGEN_API_BASE*)",
+  "Bash(*HEYGEN_ALLOW_HTTP*)",
+  "Bash(*HEYGEN_OAUTH_*)",
 ];
 
 /** The deny list as Claude Code reads it (`--settings`): every kind above and the token rules. */
@@ -1213,9 +1338,10 @@ export const SECRET_BASH_DENY_RULES: readonly string[] = [
   ".netrc",
   ".pgpass",
   "Library/Keychains",
+  ...PLUGIN_DIRS,
 ]
   .flatMap((p) => [`Bash(*~/${p}*)`, `Bash(*/${p}/*)`])
-  .concat(HOME_SECRET_DIRS.map((p) => `Bash(*~/${p}*)`))
+  .concat(HOME_SECRETS.map((p) => `Bash(*~/${p}*)`))
   // Named from the agent's own folder too, where its commands run.
   .concat(`Bash(*${AGENT_BROWSER_PROFILE}*)`);
 
@@ -1226,13 +1352,19 @@ export const SECRET_BASH_DENY_RULES: readonly string[] = [
  */
 export const SECRET_READ_DENY_RULES: readonly string[] = [
   ...SECRET_DIRS.flatMap((p) => [`Read(~/${p}/**)`, `Read(**/${p}/**)`]),
-  ...HOME_SECRET_DIRS.map((p) => `Read(~/${p}/**)`),
+  ...HOME_SECRETS.flatMap((p) => [`Read(~/${p})`, `Read(~/${p}/**)`]),
   "Read(~/Library/Keychains/**)",
   ...[...SECRET_FILES, ...SECRET_ENV_FILES, ...SECRET_KEY_FILES, ...SECRET_SIGN_IN_FILES].flatMap((p) => [
     `Read(~/${p})`,
     `Read(**/${p})`,
   ]),
 ];
+
+/**
+ * The person's home secrets by the home's real path, for a shell command (`cat /Users/ana/.claude/projects/…`) where a
+ * settings rule allows it: Claude Code reads `~` in a Read rule, not inside a command.
+ */
+export const homeSecretBashRules = (home: string) => HOME_SECRETS.map((p) => `Bash(*${path.join(home, p)}*)`);
 
 /** Global options of git before its subcommand that take a value (`git -C <dir> push`, `git -c k=v push`). */
 const GIT_GLOBAL_VALUE = new Set([
@@ -2053,6 +2185,30 @@ export const unaskedMessage = (message: string) => {
 /** Told to the agent when a call reads a secret. */
 export const SECRET_MESSAGE =
   "Agents never read secrets (keys, tokens, credentials, .env files). Do the work without them; if a search pattern only looks like one, search another way.";
+/**
+ * A file Claude Code saved a tool's too-large output to (`<config>/projects/<cwd>/<session>/tool-results/…`), in a
+ * sign-in's folder no tool of a turn reads.
+ */
+const TOOL_OUTPUT_FILE = /[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]tool-results([\\/]|$)/i;
+/** Told to the agent instead of `SECRET_MESSAGE` when what it reads is one of those. */
+export const TOOL_OUTPUT_MESSAGE =
+  "That file holds a tool's output that was too large to show here, and it can't be read. Call the tool again asking for less: fewer items, a smaller page (a limit or an offset) or a narrower search.";
+const namesToolOutput = (input: Record<string, unknown> | null | undefined) =>
+  Object.values(input ?? {}).some((v) => typeof v === "string" && TOOL_OUTPUT_FILE.test(v));
+/**
+ * Told instead of `SECRET_MESSAGE` when what is read is a plugin's own folder: an agent told to use a plugin otherwise
+ * goes looking for its program there and gives up on it.
+ */
+export const PLUGIN_SECRET_MESSAGE = `A plugin's folder holds its keys, which only the plugin's own program reads. Run the program instead, as the Plugins part of your instructions says: it is in ~/${PLUGIN_RUN} or ~/${PLUGIN_BIN}, which you may list.`;
+const PLUGIN_FOLDER = new RegExp(`(^|[^\\w.-])(${PLUGIN_DIRS.map(escapeRe).join("|")})([^\\w.-]|$)`);
+/** Whether a call's input (or a piece of code) names a plugin's own folder, where its keys are. */
+export const namesPluginFolder = (input: Record<string, unknown> | string | null | undefined) =>
+  Object.values(typeof input === "string" ? { input } : (input ?? {})).some(
+    (v) => typeof v === "string" && PLUGIN_FOLDER.test(v),
+  );
+/** A secret read's refusal, said plainly for a tool's saved output and for a plugin's folder. */
+export const secretRefusal = (input: Record<string, unknown> | null | undefined) =>
+  namesToolOutput(input) ? TOOL_OUTPUT_MESSAGE : namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : SECRET_MESSAGE;
 /** Told to the agent when a plan turn wants more than reading. */
 export const PLAN_MESSAGE =
   "This turn may only read: no edits, no commands that change anything, no web. Report what you would do instead.";
@@ -2122,10 +2278,11 @@ export function localVerdict(
   how: string = ASK_IN_CHAT,
 ): { behavior: "allow" } | { behavior: "deny"; message: string; code: string } | null {
   const denied = deniedMessage(toolName, input, how);
-  if (denied) return { behavior: "deny", message: denied, code: denied === SECRET_MESSAGE ? "secret" : "never" };
+  if (denied === SECRET_MESSAGE) return { behavior: "deny", message: secretRefusal(input), code: "secret" };
+  if (denied) return { behavior: "deny", message: denied, code: "never" };
   const outbound = outboundCallProblem(toolName, input);
   if (outbound) return { behavior: "deny", message: outbound.message, code: outbound.code };
-  if (secretRead(toolName, input, scope)) return { behavior: "deny", message: SECRET_MESSAGE, code: "secret" };
+  if (secretRead(toolName, input, scope)) return { behavior: "deny", message: secretRefusal(input), code: "secret" };
   if (scope && readOnlyCall(toolName, input, scope, profile)) return { behavior: "allow" };
   if (profile === "plan") return { behavior: "deny", message: PLAN_MESSAGE, code: "policy" };
   return null;
@@ -2280,7 +2437,7 @@ export function forbiddenReason(
 const SECRET_STORE = new RegExp(
   [
     `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)`,
-    `^~/(${HOME_SECRET_DIRS.map(escapeRe).join("|")})(/|$)`,
+    `^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)`,
     `(^|/)(${SECRET_FILES.filter((f) => !f.startsWith("credentials"))
       .map(escapeRe)
       .join("|")})$`,
@@ -2299,7 +2456,7 @@ const storeSecretPath = (p: string, scope: CommandScope) => {
   const home = scope.home;
   return (
     SECRET_STORE.test(r) ||
-    (home !== undefined && HOME_SECRET_DIRS.some((d) => under(r, absoluteIn(scope, path.join(home, d))))) ||
+    (home !== undefined && HOME_SECRETS.some((d) => under(r, absoluteIn(scope, path.join(home, d))))) ||
     (scope.runnerHome !== undefined && under(r, absoluteIn(scope, scope.runnerHome)))
   );
 };
@@ -2852,11 +3009,18 @@ const BAD_ACTOR: Record<string, { code: string; hint: string }> = {
   [OTHER]: { code: "otherUser", hint: "Work in your own folder and home." },
 };
 
-/** A refusal by `badActorReason`: the real reason, what to do instead, and that the rest of the work goes on. */
-export function badActorRefusal(reason: string): { message: string; code: string } {
+/**
+ * A refusal by `badActorReason`: the real reason, what to do instead, and that the rest of the work goes on. `input`:
+ * the refused call's input or code, for a way out that depends on what it named (a plugin's folder).
+ */
+export function badActorRefusal(
+  reason: string,
+  input?: Record<string, unknown> | string | null,
+): { message: string; code: string } {
   const r = BAD_ACTOR[reason];
+  const hint = reason === SECRETS && namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : r?.hint;
   return {
-    message: `This was refused because ${reason}. ${r ? `${r.hint} ` : ""}Plain commands, scripts, installs, ssh and HTTP calls of any kind still run, so carry on with the rest of the work; if it truly needs this step, tell the person in plain words what is needed and why. ${NO_TERMINAL_COMMANDS}`,
+    message: `This was refused because ${reason}. ${hint ? `${hint} ` : ""}Plain commands, scripts, installs, ssh and HTTP calls of any kind still run, so carry on with the rest of the work; if it truly needs this step, tell the person in plain words what is needed and why. ${NO_TERMINAL_COMMANDS}`,
     code: r?.code ?? "rules",
   };
 }

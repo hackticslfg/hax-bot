@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentAccess, AppNotification, WorkingRun } from "@agenteschat/client";
+import type { AgentAccess, AppNotification, Member, Proposal, WorkingRun } from "@agenteschat/client";
+import { inboxFilterKey, isHistoryFilter } from "@agenteschat/client/lib/notifications";
 import { resources } from "@agenteschat/i18n";
 import i18next from "i18next";
 import {
   ACTIVITY_FILTERS,
+  activityFilter,
   activitySections,
   dayGroupOf,
   emojisOf,
+  improvementHistory,
   type SayWords,
   subtitleOf,
   whoOf,
@@ -25,7 +28,16 @@ import {
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { notificationHref } from "../../src/features/links/logic";
-import { filterResults, fold, isEmpty, matches, searchCounts, searchResults } from "../../src/features/search/logic";
+import {
+  filterResults,
+  fold,
+  isEmpty,
+  localResults,
+  localSearchIndex,
+  matches,
+  searchCounts,
+  searchResults,
+} from "../../src/features/search/logic";
 import { withMobileKeys } from "../../src/i18n/merge";
 import { agent, mission, notification, translator } from "./fixtures";
 
@@ -67,7 +79,7 @@ describe("Atividade", () => {
     ]);
   });
 
-  test("what waits is rows of the list: who asks, how long is left, what and where; nothing is decided on them", () => {
+  test("what waits is rows of the list: who asks, when it came, what and where; nothing is decided on them", () => {
     const screen = readFileSync(join(import.meta.dir, "../../src/features/activity/ActivityScreen.tsx"), "utf8");
     const start = screen.indexOf("function WaitingRow(");
     const end = screen.indexOf("function DecidedRequests(");
@@ -77,18 +89,17 @@ describe("Atividade", () => {
     // ADR 0218 §6: the list's own row, no card and no buttons. Who asks is the title; the request in words (the
     // chat's, with how many wait on its card) and where it happened are the line under it.
     expect(row).toContain("<ListRow");
-    expect(row).toContain("title={name || title}");
-    expect(row).toContain(
-      '[approvalTitle(t, request), onCard > 1 ? t("approval.all.waitingCount", { count: onCard }) : null]',
-    );
+    expect(row).toContain("title={wants?.title || name || title}");
+    expect(row).toContain('[wants?.action, onCard > 1 ? t("approval.all.waitingCount", { count: onCard }) : null]');
     expect(row).toContain('const sub = [title, placeOf(n)].filter(Boolean).join(" · ");');
-    // How long is left to decide, else when it came; in the waiting color within three hours of the deadline.
-    expect(row).toContain("time={left ?? when.short(n.updatedAt)}");
-    expect(row).toContain("timeWaiting={urgent}");
-    expect(row).toContain("new Date(card.expiresAt).getTime() - now <= URGENT_MS");
-    expect(screen).toContain("const URGENT_MS = 3 * 3_600_000;");
-    // The row reads whole to a screen reader: who, what and where, the time left.
-    expect(row).toContain('accessibilityLabel={[name, sub, left].filter(Boolean).join(", ")}');
+    // When it came, never the time left (ADR 0273): nothing counts down, nothing turns amber near the deadline.
+    expect(row).toContain("time={when.short(asked)}");
+    for (const gone of ["timeLeft(", "timeWaiting", "URGENT_MS"])
+      expect([gone, screen.includes(gone)]).toEqual([gone, false]);
+    // The row reads whole to a screen reader: who, what and where.
+    expect(row).toContain(
+      'accessibilityLabel={[wants?.whole ?? name, wants ? placeOf(n) : sub].filter(Boolean).join(", ")}',
+    );
     // No request is approved or refused from the list.
     for (const gone of ["<Button", "<HoldButton", "decision="])
       expect([gone, row.includes(gone)]).toEqual([gone, false]);
@@ -110,8 +121,8 @@ describe("Atividade", () => {
     );
     const request = notification({ id: "n1", kind: "approval", waiting: true, source: { approvalId: "ap1" } });
     expect(notificationHref(request)).toBe("/approval/ap1");
-    for (const route of ["approval/[id].tsx", "question/[id].tsx"])
-      expect({ route, there: existsSync(join(import.meta.dir, "../../app/(app)/(main)", route)) }).toEqual({
+    for (const route of ["(main,sheet)/question/[id].tsx", "approval/[id].tsx"])
+      expect({ route, there: existsSync(join(import.meta.dir, "../../app/(app)", route)) }).toEqual({
         route,
         there: true,
       });
@@ -123,7 +134,7 @@ describe("Atividade", () => {
   });
 
   test("the filters are the bar's menu, with what acts on the whole list; decided requests are their own list", async () => {
-    expect([...ACTIVITY_FILTERS]).toEqual(["all", "waiting", "mentions", "unread", "requests", "done"]);
+    expect([...ACTIVITY_FILTERS]).toEqual(["all", "waiting", "mentions", "unread", "requests", "proposals", "done"]);
     const screen = readFileSync(join(import.meta.dir, "../../src/features/activity/ActivityScreen.tsx"), "utf8");
     // One action in the bar: the system's menu on iOS, the app's sheet of the same items on Android. No pills.
     expect(screen).toContain("...ACTIVITY_FILTERS.map((f) => ({");
@@ -142,13 +153,13 @@ describe("Atividade", () => {
     for (const lng of ["pt-BR", "en"] as const) {
       const t = (await translator(lng)) as unknown as (key: string) => string;
       for (const f of ACTIVITY_FILTERS) {
-        const key = `notifications.filter.${f}`;
+        const key = inboxFilterKey(f);
         expect({ lng, key, said: t(key) !== key && t(key) !== "" }).toEqual({ lng, key, said: true });
       }
     }
     expect((await translator("en"))("notifications.filter.requests")).toBe("Decided requests");
     // The decided requests come from the approvals' list, newest first, each opening the request with how it ended.
-    expect(screen).toContain('const listFilter = filter === "requests" ? "all" : filter;');
+    expect(ACTIVITY_FILTERS.filter(isHistoryFilter)).toEqual(["requests", "proposals"]);
     const decided = screen.slice(screen.indexOf("function DecidedRequests("), screen.indexOf("function AllClear("));
     expect(decided).toContain('.filter((a) => a.status !== "pending")');
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the screen's own template, read as source text
@@ -160,11 +171,27 @@ describe("Atividade", () => {
     expect(activitySections(items, "requests", NOW).waiting.map((n) => n.id)).toEqual(["question", "approval"]);
   });
 
+  test("an improvements link selects the inbox filter and its history is newest activity first", async () => {
+    expect(activityFilter("proposals")).toBe("proposals");
+    expect(activityFilter("waiting")).toBe("waiting");
+    expect(activityFilter("unknown")).toBe("all");
+    expect(activityFilter(["proposals"])).toBe("all");
+    expect((await translator("pt-BR"))(inboxFilterKey("proposals"))).toBe("Melhorias dos agentes");
+    const rows = [
+      { id: "pending", createdAt: ago(3) },
+      { id: "stale", stale: true, createdAt: ago(2) },
+      { id: "reviewed", createdAt: ago(24), decidedAt: ago(2) },
+      { id: "undone", createdAt: ago(48), decidedAt: ago(12), undoneAt: ago(1) },
+    ] as Proposal[];
+    expect(improvementHistory(rows).map((p) => p.id)).toEqual(["undone", "reviewed", "pending"]);
+    expect(rows[0]?.id).toBe("pending");
+  });
+
   test("the tab is the inbox, in name and in mark", () => {
     const keys = { "pt-BR": featureKeysPtBR, en: featureKeysEn };
     expect([keys["pt-BR"].activity.title, keys.en.activity.title]).toEqual(["Caixa de entrada", "Inbox"]);
     expect([keys["pt-BR"].tabs.activity, keys.en.tabs.activity]).toEqual(["Caixa", "Inbox"]);
-    const tabs = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/(tabs)/_layout.tsx"), "utf8");
+    const tabs = readFileSync(join(import.meta.dir, "../../src/features/tabs/SystemTabBar.tsx"), "utf8");
     expect(tabs).toContain('sf: { default: "tray", selected: "tray.fill" },');
   });
 
@@ -246,7 +273,7 @@ describe("Atividade", () => {
     );
   });
 
-  test("an approval asked while nobody watched says who asked before the action", async () => {
+  test("an approval asked while nobody watched says who asked before the agent's why", async () => {
     const say = await sayer();
     const approval = (origin: AppNotification["latest"]["origin"]) =>
       subtitleOf(
@@ -259,11 +286,13 @@ describe("Atividade", () => {
         say,
       );
     expect(approval({ kind: "routine", routineId: "rt1", routineName: "Revisar PRs" })).toBe(
-      "Pedido pela rotina «Revisar PRs» enquanto ninguém acompanhava · Fazer merge do PR #42",
+      "Pedido pela rotina «Revisar PRs» enquanto ninguém acompanhava · Os testes passaram e a correção é pequena.",
     );
-    expect(approval({ kind: "unattended" })).toBe("Pedido enquanto ninguém acompanhava · Fazer merge do PR #42");
-    // A person was there: only the action.
-    expect(approval(undefined)).toBe("Fazer merge do PR #42");
+    expect(approval({ kind: "unattended" })).toBe(
+      "Pedido enquanto ninguém acompanhava · Os testes passaram e a correção é pequena.",
+    );
+    // A person was there: only the agent's why, never the server's title.
+    expect(approval(undefined)).toBe("Os testes passaram e a correção é pequena.");
   });
 });
 
@@ -444,8 +473,71 @@ describe("who is working", () => {
 describe("Busca", () => {
   test("accents and case don't matter", () => {
     expect(fold("Ação")).toBe("acao");
+    expect(fold("  ACAO  ")).toBe("acao");
+    expect(fold(" Ac\u0327a\u0303o ")).toBe("acao");
+    expect(fold("東京")).toBe("東京");
     expect(matches("acao", "Nova Ação")).toBe(true);
     expect(matches("", "x")).toBe(true);
+  });
+
+  test("the same directory answers each keystroke, with the first eight names and only distinct conversations", () => {
+    const people = ["Aa", "Z", "Y", "X", "W", "V", "U", "T", "S", "R", "B", "B"].map<Member>((name, i) => ({
+      name: `${name} Íris`,
+      handle: `m${i}`,
+      userId: String(i),
+      email: `m${i}@example.com`,
+      image: null,
+      role: "member",
+      joinedAt: "",
+      timezone: "UTC",
+    }));
+    const index = localSearchIndex({
+      actionLabels: { newConversation: "Conversa", newTask: "Tarefa", newAgent: "Agente" },
+      people: people.values(),
+      meId: "0",
+      agents: Array.from({ length: 10 }, (_, i) => agent({ id: String(i), name: `Íris ${i}` })),
+      opensDm: (a) => a.id !== "1",
+      channels: [],
+      dms: (["person", "agent"] as const).flatMap((type) =>
+        ["1", "2", "10"].map((id) => ({
+          channelId: `${type}-${id}`,
+          with: { type, id, name: "Íris", handle: null },
+          lastMessage: null,
+          unread: 0,
+        })),
+      ),
+    });
+    const rows = localResults(" IRIS ", index);
+    expect(rows.people.map((p) => p.userId)).toEqual(["10", "11", "9", "8", "7", "6", "5", "4"]);
+    expect(rows.agents.map((a) => a.id)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
+    expect(rows.dms.map((d) => d.channelId)).toEqual(["person-1", "person-2", "agent-1", "agent-10"]);
+    expect(localResults("M11", index).people).toEqual([people[11]]);
+    expect(localResults("m0", index).people).toEqual([]);
+    expect(localResults("íris", index)).toEqual(rows);
+  });
+
+  test("a miss scans past the first page, and changing the words searches every field again", () => {
+    const tail = agent({ id: "last", name: "Aurora", handle: "revisao", role: "Operações" });
+    const channel = {
+      id: "c",
+      name: "team",
+      topic: "Ações",
+      visibility: "public" as const,
+      isMember: true,
+      createdAt: "",
+    };
+    const directory = localSearchIndex({
+      actionLabels: { newConversation: "Conversa", newTask: "Tarefa", newAgent: "Agente" },
+      agents: [...Array.from({ length: 12 }, (_, i) => agent({ id: String(i), name: "Other" })), tail],
+      channels: [channel],
+      dms: [],
+    });
+    expect(localResults("other", directory).agents).toHaveLength(8);
+    expect(localResults("xyzq", directory).channels).toEqual([]);
+    expect(localResults("OPERACOES", directory).agents).toEqual([tail]);
+    expect(localResults("revisão", directory).agents).toEqual([tail]);
+    expect(localResults("acoes", directory).channels).toEqual([channel]);
+    expect(localResults("aurora revisao", directory).agents).toEqual([]);
   });
 
   test("actions, agents, conversations and only message hits", () => {

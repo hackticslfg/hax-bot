@@ -108,3 +108,93 @@ answer for days kept it `online`, and the right hand was never away (§15).
     and offline come first, as in §16, so work always shows. Web and phone read it from `agentPresenceShown`.
 24. **Agents read it too**: `find_agent` says "idle, answers when called", never "away": a mention or `ask_agent`
     reaches an idle agent at once, and most agents are idle most of the time.
+
+## Addendum (2026-12-03): an agent at work wears its aura
+
+Each surface had its own sign of an agent at work: a ring round the face in some lists, a halo pulsing on small faces,
+a 3×3 pixel spinner beside a face or in its place, the "working" badge, and a group's one spinner in the first agent's
+colour. Two agents at work side by side read differently, and a row's steps and its failed calls crowded what it does
+now.
+
+25. **One sign, the aura** (`WORK_AURA`, `packages/ui/src/agent/aura.ts`): a fine line in the agent's own body tones
+    right outside its face's tile, following its corners, `workAuraWidth` wide (1.5 px on the small faces up to 3 on
+    the largest), crisp, no blur and no gap, that breathes once a lap, with a brighter light running round it. A
+    blurred band a few pixels past the face read as a smudge round it, warm tones most of all, so the sign is a line.
+    The face draws it itself: the web's `Avatar` (`AgentAura`, a box past the face by the width with its middle masked
+    out) while thinking or writing (or `running`), the phone's `AgentFace` (`AuraFace`, the tile and the grown tile as
+    one Skia shape on the UI thread) in "run" or "think" (or `aura`). Its "working" badge goes while it wears it. Still
+    under reduced motion (the line alone, stronger); paused off screen. It replaces the ring and the halo.
+26. **One sign per agent.** A spinner, a turning chip or a band beside a face that already says it goes. In a group each
+    face wears its own, never one sign in the first agent's colour. Where an agent's work showed only as a spinner, its
+    face in its aura takes its place. What is no agent's work (sending a file, a button waiting, a page loading) keeps a
+    neutral loader.
+27. **The working row says only what the agent does now**: its face in its aura with the app it is in now as a mark on
+    its corner (`barApp`: its last call to an app, held `BAR_APP_HOLD_MS` past its end so a burst of calls reads as
+    one), then one line. No trail of past steps (its reply's block holds them, failures included) and, on the web, no
+    stop on the row: the composer's stop is there. The phone keeps "Parar" on its line, its one stop while the rows
+    are out of view.
+
+## Addendum (2026-12-07): "waits on you" is what was asked of you
+
+An admin saw "Esperando você" on another person's agent, and "1 espera você" over its tasks in the agent's DM, while
+nothing waited on them: §18 read an approval as theirs whenever they may decide it (`decidableBySql`), and an admin may
+decide every approval. Its inbox item, push and email go only to the agent's owner (`notifiedIds`). The task counts said
+"espera você" for any wait on a person, someone else's ok or answer too.
+
+28. **Asked of you, as the inbox was** (`askedOfSql`, `notifiedIds` in SQL): `you` when the approval was asked of the
+    viewer (the people a request names, else the agent's owner or its owner role's holders, else the admins; a cover of
+    someone asked; never the person whose request it was unless they decide by role), or a question or secret asked of
+    them. Replaces `decidableBySql` in §18 and in a thread's `needsYou` (§19). Who may decide doesn't change: an admin
+    still decides any approval from Aprovações and its card.
+29. **The counts say the same.** "N espera você" on an agent's tasks (the DM's header on the web and the phone, the task
+    manager's rows and chips) counts only tasks whose `work` is `you` (`waitsOnYou`; an older server's, any wait on a
+    person). Someone else's ok reads "Espera aprovação" (`taskManager.state.okOther`) with the clock, in grey: amber and
+    the waiting square stay for what waits on you.
+
+## Addendum (2026-12-08): a person's row always says something
+
+In the web's members column a person who wrote no line had an empty space under the name, next to someone else's
+"🍽️ Almoçando", unless away or busy: the row read as missing something.
+
+30. **No line written, how they appear** (`presenceLine`): "Disponível" while online (`presence.available`; "Online"
+    repeated the Online heading over the rows), else the presence word ("Ausente", "Ocupado", "Fora do escritório",
+    "Offline", "Oculto" to yourself). The same word sits under your name in the sidebar and in "Definir status"'s
+    preview of how others see you. The badge's label and the "Aparecer como" choices still name the state ("Online").
+
+## Addendum (2026-12-13) — Work in conversation lists
+
+31. **A thread shows its own work.** The face of an author or participant wears the aura only when that agent is
+    working in that open thread. The same agent can start several threads and answer in the channel. A run's root
+    alone cannot distinguish those cases. The thread list, live rows after a reconnect and “Parar e fechar” use
+    where the run answers (ADR 0214). A pin shows who wrote the message.
+32. **A return has a destination.** In DM previews and channel member lists, a scheduled return (ADR 0037) appears
+    only for that conversation's main timeline. A thread shows its own return on its chip. The agent's availability
+    and waits still apply across the workspace, and the task manager still lists all returns the viewer can read.
+
+## Addendum (2026-12-13): an agent's line leads with our icon, never an emoji
+
+33. **Our icons, not emoji.** An agent's line on every surface (the header pill, the name under the bar, the members
+    column and sheet, the profile card, Home, a message's author) leads with an icon from the product's own set, in
+    the line's colour: an emoji drew in each system's own style and read as the agent's own words. The kinds of §8 each
+    have one (`AGENT_KIND_ICON` in `packages/client/src/lib/presence.ts`: a task `issue`, a routine `replay`, a channel
+    `comment`, code `code`, long work `bolt`, a wait `clock`, a limit `pause`…). Each must read at 14 px: a branch
+    alone (`pullRequest`) read as a chair, so it is off the list and a pull request is `gitPull`. The phone draws our
+    line icon in place of the system's symbol there (`InlineIcon`, `own`), as the web draws its kit's.
+34. **`set_status` picks an icon by name.** Its `emoji` became `icon`, one of a closed list both apps draw
+    (`AGENT_STATUS_ICONS` in `@agenteschat/ui/presence/status-icons`, held by `apps/mobile/test/status-icons.test.ts`).
+    It is kept in `agents.status_emoji`, the column that predates it; a name off the list, such as an emoji written
+    before, reads as none and the line takes its kind's icon. The API sends it as the line's `icon` and `emoji` as
+    null, so an older app shows its own fallback and never a name as text. A person's status keeps the emoji they
+    picked.
+
+## Addendum (2026-12-14): access for good asks the agent's owner first
+
+A teammate saw "Esperando você" on another person's agent, and found no card for it: the agent had asked its owner, in
+their DM, to turn on a connector it lacked (`request_permission`, ADR 0126 addendum of 2026-11-02 §1). That kind of
+approval skipped §28's "the agent's owner first": everyone who may give access on the agent's page was asked, the owner
+and every admin alike, with an inbox item and a push each.
+
+35. **Access for good asks as every other approval does** (`askedOfSql`, `approverIds` for `notifiedIds`): the agent's
+    owner, or its owner role's holders, when they may give that access on its page (they hold its `decidingKeys` on
+    that agent, `managesAgentSql`); with nobody of theirs who may, everyone who may. Who may decide doesn't change: an
+    admin still turns it on from Aprovações and its card, untold. A cover still never reaches it (ADR 0139).

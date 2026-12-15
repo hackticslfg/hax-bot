@@ -2,7 +2,7 @@ import type { ApiClient, MessageCard } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { liveActivityTargetOf } from "../live-activity/props";
 import { isSafeId } from "../shared/logic";
-import { chatHref, notificationHref } from "./logic";
+import { chatHref, IMPROVEMENTS_HREF, notificationHref } from "./logic";
 import { workspaceOnScreen } from "./on-screen";
 
 /**
@@ -31,8 +31,8 @@ export const SETTINGS_SCREENS: Record<string, string> = {
   access: "/settings/access",
   connectors: "/connectors",
   skills: "/settings/skills",
-  // AI accounts became part of AI and usage: its old address opens that.
-  keys: "/usage",
+  // The old AI accounts address still opens the accounts (ADR 0296).
+  keys: "/ai-accounts",
   storage: "/settings/storage",
   computers: "/settings/devices",
   devices: "/settings/devices",
@@ -109,18 +109,20 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "agents":
       if (id === "new") return "/new-agent";
       if (!isSafeId(id)) return null;
+      if (!sub && q.tab === "usage") return `/agent-usage/${id}`;
       return sub === "memory" ? `/memory?agent=${id}` : `/agent/${id}`;
     case "approvals":
       return open ? `/approval/${open}` : "/activity";
     case "notifications":
-      return open ? { notification: open } : "/activity";
+      if (open) return { notification: open };
+      return q.filter === "proposals" ? IMPROVEMENTS_HREF : "/activity";
     case "issues": {
       const number = id ?? open;
       if (number === undefined || number === null) return "/issues";
       return /^\d{1,9}$/.test(number) ? `/issues/${number}` : null;
     }
     case "proposals":
-      return "/proposals";
+      return IMPROVEMENTS_HREF;
     case "task-manager":
       return isSafeId(q.task) ? `/task-manager/${q.task}` : "/task-manager";
     case "routines":
@@ -143,8 +145,15 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "settings":
       if (id === undefined) return "/settings";
       if (WEB_ONLY_QUERIES.some((key) => key in q)) return null;
+      if (id === "usage") {
+        if (isSafeId(q.person)) return `/person-usage/${q.person}`;
+        if (q.tab === "accounts") return "/ai-accounts";
+      }
       // A join request's Approve/Deny in its email: that request, on top of the requests (Convites on the web now).
       if ((id === "members" || id === "invites") && isSafeId(q.request)) return `/join-requests?request=${q.request}`;
+      // The outside chat app's link sheet, open (`asked`: from a link request's email, which says when it ran out).
+      if (id === "notifications" && q.link !== undefined)
+        return `/me/notifications?link=${q.link === "asked" ? "asked" : 1}`;
       if ((id === "computers" || id === "devices") && sub !== undefined) {
         // A phone's guide (the web's and the desktop app's QR codes name it `computer`), for the computer it plugs into.
         if (sub === "android-setup" || sub === "iphone-setup") {
@@ -153,6 +162,8 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
         }
         return isSafeId(sub) ? `/settings/devices/${sub}` : null;
       }
+      // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
+      if (id === "connectors" && q.apps === "store") return "/connectors/store";
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;

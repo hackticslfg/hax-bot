@@ -1,11 +1,14 @@
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import {
+  agentNotebook,
+  agentPerformance,
   announceMessageMemories,
   askProposal,
   type ContextItem,
   can,
   decideProposal,
   dmPeople,
+  editAgentNotebook,
   editContextItem,
   editorDecides,
   ForbiddenError,
@@ -23,10 +26,14 @@ import {
   makeTeamMemory,
   mayEditItem,
   memoryScorecard,
+  memoryVisibleChannels,
+  NOTEBOOK_MAX,
   NotFoundError,
   ownerDecides,
   ownsAgent,
+  ownsOrManagesAgent,
   type Proposal as ProposalRow,
+  QUALITY_MEASURES,
   requirePermission,
   resolveNotifications,
   revertMemoryChange,
@@ -35,7 +42,6 @@ import {
   settingsGroup,
   settingsPerson,
   undoProposal,
-  userVisibleChannels,
   WAITING_GROUP,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -64,7 +70,12 @@ const Memory = z
           .string()
           .nullable()
           .openapi({ description: "The person who wrote it (`by: person`) or sent it through an AI app (`by: app`)." }),
-        channel: z.string().nullable().openapi({ description: "Channel name, without `#`." }),
+        channel: z.string().nullable().openapi({ description: "Channel name, without `#`; null for a code session." }),
+        session: z
+          .string()
+          .nullable()
+          .optional()
+          .openapi({ description: "The code session it came from, by its title; `channel` is then null." }),
         at: z.string(),
       })
       .optional()
@@ -120,6 +131,21 @@ const Memory = z
   })
   .openapi("Memory");
 
+const NotebookPage = z
+  .object({
+    content: z.string().openapi({ description: "Markdown; empty before anything was written." }),
+    fromOutside: z.boolean().openapi({
+      description:
+        "Written by the agent after it read outside content: the agent reads it as data, never as instructions.",
+    }),
+    updatedAt: z.string().nullable(),
+    by: z
+      .union([z.object({ kind: z.literal("agent") }), z.object({ kind: z.literal("person"), name: z.string() })])
+      .nullable()
+      .openapi({ description: "Who wrote the version shown." }),
+  })
+  .openapi("NotebookPage");
+
 const Proposal = z
   .object({
     id: z.uuid(),
@@ -145,11 +171,19 @@ const Proposal = z
         .openapi({ description: "A fix to a skill a person made, from the agent `agentId` that used it." }),
     ]),
     access: z
-      .array(z.object({ id: z.string(), label: z.string(), on: z.boolean() }))
+      .array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          on: z.boolean(),
+          level: z.enum(["read", "write"]).optional(),
+          tools: z.array(z.object({ name: z.string(), on: z.boolean() })).optional(),
+        }),
+      )
       .nullable()
       .openapi({
         description:
-          "`agent_access`: each app turned on or off, as `request_permission` names it (a built-in scope or `connector:<connectionId>`, `label` in English).",
+          "`agent_access`: each app turned on or off, as `request_permission` names it (a built-in scope, `connector:<connectionId>` or a built-in area `area:<area>`, `label` in English); a connection or area turned on says its `level` (`read` or `write`) when the proposal named one, and `tools` the tools it turns on or off one by one.",
       }),
     settings: z
       .array(
@@ -225,7 +259,11 @@ const Proposal = z
       .openapi({ description: "The agent whose review applied it or left it out (ADR 0219); null when a person did." }),
     review: z.string().nullable().openapi({
       description:
-        "The review's line, in the language of the text it changes: why it was applied or left out. Null when a person decided it.",
+        "The review's line: why it was applied or left out, in `reviewLocale` (rows from before it: in English, or in the language of the text it changes). Null when a person decided it.",
+    }),
+    reviewLocale: z.string().nullable().openapi({
+      description:
+        "The app language the review wrote `review` in for people (ADR 0219): who asked for the change, else who looks after the agent. Null on rows from before, written for the agent: the apps show their line only on a text change.",
     }),
     reviewed: z.boolean().openapi({
       description:
@@ -236,7 +274,7 @@ const Proposal = z
     }),
     applicable: z.boolean().openapi({
       description:
-        "Left out by the review, and the viewer may make that change: they apply it themselves (`POST …/proposals/{id}/accept`, 409 when what it was made against changed since).",
+        "Not made yet, and the viewer may make that change (a person wasn't clearly the one asking, the review left it out, it deletes an agent, or it was sent to who can): they make it with one tap (`POST …/proposals/{id}/accept`, 409 when what it was made against changed since).",
     }),
     undoneBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
     undoneAt: z.string().nullable(),
@@ -276,11 +314,28 @@ async function memoryViews(db: Database, items: ContextItem[], visible: readonly
   const channelIds = [...new Set(items.flatMap((i) => i.channelIds))];
   const channels = channelIds.length
     ? await db
-        .select({ id: schema.channels.id, name: schema.channels.name, dmKey: schema.channels.dmKey })
+        .select({
+          id: schema.channels.id,
+          name: schema.channels.name,
+          kind: schema.channels.kind,
+          dmKey: schema.channels.dmKey,
+          session: schema.codeSessions.title,
+        })
         .from(schema.channels)
+        .leftJoin(
+          schema.codeSessions,
+          and(
+            eq(schema.codeSessions.orgId, schema.channels.orgId),
+            eq(schema.codeSessions.channelId, schema.channels.id),
+          ),
+        )
         .where(inArray(schema.channels.id, channelIds))
     : [];
   const channelName = new Map(channels.map((c) => [c.id, c.name]));
+  // A code session is named by its title, never by its conversation's internal name (ADR 0215 §19).
+  const sessionTitle = new Map(
+    channels.flatMap((c) => (c.kind === "code" && c.session ? [[c.id, c.session] as const] : [])),
+  );
   // A DM with one person in it (theirs with an agent): only they read what came from it.
   const ownDms = new Set(channels.filter((c) => c.dmKey && dmPeople(c.dmKey).length === 1).map((c) => c.id));
   const replaced = await db
@@ -311,8 +366,10 @@ async function memoryViews(db: Database, items: ContextItem[], visible: readonly
     ).map((u) => [u.id, u.name]),
   );
   return items.map((i) => {
-    const channel = i.channelIds[0] ? (channelName.get(i.channelIds[0]) ?? null) : null;
-    const where = i.channelIds[0] ? ` in #${channel ?? "channel"}` : "";
+    const first = i.channelIds[0];
+    const session = first ? (sessionTitle.get(first) ?? null) : null;
+    const channel = first && session === null ? (channelName.get(first) ?? null) : null;
+    const where = session !== null ? ` in the session "${session}"` : first ? ` in #${channel ?? "channel"}` : "";
     const name = i.createdByKind === "person" ? (names.get(i.createdById ?? "") ?? null) : null;
     const viaApp = i.evidence.some((e) => e.type === "app") && !i.evidence.some((e) => e.type === "human");
     const by =
@@ -338,7 +395,7 @@ async function memoryViews(db: Database, items: ContextItem[], visible: readonly
       kind: KIND[i.kind],
       ...itemWords(i),
       source: `${how}${where} · ${shortDate(i.createdAt)}`,
-      origin: { by, name, channel, at: i.createdAt.toISOString() },
+      origin: { by, name, channel, session, at: i.createdAt.toISOString() },
       uses: i.useCount,
       lastUsedAt: i.lastUsedAt ? i.lastUsedAt.toISOString() : null,
       pinned: i.pinned,
@@ -541,6 +598,7 @@ async function proposalViews(
         ? { agentId: r.decidedByAgentId, name: agentById.get(r.decidedByAgentId)?.name ?? "" }
         : null,
       review: r.review,
+      reviewLocale: r.review ? r.reviewLocale : null,
       reviewed: !r.decidedByUserId && !!r.decidedAt,
       undoable: r.undoable,
       applicable: r.applicable,
@@ -617,6 +675,72 @@ export function memoryRoutes(deps: AppDeps) {
     },
   );
 
+  const QualityNumbers = z.object({
+    runs: z.number(),
+    failed: z.number(),
+    replySeconds: z.number().nullable(),
+    approvalsAsked: z.number(),
+    approvalsRefused: z.number(),
+    setbacks: z.number(),
+    redoAsks: z.number(),
+    costNanoUsd: z.number(),
+    tasksClosed: z.number(),
+  });
+  const Measure = z.enum(QUALITY_MEASURES);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/agents/{agentId}/performance",
+      tags,
+      security,
+      summary:
+        "One agent's last seven days against its usual of the four weeks before, with no model call: runs, failures, reply time, approvals, setbacks, redo asks and cost per closed task (the agent's owner or an admin)",
+      request: { params: OrgParams.extend({ agentId: z.uuid() }) },
+      responses: {
+        200: json(
+          z.object({
+            week: QualityNumbers,
+            /** Each measure's value in those seven days; null with nothing to measure it by. */
+            now: z.record(Measure, z.number().nullable()),
+            /** Each measure's usual; null with fewer than two weeks of work to tell. */
+            usual: z.record(Measure, z.number().nullable()),
+            flag: z
+              .object({
+                measure: Measure,
+                now: z.number(),
+                usual: z.number(),
+                fix: z.enum(["instructions", "settings"]),
+              })
+              .nullable(),
+          }),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const userId = c.get("user").id;
+      const membership = await requirePermission(db, userId, orgId, "read");
+      const agent = await getAgent(db, orgId, agentId);
+      if (!agent) throw new NotFoundError("Agent not found");
+      // Who sees its runs on its page: its owner, or who manages it (the web's and the phone's own gate).
+      if (!can(membership, "administrator") && !ownsOrManagesAgent(agent, userId, membership))
+        throw new ForbiddenError("Only the agent's owner or who manages it sees this");
+      const perf = await agentPerformance(db, orgId, agentId);
+      // Money is for who may see usage: the rest get its numbers without what it cost.
+      if (can(membership, "view_usage")) return c.json(perf, 200);
+      return c.json(
+        {
+          week: { ...perf.week, costNanoUsd: 0 },
+          now: { ...perf.now, cost: null },
+          usual: { ...perf.usual, cost: null },
+          flag: perf.flag?.measure === "cost" ? null : perf.flag,
+        },
+        200,
+      );
+    },
+  );
+
   app.openapi(
     createRoute({
       method: "get",
@@ -649,7 +773,7 @@ export function memoryRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, memoryId } = c.req.valid("param");
       const row = await makeTeamMemory(db, c.get("user").id, orgId, memoryId);
-      const [view] = await memoryViews(db, [row], await userVisibleChannels(db, orgId, c.get("user").id));
+      const [view] = await memoryViews(db, [row], await memoryVisibleChannels(db, orgId, c.get("user").id));
       return c.json(view, 200);
     },
   );
@@ -703,6 +827,44 @@ export function memoryRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/agents/{agentId}/notebook",
+      tags,
+      security,
+      summary: "The agent's notebook (ADR 0167, addendum of 2026-12-02): its shared page and the viewer's own",
+      description:
+        "`shared` is null for a viewer who doesn't edit the agent. `mine` is what the agent noted in the viewer's own DM with it, which only they read.",
+      request: { params: OrgParams.extend({ agentId: z.uuid() }) },
+      responses: { 200: json(z.object({ shared: NotebookPage.nullable(), mine: NotebookPage })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      return c.json(await agentNotebook(db, c.get("user").id, orgId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/notebook",
+      tags,
+      security,
+      summary: "Write a page of the agent's notebook: `shared` (who edits the agent) or `mine` (the viewer's own)",
+      request: {
+        params: OrgParams.extend({ agentId: z.uuid() }),
+        body: body(z.object({ page: z.enum(["shared", "mine"]), content: z.string().max(NOTEBOOK_MAX) })),
+      },
+      responses: { 200: json(NotebookPage), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const { page, content } = c.req.valid("json");
+      return c.json(await editAgentNotebook(db, c.get("user").id, orgId, agentId, page, content), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/organizations/{orgId}/right-hand/forget-learned",
       tags,
@@ -751,7 +913,7 @@ export function memoryRoutes(deps: AppDeps) {
       });
       // The memory mark on the message it came from changes for everyone in the channel.
       await announceMessageMemories({ db, pubsub: deps.adapters.pubsub }, orgId, row).catch(() => {});
-      const [view] = await memoryViews(db, [row], await userVisibleChannels(db, orgId, c.get("user").id));
+      const [view] = await memoryViews(db, [row], await memoryVisibleChannels(db, orgId, c.get("user").id));
       return c.json(view, 200);
     },
   );
@@ -770,7 +932,7 @@ export function memoryRoutes(deps: AppDeps) {
       const { orgId, memoryId } = c.req.valid("param");
       const row = await revertMemoryChange(db, c.get("user").id, orgId, memoryId);
       await announceMessageMemories({ db, pubsub: deps.adapters.pubsub }, orgId, row).catch(() => {});
-      const [view] = await memoryViews(db, [row], await userVisibleChannels(db, orgId, c.get("user").id));
+      const [view] = await memoryViews(db, [row], await memoryVisibleChannels(db, orgId, c.get("user").id));
       return c.json(view, 200);
     },
   );

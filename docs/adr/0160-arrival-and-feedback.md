@@ -1,6 +1,6 @@
 # 0160. The arrival after the onboarding, and feedback by email
 
-- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept), 2026-11-26 (the welcome wizard in place of the beta notice)
+- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept), 2026-11-26 (the welcome wizard in place of the beta notice), 2026-12-13 (what saving a key in Connect an AI came to is a screen of its own)
 - Date: 2026-11-09
 - Code: web `components/arrival/*` (`Arrival`, `WelcomeWizard`, `WelcomeArt`, `TeamScene`, `ConnectChoices`, `FeedbackDialog`,
   `FeedbackMark`), `components/ConnectAi.tsx` (`ConnectAiRequest.arrival`), `pages/OnboardingPage.tsx`
@@ -253,3 +253,33 @@ walks them through a team. This supersedes §2's first half: the notice is now t
   replaces that hand-off. Its code loads when it first opens (`lazyDialog`), so the workspace's first page doesn't
   carry it.
 - New strings under `arrival.welcome`; `arrival.beta` is gone.
+
+## Addendum (2026-12-13): what saving a key came to is a screen of its own
+
+Saving an API key in Connect an AI ended on the same step: its field gone and one quiet line where it had been
+("Saved. Your agents still think with …"). A key its provider refused was one more line under the field. People could
+not tell whether it had worked, since the dialog looked almost the same either way.
+
+- **It thinks.** A key that thinks (`keyThinks`) ends on a screen of its own, in every shape of the dialog: the team's,
+  one agent's, the arrival's, the plain dialog and Add account (`ConnectResult`). The sky turns to day, the agents wake
+  happy, the trail between them and the key lights up, and the title says who thinks with it now ("Your agents now
+  think with Claude", "Lodi now thinks with Claude"). Under it, its lines (`keyResult`, shared by web and phone): that
+  it was already saved, then whom it reaches (every agent without an AI of its own, or the key it took the place of),
+  or that another key stays the workspace's, with "Use this key for everyone". When its provider didn't answer the
+  check, the title says only that it is saved, and why it may still fail. Done is its only way on: no way back to the
+  steps.
+- **It was refused.** A key its provider refused (`keyRefusal`: invalid, no credit, denied) ends on the night. The
+  agents stay asleep, the trail breaks in the middle in red (`--on-dark-danger`), and the key's mark is ringed in red
+  and shaken once (still for whoever asked for less motion). The title says the key didn't work, the line says why,
+  in the provider's words too, and a button opens the provider's page that fixes it. "Try again" goes back to the
+  key's step with its field empty and its provider kept. Nothing was saved.
+- **Anything else stays where it was.** A key that doesn't think yet (an endpoint none of whose models passed a test)
+  keeps its step and the line that says so. A failure that is not a refusal (the server out of reach) keeps its note
+  under the field. An agent's own key, from its AI settings (ADR 0032), keeps its own way back to "Thinks with".
+- **The phone.** The key's page of Conectar uma IA ends the same way (`keyEnding` in `features/ai/logic.ts`), on the
+  cover its first page has (`CoverStep`): the team, or the one agent the flow was for, under the day or the night
+  (`ConnectScene` and `AgentScene` with `day` and `failed`), the title and its line, the button that offers the key to
+  everyone or opens the provider's page, and Done or Try again at the foot. Over a light day the clock and the back
+  arrow keep the theme's dark ink. A screen reader hears what took the page's place.
+- New strings under `connectAi.result`. `connectAi.key.savedFor`, `savedAll`, `savedMade` and `savedOther` are gone,
+  with `savedKeyLine`.

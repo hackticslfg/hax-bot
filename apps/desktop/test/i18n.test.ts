@@ -82,8 +82,8 @@ describe("desktop strings", () => {
 
   test("translates with plurals in both languages", () => {
     const pt = createDesktopI18n("pt-BR");
-    expect(pt.t("desktop.orgCount", { count: 1 })).toBe("1 workspace");
-    expect(pt.t("desktop.orgCount", { count: 2 })).toBe("2 workspaces");
+    expect(pt.t("desktop.tray.otherWorkspaces", { count: 1 })).toBe("1 outro workspace");
+    expect(pt.t("desktop.tray.otherWorkspaces", { count: 2 })).toBe("2 outros workspaces");
     const en = createDesktopI18n("en");
     expect(en.t("desktop.tray.now")).toBe("Now");
   });
@@ -100,7 +100,7 @@ describe("desktop strings", () => {
     const tauri = join(import.meta.dir, "../src-tauri");
     const plist = await Bun.file(join(tauri, "Info.plist")).text();
     const prompts = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>/g)].map((m) => m[1]).sort();
-    expect(prompts.length).toBe(5);
+    expect(prompts.length).toBe(6);
     const config = await Bun.file(join(tauri, "tauri.macos.conf.json")).json();
     const files: Record<string, string> = config.bundle.macOS.files;
     for (const { code } of LOCALES.filter((l) => l.ready && l.code !== "en")) {
@@ -157,8 +157,13 @@ describe("desktop strings", () => {
   test("what the app shows in the Cloud names no computer", () => {
     const get = (tree: object, path: string) =>
       path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], tree);
+    // The first run's offer to run on this computer and its steps are about this computer by design (as `place.here`
+    // was): its "Run free on this Mac" row, the server found running here, and the run-here steps (ADR 0265 §2, §3).
+    const aboutThisComputer = (k: string) => k.startsWith("run.") || k === "welcome.here" || k === "welcome.foundHere";
     const cloudKeys = [
-      ...leaves(desktopEn.first).map((k) => `first.${k}`),
+      ...leaves(desktopEn.first)
+        .filter((k) => !aboutThisComputer(k))
+        .map((k) => `first.${k}`),
       "servers.title",
       "servers.lead",
       "servers.cloud",
@@ -171,12 +176,10 @@ describe("desktop strings", () => {
       "servers.removeTitle",
       "servers.removeBody",
       "tray.open",
-      "tray.prefs",
       "tray.quit",
       "tray.label",
       "tray.waiting_one",
       "tray.waiting_other",
-      "tray.nothingWaiting",
       "tray.unreachable",
       "cover.offline",
       "cover.unreachable",
@@ -199,6 +202,13 @@ describe("desktop strings", () => {
       "prefs.general.notifySiteDesc",
       "prefs.general.menuBarTitle",
       ...leaves(desktopEn.prefs.updates).map((k) => `prefs.updates.${k}`),
+      // Settings with no computer of this app's own: App settings and its parts.
+      "settings.nav.label",
+      "settings.nav.app",
+      "settings.app.title",
+      "settings.app.notifications",
+      "settings.app.thisApp",
+      "settings.app.servers",
     ];
     for (const tree of [desktopEn, desktopPtBR]) {
       for (const key of cloudKeys) {

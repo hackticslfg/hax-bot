@@ -85,6 +85,16 @@ describe("the page that opens a notification", () => {
     expect(pushOpenOf("/")).toBeNull();
   });
 
+  test("the improvements filter keeps an agent from an old link only in that history", () => {
+    expect(notificationsSearch({ filter: "proposals", agent: ID })).toEqual({ filter: "proposals", agent: ID });
+    expect(notificationsSearch({ filter: "proposals", agent: "../x" })).toEqual({ filter: "proposals" });
+    expect(notificationsSearch({ filter: "mentions", agent: ID })).toEqual({ filter: "mentions" });
+    expect(fallbackTarget({ orgId: ORG, notificationId: ID, kind: "proposal_applied" })).toEqual({
+      to: "/org/$orgId/notifications",
+      search: { filter: "proposals" },
+    });
+  });
+
   test("the route keeps only an id in ?open", () => {
     expect(notificationsSearch({ open: ID })).toEqual({ open: ID });
     expect(notificationsSearch({})).toEqual({});

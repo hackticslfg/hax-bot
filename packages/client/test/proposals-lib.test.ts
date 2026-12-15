@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import type { Proposal } from "../src/api/types";
 import {
+  addedWords,
   appLabel,
   cardHead,
   cardProposalIds,
   changedLines,
+  changeSentence,
+  changeState,
   memoryLine,
   messageProposalCards,
+  namesInternals,
   pendingOnAgent,
   proposalSections,
   proposalTarget,
@@ -15,6 +20,7 @@ import {
   proposalWhy,
   proposerOf,
   removalOf,
+  reviewWords,
   settingLineText,
 } from "../src/lib/proposals";
 
@@ -210,6 +216,9 @@ describe("a card of proposals", () => {
       "scopes.browser_use.label=Use a browser",
     );
     expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true })).toBe("Linear");
+    expect(appLabel(t, { id: "connector:c1", label: "Linear", on: true, level: "read" })).toBe(
+      "Linear · access.level.read",
+    );
   });
 
   test("the head: what one row changes, how many agents several change, or one agent's changes", () => {
@@ -272,5 +281,144 @@ describe("removalOf", () => {
     expect(removalOf([line("archive"), line("model")])).toBeNull();
     expect(removalOf([{ settings: [...line("archive").settings, ...line("model").settings] }])).toBeNull();
     expect(removalOf([])).toBeNull();
+  });
+});
+
+describe("the review's line as people read it (ADR 0219)", () => {
+  const settings = { target: { type: "agent_settings" as const, agentId: "bia" } };
+  const instructions = { target: { type: "agent_instructions" as const, agentId: "bia" } };
+
+  test("a line the review wrote for people shows as it is, in any change", () => {
+    const why = "Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela.";
+    expect(reviewWords(t, { ...settings, review: why, reviewLocale: "pt-BR" })).toBe(why);
+    expect(reviewWords(t, { ...settings, review: null, reviewLocale: "pt-BR" })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: "  ", reviewLocale: "pt-BR" })).toBeNull();
+  });
+
+  test("never a line naming a setting or a tool by its id, a field, an id or JSON, however it came", () => {
+    const named = [
+      "Turning on channel_add for Bia is a settings change no person asked for, so it is left out.",
+      "Raise MONTHLY_BUDGET for Bia.",
+      "Its channelId is not set.",
+      "Moved to 0198a3f2-6c1e-7a4b-9f00-12ab34cd56ef.",
+      'Sets {"mode":"owner"} on Bia.',
+      "Run `update_agent` again.",
+    ];
+    for (const review of named) {
+      expect({ review, internal: namesInternals(review) }).toEqual({ review, internal: true });
+      for (const p of [settings, instructions])
+        expect({ review, shown: reviewWords(t, { ...p, review, reviewLocale: "pt-BR" }) }).toEqual({
+          review,
+          shown: null,
+        });
+    }
+    // People's words, with a channel and a model's name in them, are words.
+    for (const words of ["Coloca a Bia no #general.", "Haiku → Sonnet custa menos.", "Responde pelo iPhone."])
+      expect({ words, internal: namesInternals(words) }).toEqual({ words, internal: false });
+  });
+
+  test("from before the review wrote for people: shown only on a text change, whose language it took", () => {
+    const old = "Turning on the seat in #general is a settings change nobody asked for.";
+    // A setting's line was written in English for the agent: the row says only how it ended.
+    expect(reviewWords(t, { ...settings, review: old })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: old, reviewLocale: null })).toBeNull();
+    // A change to instructions took their language.
+    expect(reviewWords(t, { ...instructions, review: "Já está nas instruções." })).toBe("Já está nas instruções.");
+  });
+
+  test("a kept line that told people to add an API key is never shown, in any language", () => {
+    for (const review of [
+      "Not applied: no AI account here could review it. Add one with an API key in Settings\u00a0›\u00a0AI and usage, or make the change yourself.",
+      "Não aplicado: nenhuma conta de IA daqui pôde revisar. Adicione uma com chave de API em Configurações\u00a0›\u00a0IA e uso, ou faça a mudança por conta própria.",
+      "適用されていません。設定 › AIと使用量でAPIキー付きのアカウントを追加するか、ご自身で変更してください。",
+    ])
+      for (const p of [settings, instructions]) expect(reviewWords(t, { ...p, review, reviewLocale: "en" })).toBeNull();
+  });
+
+  test("the server's own lines from before read in the reader's language, on any change", () => {
+    const lines: [string, string][] = [
+      ["The review gave no answer.", "proposals.reviewLine.noAnswer"],
+      ["Left out after review.", "proposals.reviewLine.leftOut"],
+      ["The rule it made was refused by the content checks.", "proposals.reviewLine.ruleRefused"],
+      ["The lesson didn't make a rule that fits the current text.", "proposals.reviewLine.noRule"],
+      ["Nobody in the workspace may make this change.", "proposals.reviewLine.nobodyMay"],
+    ];
+    for (const [review, key] of lines) {
+      expect(reviewWords(t, { ...settings, review })).toBe(key);
+      expect(reviewWords(t, { ...instructions, review })).toBe(key);
+    }
+    // Written for people already: as it is.
+    expect(reviewWords(t, { ...settings, review: "Left out after review.", reviewLocale: "en" })).toBe(
+      "Left out after review.",
+    );
+  });
+});
+
+describe("a change in a conversation, in the agent's words", () => {
+  const lang = (lng: string) => {
+    const instance = i18next.createInstance();
+    void instance.init({ lng, fallbackLng: "en", resources, initAsync: false, interpolation: { escapeValue: false } });
+    return instance.t;
+  };
+  const pt = lang("pt-BR");
+  const en = lang("en");
+  const names: Record<string, string> = { "agent-a": "Ada", "agent-b": "Atlas", "agent-c": "Theo" };
+  const name = (id: string) => names[id] ?? id;
+  const skill = row("s", { target: { type: "skill", agentId: "agent-a", skillId: "sk-1", name: "relatorios" } });
+
+  test("where each row stands", () => {
+    expect(changeState(row("a", { applicable: true, status: "refused" }))).toBe("ask");
+    expect(changeState(row("a", { stale: true, status: "accepted" }))).toBe("stale");
+    expect(changeState(row("a", { status: "accepted" }))).toBe("made");
+    expect(changeState(row("a", { status: "undone" }))).toBe("undone");
+    expect(changeState(row("a", { status: "refused" }))).toBe("leftOut");
+    expect(changeState(row("a"))).toBe("waiting");
+  });
+
+  test("made, proposed or asked, a sentence per kind of change", () => {
+    expect(changeSentence(pt, "pt-BR", [skill], name, "made")).toBe("Corrigi a skill <b>relatorios</b>");
+    expect(changeSentence(pt, "pt-BR", [skill], name, "proposed")).toBe("Propus corrigir a skill <b>relatorios</b>");
+    expect(changeSentence(pt, "pt-BR", [skill], name, "ask")).toBe("Corrijo a skill <b>relatorios</b>?");
+    expect(changeSentence(pt, "pt-BR", [role("a")], name, "proposed")).toBe("Propus mudar a função de <b>Ada</b>");
+    expect(changeSentence(en, "en", [access("a")], name, "ask")).toBe("Should I change the apps of <b>Ada</b>?");
+    const context = row("x", { target: { type: "org_context" } });
+    expect(changeSentence(pt, "pt-BR", [context], name, "proposed")).toBe(
+      "Propus mudar o que <b>todos os agentes</b> sabem",
+    );
+  });
+
+  test("several agents are said once, each name bold on its own", () => {
+    const rows = [row("a"), row("b"), row("c")];
+    expect(changeSentence(pt, "pt-BR", rows.slice(0, 2), name, "proposed")).toBe(
+      "Propus mudar as instruções de <b>Ada</b> e <b>Atlas</b>",
+    );
+    expect(changeSentence(en, "en", rows, name, "made")).toBe(
+      "Changed the instructions of <b>Ada</b>, <b>Atlas</b>, and <b>Theo</b>",
+    );
+  });
+
+  test("changes of different kinds say what they are for; deleting asks once, for good", () => {
+    expect(changeSentence(pt, "pt-BR", [row("a"), role("a")], name, "proposed")).toBe(
+      "Propus mudanças para <b>Ada</b>",
+    );
+    const del = (id: string) =>
+      row(id, {
+        target: { type: "agent_settings", agentId: `agent-${id}` },
+        settings: [{ field: "delete", from: false, to: true }],
+      });
+    expect(changeSentence(pt, "pt-BR", [del("a"), del("b")], name, "ask")).toBe(
+      "Apago <b>Ada</b> e <b>Atlas</b> para sempre?",
+    );
+    expect(changeSentence(pt, "pt-BR", [del("a")], name, "made")).toBe("Mudei as configurações de <b>Ada</b>");
+  });
+
+  test("the new words of a text change, past headings and list marks, or the words it takes out", () => {
+    expect(addedWords(changedLines(row("a")))).toEqual({ text: "Responder em português.", gone: false });
+    expect(
+      addedWords(
+        changedLines({ before: "# Regras\n- Seja breve.\n- Cite a fonte.", after: "# Regras\n- Seja breve." }),
+      ),
+    ).toEqual({ text: "Cite a fonte.", gone: true });
+    expect(addedWords(changedLines({ before: "Igual.", after: "Igual." }))).toBeNull();
   });
 });

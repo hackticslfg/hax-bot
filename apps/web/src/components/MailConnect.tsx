@@ -11,7 +11,6 @@ import { LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
 import { canTalk, managesAgent } from "@agenteschat/client/lib/audience";
 import { connectRoutineAgents } from "@agenteschat/client/lib/connect-routines";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
 import {
   CUSTOM_PRESET,
   choiceOf,
@@ -37,10 +36,10 @@ import {
 import {
   Alert,
   Button,
-  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   HintLine,
   Icon,
@@ -57,7 +56,6 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AddressList } from "@/components/AddressList";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ConnectedRow } from "@/components/ConnectedRow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { offerTaken, RoutineOfferRow, useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { useConnectHere } from "@/components/connect-here";
@@ -66,11 +64,13 @@ import { LoadingList, useStepText } from "@/components/Loading";
 import { MailRulesPanel } from "@/components/MailRules";
 import { ForWhom } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
-import { reviewNote, ToolLevelsView, ToolReview, type ToolReviewState } from "@/components/ToolReview";
+import { SocialMark } from "@/components/SocialButtons";
+import { ToolLevelsView, ToolReview, type ToolReviewState } from "@/components/ToolReview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { takesConnectorReturn } from "@/lib/desktop";
 import { navigateAway } from "@/lib/navigate";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -94,8 +94,9 @@ export function mailChoices(providers: MailProviders | undefined): MailChoice[] 
   ];
 }
 
-export function MailIcon({ choice, size = "md" }: { choice: MailChoice; size?: "md" | "lg" }) {
+export function MailIcon({ choice, size = "md" }: { choice: MailChoice; size?: "md" | "lg" | "line" }) {
   const { t } = useTranslation();
+  if (choice === "other" && size === "line") return <Icon name="mail" size={14} />;
   if (choice === "other") {
     return (
       <span
@@ -147,9 +148,9 @@ export function MailConnectFlow({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={<FlowTitle tile={<MailIcon choice={choice} size="lg" />}>{title}</FlowTitle>}
+      // A mailbox's address in the title breaks after its "@" and dots, never inside a word.
+      title={<FlowTitle tile={<MailIcon choice={choice} size="lg" />}>{softBreaks(title, "@.")}</FlowTitle>}
       closeLabel={t("common.close")}
-      width={620}
       className="cflow"
     >
       <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
@@ -218,10 +219,11 @@ function OAuthStep({ provider, onClose }: { provider: "gmail" | "outlook"; onClo
         </p>
         <MailForWhom />
       </DialogBody>
-      <DialogFooter bar note={t("connectFlow.nothingYet")}>
+      <DialogFooter bar>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button
           variant="primary"
+          className="mail-continue"
           disabled={connectComposio.isPending}
           loading={connectComposio.isPending}
           onClick={() =>
@@ -231,7 +233,9 @@ function OAuthStep({ provider, onClose }: { provider: "gmail" | "outlook"; onClo
             )
           }
         >
-          {t("mail.continueWith", { company })}
+          {/* Google's own mark leads a sign-in with Google, as on the sign-in page. */}
+          {provider === "gmail" && <SocialMark provider="google" />}
+          <span className="ac-btn__label">{t("mail.continueWith", { company })}</span>
         </Button>
       </DialogFooter>
     </>
@@ -405,12 +409,7 @@ export function ImapStep({
               onChange={(e) => setAddress(e.target.value)}
             />
           </Field>
-          <Field
-            label={t("mail.password")}
-            id="mail-password"
-            hint={{ name: t("common.about", { label: t("mail.password") }), text: t("mail.passwordHelp") }}
-            error={passwordError}
-          >
+          <Field label={t("mail.password")} id="mail-password" error={passwordError}>
             <Input
               type="password"
               autoComplete="off"
@@ -422,17 +421,13 @@ export function ImapStep({
             />
           </Field>
           <AppPasswordHelp url={current?.appPasswordUrl ?? null} name={current?.label ?? mailChoiceName(t, choice)} />
-          <p className="small muted mail-hint">
-            <Icon name="info" size={14} />
-            <span>{t("mail.dedicated")}</span>
-          </p>
           {choice === "other" && (
-            <details
+            <Disclosure
+              summary={t("mail.advanced")}
               className="cflow__more"
               open={advanced || custom}
-              onToggle={(e) => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}
+              onOpenChange={setAdvanced}
             >
-              <summary>{t("mail.advanced")}</summary>
               <div className="cflow__key">
                 <Field
                   label={t("mail.username")}
@@ -463,7 +458,7 @@ export function ImapStep({
                   </>
                 )}
               </div>
-            </details>
+            </Disclosure>
           )}
           <MailForWhom />
           {error && (
@@ -473,7 +468,7 @@ export function ImapStep({
           )}
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={t("connectFlow.nothingYet")} busyNote={testing}>
+      <DialogFooter bar busyNote={testing}>
         <Button type="button" onClick={onClose}>
           {t("common.cancel")}
         </Button>
@@ -611,7 +606,6 @@ export function MailAddressesDialog({ account, onClose }: { account: MailAccount
         <InfoHint name={t("common.about", { label: t("mail.addresses.button") })}>{t("mail.addresses.lead")}</InfoHint>
       }
       closeLabel={t("common.close")}
-      width={520}
     >
       {account && <AddressesDialogBody key={account.id} account={account} onClose={onClose} />}
     </Dialog>
@@ -679,7 +673,6 @@ function ActionsStep({ account, onNext, onClose }: { account: MailAccount; onNex
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const mine = account.ownerUserId === me.user.id;
-  const toast = useToast();
   const { update } = useMailAction(org.id);
   const tools = mailReviewTools(t, account);
   const [state, setState] = useState<ToolReviewState>({ levels: {}, decided: new Set() });
@@ -701,13 +694,7 @@ function ActionsStep({ account, onNext, onClose }: { account: MailAccount; onNex
             </HintLine>
           </p>
           {mine ? (
-            <ToolReview
-              name={account.address}
-              tools={tools}
-              state={state}
-              onChange={setState}
-              onMoved={(m) => toast.show(m)}
-            />
+            <ToolReview name={account.address} tools={tools} state={state} onChange={setState} />
           ) : (
             <>
               <OwnerOnlyNote account={account} />
@@ -717,7 +704,7 @@ function ActionsStep({ account, onNext, onClose }: { account: MailAccount; onNex
           {update.isError && <Alert>{knownErrorText(t, update.error) ?? t("mail.actionsError")}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={mine ? reviewNote(t, tools, state) : undefined}>
+      <DialogFooter bar note={mine ? t("toolReview.later") : undefined}>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" disabled={update.isPending} loading={update.isPending} onClick={mine ? next : onNext}>
           {t("connectFlow.next")}
@@ -779,7 +766,7 @@ function WhoStep({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.mail(org.id) });
       toast.show(t("connectFlow.saved", { count: granted.length, name: account.address }));
-      if (offerTaken(offer)) startRoutine(offer, account.address);
+      if (offerTaken(offer)) void startRoutine(offer, account.address);
       // The rules are only for who connected the mailbox to set (anyone else's are ignored).
       if (granted.length > 0 && account.ownerUserId === me.user.id) onRules(granted.map((a) => a.id));
       else onClose();
@@ -914,14 +901,17 @@ function RulesStep({
       <Locked when={save.isPending}>
         <DialogBody className="cflow__body">
           <p className="muted cflow__text">{t("mail.rulesLead", { name: account.address })}</p>
+          {/* Which agent's rules show: a switch, not a form's choice, so a wrapper keeps the body from filling it. */}
           {agents.length > 1 && (
-            <Segmented
-              size="sm"
-              label={t("mail.rulesAgent")}
-              value={agentId}
-              onValueChange={setAgentId}
-              options={agents.map((a) => ({ value: a.id, label: a.name }))}
-            />
+            <div>
+              <Segmented
+                size="sm"
+                label={t("mail.rulesAgent")}
+                value={agentId}
+                onValueChange={setAgentId}
+                options={agents.map((a) => ({ value: a.id, label: a.name }))}
+              />
+            </div>
           )}
           {agent && (
             <AgentRules
@@ -978,83 +968,6 @@ function AgentRules({
   );
 }
 
-/** One connected mailbox in "Conectados": the same row as the other connectors. */
-export function MailRow({
-  account,
-  agents,
-  admin,
-  onTools,
-  onWho,
-  onAddresses,
-  onReconnect,
-  onDisconnect,
-}: {
-  account: MailAccount;
-  agents: Agent[];
-  admin: boolean;
-  onTools: () => void;
-  onWho: () => void;
-  onAddresses: () => void;
-  onReconnect: () => void;
-  onDisconnect: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const choice = choiceOf(account);
-  const using = agents.filter((a) => account.agents.some((x) => x.agentId === a.id));
-  const name = account.address;
-  const meta = [
-    t("connectors.connectedAs", { account: account.address }),
-    relativeTime(t, i18n.language, account.createdAt),
-  ];
-  return (
-    <ConnectedRow
-      icon={<MailIcon choice={choice} />}
-      name={mailChoiceName(t, choice)}
-      chips={
-        account.status === "needs_reconnect" ? (
-          <Chip icon="alert" tone="waiting">
-            {t("mail.status.needs_reconnect")}
-          </Chip>
-        ) : account.status === "pending" ? (
-          <Chip icon="waiting" tone="waiting">
-            {t("mail.status.pending")}
-          </Chip>
-        ) : (
-          <Chip icon="check" tone="done">
-            {t("mail.status.active")}
-          </Chip>
-        )
-      }
-      using={using}
-      total={agents.length}
-      details={[meta.join(" · ")]}
-      actions={
-        admin && (
-          <>
-            {account.status === "needs_reconnect" && (
-              <Button size="sm" variant="primary" aria-label={t("mail.reconnectName", { name })} onClick={onReconnect}>
-                {t("mail.reconnect")}
-              </Button>
-            )}
-            <Button variant="link" aria-label={t("connectors.whoName", { name })} onClick={onWho}>
-              {t("connectors.who")}
-            </Button>
-            <Button variant="link" aria-label={t("connectors.toolsName", { name })} onClick={onTools}>
-              {t("connectors.tools")}
-            </Button>
-            <Button variant="link" aria-label={t("mail.addresses.buttonName", { name })} onClick={onAddresses}>
-              {t("mail.addresses.button")}
-            </Button>
-            <Button variant="link" aria-label={t("connectors.disconnectName", { name })} onClick={onDisconnect}>
-              {t("connectors.disconnect")}
-            </Button>
-          </>
-        )
-      }
-    />
-  );
-}
-
 /**
  * "Reconectar" for an IMAP mailbox (a new app password). Gmail and Outlook sign in again instead.
  */
@@ -1096,7 +1009,7 @@ export function MailReconnectDialog({ account, onClose }: { account: MailAccount
       title={t("mail.reconnectTitle", { address: account?.address ?? "" })}
       description={t("mail.reconnectText")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -1110,7 +1023,6 @@ export function MailReconnectDialog({ account, onClose }: { account: MailAccount
             <Field
               label={t("mail.password")}
               id="mail-reconnect-password"
-              hint={{ name: t("common.about", { label: t("mail.password") }), text: t("mail.passwordHelp") }}
               error={touched && !password.trim() ? t("mail.passwordInvalid") : undefined}
             >
               <Input
@@ -1157,7 +1069,7 @@ export function MailDisconnectDialog({ account, onClose }: { account: MailAccoun
       title={t(theirs ? "connectors.personal.removeTitle" : "connectors.disconnectTitle", { name })}
       description={using > 0 ? t("connectors.disconnectText", { count: using }) : t("connectors.disconnectTextNone")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>

@@ -33,23 +33,55 @@ export function lazyDialog<T extends ComponentType<any>>(load: () => Promise<T>)
     const Shown = (loaded ?? Lazy) as ComponentType<ComponentProps<T>>;
     return createElement(Shown, props);
   }
+  /** Its code, now: what must draw it in the very frame it opens (a view transition's last picture) waits for it. */
+  Dialog.load = get;
   return Dialog;
 }
 
-/** How long after the workspace's first page the dialogs' code starts coming, when the browser has no idle signal. */
-const PRELOAD_DELAY_MS = 2_500;
+/** How long after the workspace's first page dialog chunks begin preloading while idle. */
+const PRELOAD_DELAY_MS = 4_000;
+/** How many lazy dialog chunks to fetch per idle slice (avoids 48 concurrent fetches starving conversation switches). */
+const PRELOAD_BATCH = 4;
+const PRELOAD_GAP_MS = 350;
 
 /**
- * Fetches every `lazyDialog` known so far while the browser is idle, a few seconds after the first page, all at once
- * (they're independent files); a failure is left for the dialog's own open.
+ * Fetches every `lazyDialog` known so far while the browser is idle, staggered in small batches so early
+ * conversation switches never compete with dozens of modal chunks; a failure is left for the dialog's own open.
  */
 export function preloadDialogs() {
   if (import.meta.env?.MODE === "test") return;
-  const run = () => {
-    for (const load of loaders) void load().catch(() => undefined);
+  let cancelled = false;
+  let timer = 0;
+  let idleId = 0;
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
   };
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
-    .requestIdleCallback;
-  const timer = window.setTimeout(() => (idle ? idle(run, { timeout: PRELOAD_DELAY_MS }) : run()), PRELOAD_DELAY_MS);
-  return () => window.clearTimeout(timer);
+  const queue = [...loaders];
+  let at = 0;
+
+  const nextSlice = () => {
+    if (cancelled || at >= queue.length) return;
+    const end = Math.min(at + PRELOAD_BATCH, queue.length);
+    for (; at < end; at++) void queue[at]?.().catch(() => undefined);
+    if (at < queue.length) {
+      timer = window.setTimeout(scheduleIdle, PRELOAD_GAP_MS);
+    }
+  };
+
+  const scheduleIdle = () => {
+    if (cancelled || at >= queue.length) return;
+    if (typeof w.requestIdleCallback === "function") {
+      idleId = w.requestIdleCallback(nextSlice, { timeout: PRELOAD_DELAY_MS });
+    } else {
+      nextSlice();
+    }
+  };
+
+  timer = window.setTimeout(scheduleIdle, PRELOAD_DELAY_MS);
+  return () => {
+    cancelled = true;
+    window.clearTimeout(timer);
+    if (idleId && typeof w.cancelIdleCallback === "function") w.cancelIdleCallback(idleId);
+  };
 }

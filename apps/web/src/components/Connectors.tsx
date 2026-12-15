@@ -1,20 +1,15 @@
 import type { Agent, DatabaseConnection, MailAccount } from "@agenteschat/client";
 import {
-  keys,
   useAgents,
   useCatalog,
   useComposioUsage,
   useConnections,
-  useCustomServerAction,
   useCustomServers,
   useDatabases,
-  useDisconnect,
   useGitHubApp,
   useMailAccounts,
   useMailAction,
   useMailProviders,
-  useMoveConnectionToTeam,
-  useRenameConnection,
   useServerDatabases,
   useTakeConnectionOffAgent,
 } from "@agenteschat/client";
@@ -27,43 +22,50 @@ import {
   connectionActs,
   connectionTabs,
   itemName,
-  outcomeText,
   personalAllowed,
   reconnectAddsText,
 } from "@agenteschat/client/lib/connected";
-import { sameServer } from "@agenteschat/client/lib/custom-tools";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { relativeTime } from "@agenteschat/client/lib/format";
-import { appAccountsText, githubDisconnectNote, missingEventsText } from "@agenteschat/client/lib/github-app";
+import {
+  BOT_LOGO_PATH,
+  missingEventsText,
+  serverAppNeedText,
+  serverAppSteps,
+  serverAppToSetUp,
+} from "@agenteschat/client/lib/github-app";
 import { choiceOf, mailboxName, newestAccount } from "@agenteschat/client/lib/mail";
 import { ownerScopeOf } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
-import { connectorBrand } from "@agenteschat/client/lib/scopes";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
-  AvatarStack,
   Button,
   codeAndBold,
   Dialog,
   DialogBody,
   DialogFooter,
   EmptyState,
-  Field,
   Icon,
-  Input,
   List,
-  Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
 } from "@agenteschat/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useAppStore } from "@/components/app-store-context";
 import { ConnectedRow } from "@/components/ConnectedRow";
-import { ConnectFlow, type FlowState, HeaderNames } from "@/components/ConnectFlow";
-import { ConnectedSkeleton, StoreBack, StoreBand, StoreFoot, useCatalogEntries } from "@/components/ConnectorCatalog";
+import { ConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
+import {
+  ConnectedSkeleton,
+  StoreBack,
+  StoreBand,
+  StoreFoot,
+  StoreItemOpen,
+  useCatalogEntries,
+} from "@/components/ConnectorCatalog";
+import { AgentFaces, ConnectorDialog, DisconnectDialog, whoUsesText } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import {
   DatabaseConnectFlow,
@@ -73,7 +75,13 @@ import {
   DatabaseReconnectDialog,
   DatabaseScopeDialog,
 } from "@/components/DatabaseConnect";
-import { GitHubAppPanel, RemoveServerAppDialog, useCreateServerApp } from "@/components/GitHubAppPanel";
+import {
+  GitHubAppPanel,
+  RemoveServerAppDialog,
+  useCallbackAdded,
+  useCreateServerApp,
+  useLinkGitHub,
+} from "@/components/GitHubAppPanel";
 import {
   MailAddressesDialog,
   MailConnectFlow,
@@ -84,19 +92,25 @@ import {
   mailChoiceName,
   mailChoices,
 } from "@/components/MailConnect";
+import { CommandBlock } from "@/components/machine-bits";
 import { type OwnerTab, OwnerTabs, PersonalOf } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
+import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useFocusHome } from "@/hooks/useFocusHome";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { takesConnectorReturn } from "@/lib/desktop";
 import { navigateAway } from "@/lib/navigate";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
+import "./connectors.css";
 
 /** One connection as the Connected tab and its page show it, whatever its kind (a service, a mailbox, a database). */
 interface Linked {
   key: string;
+  /** A service's connection: its row opens its dialog, not a page. */
+  item?: ConnectedItem;
   icon: ReactNode;
   name: string;
   /** Under the name: the account, how many tools. */
@@ -116,18 +130,15 @@ interface Linked {
 }
 
 /**
- * Settings → Conectores: a line with a few services' marks and "Browse connectors" (the store, a page of its own:
- * `/connectors`), then what is connected, one line per connection whatever its kind (a service, an MCP server, a
+ * Settings › Apps: a line with a few services' marks and "Browse apps" (the app store, a dialog over the page:
+ * `useAppStore`), then what is connected, one line per connection whatever its kind (a service, an MCP server, a
  * mailbox, a database, this server's GitHub app). Only what needs a person shows a state, with the button that settles
- * it; a line opens its page (`?service=on:…`: who uses it, tools, account). Connecting runs the same 3-step flows.
+ * it. A service's line opens its dialog over the list (`?service=on:…`: who uses it, what they can do, its routine,
+ * its ⋯); a mailbox's or a database's opens its page.
  *
- * Back from OAuth: `?connected=github` (or `custom:{id}`) and `?outcome` say what
- * came in; a new account reopens the flow at "O que faz" for it (a numbered one
- * asks its name there first); `?review=1` (older returns) opens the newest
- * server waiting for review. Back from Gmail/Outlook:
- * `?mail=connected&account={id}` opens "O que faz" for that mailbox (older
- * returns without `account`: the newest); `?mail=failed` says it didn't work.
- * Each flow ends on who can use it. Mailboxes (ADR 0038) are rows of the same list.
+ * Back from OAuth (`?connected=github` or `custom:{id}`, `?outcome`): `useConnectorReturn`, as the store does. Back
+ * from Gmail/Outlook: `?mail=connected&account={id}` opens "O que faz" for that mailbox (older returns without
+ * `account`: the newest); `?mail=failed` says it didn't work. Mailboxes (ADR 0038) are rows of the same list.
  *
  * Where the workspace has more than one person (or personal connections exist), "Equipe | Pessoal" splits the lists as
  * the Vault does (ADR 0099 addendum): the team's, and the viewer's own, which any member adds. A mailbox is always its
@@ -172,11 +183,13 @@ export function ConnectorsSection({
       search: key ? { service: key } : {},
     });
   const [flow, setFlow] = useState<FlowState | null>(null);
-  const serverApp = useGitHubApp(org.id).data?.setup;
+  const githubApp = useGitHubApp(org.id).data;
+  const serverApp = githubApp?.setup;
   const createApp = useCreateServerApp();
+  const linkGitHub = useLinkGitHub();
+  const callbackAdded = useCallbackAdded();
   const [removingApp, setRemovingApp] = useState(false);
   const [removing, setRemoving] = useState<ConnectedItem | null>(null);
-  const [renaming, setRenaming] = useState<ConnectedItem | null>(null);
   const toast = useToast();
   const mailProviders = useMailProviders(org.id);
   const mailAccounts = useMailAccounts(org.id, true, others);
@@ -242,83 +255,22 @@ export function ConnectorsSection({
       ? agentList.filter((a) => item.agentIds.includes(a.id))
       : agentList.filter((a) => levelIn(access.byAgent.get(a.id), `connector:${item.id}`) !== "none");
 
-  // Back from OAuth: the confirmation for the connection that just came in.
-  const returned = useRef(false);
-  const listsFetching = connections.isFetching || servers.isFetching;
-  useEffect(() => {
-    if (returned.current || (!connected && !review) || !connections.data || !servers.data || !catalog.data) return;
-    // The desktop app's window comes back without a reload: the lists cached from before the sign-in don't have
-    // the new connection until they are read again.
-    if (listsFetching) return;
-    returned.current = true;
-    const all = connectedItems(connections.data, servers.data, catalog.data.connectors).filter(
-      (i) => ownerScopeOf(i, me.user.id) !== "others",
-    );
-    const latest = (list: ConnectedItem[]) => [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    const item = connected?.startsWith("custom:")
-      ? all.find((i) => i.custom && i.id === connected.slice("custom:".length))
-      : connected
-        ? latest(all.filter((i) => !i.custom && i.def?.id === connected))
-        : latest(all.filter((i) => i.custom && i.needsReview));
-    const done = outcome === "reconnected" || outcome === "same_account" ? outcome : "connected";
-    // Signing in elsewhere ends here: say what happened, as connecting with a key does (a toast, or the confirmation).
-    const confirms = Boolean(item && connectionActs(item, me.user.id, admin).change) && done === "connected";
-    if (item?.ownerUserId) setPicked("personal");
-    if (item && connected && !confirms) toast.show(outcomeText(t, done, item));
-    // Only a new account gets the confirmation; "Ajustar" there names another account its provider didn't name.
-    const url = item?.server?.serverUrl;
-    const naming =
-      Boolean(url && !item?.server?.accountLabel) &&
-      all.filter((i) => i.server && url && sameServer(i.server.serverUrl, url)).length > 1;
-    if (item && confirms) setFlow({ step: "done", item, naming });
-    // GitHub comes straight back when nothing is left to ask: the dialog says what it reaches now and where to add more.
-    if (item?.def?.id === "github" && admin && done === "reconnected")
-      setFlow({ step: 0, def: item.def, mode: "reconnect", item });
-    window.history.replaceState(null, "", window.location.pathname);
-  }, [
-    connected,
-    outcome,
-    review,
-    connections.data,
-    servers.data,
-    catalog.data,
-    listsFetching,
-    admin,
-    me.user.id,
-    t,
-    toast,
-  ]);
+  // Back from OAuth: as connecting ends (the routine, one notice with Ajustar).
+  useConnectorReturn({ connected, outcome, review, onFlow: setFlow, onPersonal: () => setPicked("personal") });
 
   const loaded = connections.isSuccess && servers.isSuccess;
   const look = useRightHandLook();
-  const [moving, setMoving] = useState<ConnectedItem | null>(null);
   const [takingOff, setTakingOff] = useState<ConnectedItem | null>(null);
   const othersCount = tabs.others.length + tabs.othersMail.length;
   // A row taken off or removed leaves the focus on the list's heading, not on the page.
   useFocusHome("conn-sec", ["connected-others", "sec-conn"]);
 
   // Who uses a connection, in words: the agents by name while they are few, else how many of the team.
-  const whoText = (list: Agent[]) =>
-    list.length === 0
-      ? t("connectors.usedByNone")
-      : list.length === agentList.length
-        ? t("connectors.store.whoEvery", { count: list.length })
-        : list.length <= 3
-          ? t("connectors.store.whoSome", {
-              names: new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(list.map((a) => a.name)),
-              count: agentList.length - list.length,
-            })
-          : t("connectors.usedBy", { count: list.length, total: agentList.length });
-  const faces = (list: Agent[]) =>
-    list.length > 0 && (
-      <AvatarStack>
-        {list.slice(0, 3).map((a) => (
-          <AgentAvatar key={a.id} agentId={a.id} name={a.name} size="xs" />
-        ))}
-      </AvatarStack>
-    );
-  const act = (label: string, name: string, run: () => void) => (
-    <Button size="sm" aria-label={name} onClick={run}>
+  const whoText = (list: Agent[]) => whoUsesText(t, i18n.language, list, agentList.length);
+  const faces = (list: Agent[]) => <AgentFaces list={list} />;
+  // `main`: the line's button is the page's way out (Reconnect, where the sign-in ended), so it takes the main look.
+  const act = (label: string, name: string, run: () => void, main = false) => (
+    <Button size="sm" variant={main ? "primary" : undefined} aria-label={name} onClick={run}>
       {label}
     </Button>
   );
@@ -330,25 +282,17 @@ export function ConnectorsSection({
     action: act(t("connectors.store.change"), t("connectors.whoName", { name }), run),
   });
 
+  // A service's row opens its dialog (who uses it, what they can do, its routine, its ⋯).
   const fromItem = (item: ConnectedItem): Linked => {
     const acts = connectionActs(item, me.user.id, admin);
     const name = itemName(t, item);
-    const list = using(item);
     const adds = item.needsReconnect ? null : reconnectAddsText(t, item);
     const signIn = () => setFlow({ step: 0, def: item.def, mode: "reconnect", item });
-    const tools = () => setFlow({ step: 1, item });
-    const account =
-      item.viaGithubApp && item.account
-        ? appAccountsText(t, item.account)
-        : item.account
-          ? t("connectors.connectedAs", { account: item.account })
-          : null;
-    const sent = item.server?.headerNames ?? [];
     const reconnectLabel = t("connectors.detail.reconnect");
     const reconnectName = t("connectors.reconnectName", { name });
-    const reviewName = t("connectors.reviewName", { name });
     return {
       key: `on:${item.id}`,
+      item,
       icon: <ConnectorIcon def={item.def} image={item.image} label={name} />,
       name,
       sub: [item.account, t("connectors.toolsCount", { count: item.tools })].filter((x): x is string => !!x),
@@ -358,69 +302,11 @@ export function ConnectorsSection({
           ? { text: adds, label: reconnectLabel, name: reconnectName, run: signIn }
           : item.toolsError
             ? { text: t("connectors.noToolsNow") }
-            : item.pending > 0 && item.server?.reviewedAt
-              ? {
-                  text: t("connectors.toReview", { count: item.pending }),
-                  label: t("connectors.review"),
-                  name: reviewName,
-                  run: tools,
-                }
-              : item.needsReview
-                ? { text: t("connectors.notReviewed"), label: t("connectors.review"), name: reviewName, run: tools }
-                : null,
-      using: list,
-      mayChange: acts.change,
-      lines: [
-        whoLine(list, name, () => setFlow({ step: 2, item })),
-        {
-          id: "tools",
-          title: t("connectors.tools"),
-          text: t("connectors.toolsCount", { count: item.tools }),
-          action: act(t("connectors.store.see"), t("connectors.toolsName", { name }), tools),
-        },
-        {
-          id: "account",
-          title: t("connectors.store.account"),
-          text: (
-            <>
-              {[account, relativeTime(t, i18n.language, item.createdAt)].filter(Boolean).join(" · ")}
-              {/* The request headers a server by address is also sent, by name: their values are never shown. */}
-              {sent.length > 0 && (
-                <>
-                  <br />
-                  <Trans i18nKey="connectors.sendsToo" components={{ names: <HeaderNames names={sent} /> }} />
-                </>
-              )}
-            </>
-          ),
-          // GitHub through the app alone has no sign-in to renew: its accounts are on GitHub's side.
-          action: item.viaGithubApp ? undefined : act(reconnectLabel, t("connectors.reconnectName", { name }), signIn),
-        },
-      ],
-      more: [
-        { id: "rename", icon: "edit" as const, label: t("connectors.rename"), run: () => setRenaming(item) },
-        ...(item.custom
-          ? [
-              {
-                id: "add",
-                icon: "plus" as const,
-                label: t("connectors.detail.addAccount"),
-                run: () => setFlow({ step: 0, def: item.def, mode: "add", item }),
-              },
-            ]
-          : []),
-        ...(acts.moveToTeam
-          ? [
-              {
-                id: "move",
-                icon: "members" as const,
-                label: t("connectors.personal.moveToTeam"),
-                run: () => setMoving(item),
-              },
-            ]
-          : []),
-      ],
-      disconnect: () => setRemoving(item),
+            : null,
+      using: using(item),
+      mayChange: acts.change && !item.viaGithubApp,
+      lines: [],
+      more: [],
     };
   };
   const fromMail = (box: (typeof accounts)[number]): Linked => {
@@ -466,11 +352,12 @@ export function ConnectorsSection({
         {
           id: "account",
           title: t("connectors.store.account"),
+          // A mailbox whose sign-in ended names its address alone: the page says it needs reconnecting.
           text: [
-            t("connectors.connectedAs", { account: box.address }),
+            box.status === "needs_reconnect" ? box.address : t("connectors.connectedAs", { account: box.address }),
             relativeTime(t, i18n.language, box.createdAt),
           ].join(" · "),
-          action: act(t("mail.reconnect"), t("mail.reconnectName", { name }), signIn),
+          action: act(t("mail.reconnect"), t("mail.reconnectName", { name }), signIn, box.status === "needs_reconnect"),
         },
       ],
       more: [],
@@ -541,10 +428,75 @@ export function ConnectorsSection({
       disconnect: () => setRemovingDb(db),
     };
   };
+  /**
+   * What the server's app still asks on GitHub, once GitHub said who owns it: our logo (without one GitHub shows its
+   * owner's picture on every pull request and comment), moving a person's app to the organization it's installed on,
+   * and linking the owner's own GitHub account ("Sou eu").
+   */
+  const serverAppStepLines = () => {
+    const steps = serverAppSteps(githubApp);
+    if (!steps) return [];
+    const open = (href: string) => (
+      <Button asChild size="sm">
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          <Icon name="external" size={14} />
+          {t("githubApp.server.open")}
+        </a>
+      </Button>
+    );
+    return [
+      {
+        id: "face",
+        title: t("githubApp.face.title"),
+        text: t("githubApp.face.text", { owner: steps.owner }),
+        action: (
+          <span className="ac-acts">
+            <Button asChild size="sm">
+              <a href={BOT_LOGO_PATH} download="agentes-chat-bot.png">
+                <Icon name="download" size={14} />
+                {t("githubApp.face.download")}
+              </a>
+            </Button>
+            {open(steps.settingsUrl)}
+          </span>
+        ),
+      },
+      ...(steps.transfer
+        ? [
+            {
+              id: "transfer",
+              title: t("githubApp.transfer.title", { org: steps.transfer.org }),
+              text: t("githubApp.transfer.text", { owner: steps.owner }),
+              action: open(steps.transfer.url),
+            },
+          ]
+        : []),
+      ...(steps.isYou
+        ? [
+            {
+              id: "me",
+              title: t("githubApp.me.isYou", { owner: steps.owner }),
+              text: t("githubApp.me.isYouText"),
+              action: (
+                <Button
+                  size="sm"
+                  loading={linkGitHub.pending}
+                  disabled={linkGitHub.pending}
+                  onClick={() => linkGitHub.run(`/org/${org.id}/settings/connectors?service=on:github-app`)}
+                >
+                  {t("githubApp.me.thisIsMe")}
+                </Button>
+              ),
+            },
+          ]
+        : []),
+    ];
+  };
   // This server's GitHub app (its owner's, never on agentes.chat Cloud): to create while missing, then its own page.
   const fromServerApp = (setup: NonNullable<typeof serverApp>): Linked => {
     const name = t("githubApp.server.title");
     const events = missingEventsText(t, setup);
+    const needText = serverAppNeedText(t, githubApp);
     const note =
       setup.source === "env"
         ? t("githubApp.server.line.env")
@@ -560,13 +512,7 @@ export function ConnectorsSection({
       </Button>
     );
     const create = (
-      <Button
-        size="sm"
-        variant="primary"
-        loading={createApp.pending}
-        disabled={createApp.pending}
-        onClick={createApp.run}
-      >
+      <Button size="sm" variant="primary" onClick={createApp.run}>
         {t("githubApp.server.create")}
       </Button>
     );
@@ -574,18 +520,27 @@ export function ConnectorsSection({
       key: "on:github-app",
       icon: <ConnectorIcon def={defs.find((d) => d.id === "github") ?? null} label="GitHub" />,
       name,
-      sub: [setup.canCreate ? t("githubApp.server.lead") : (setup.slug ?? "")].filter(Boolean),
-      need: setup.canCreate
-        ? { text: t("connectors.store.appMissing"), label: t("githubApp.server.create"), run: createApp.run }
-        : setup.state === "invalid"
-          ? { text: t("githubApp.server.state.invalid") }
-          : events
-            ? { text: t("connectors.store.appEvents") }
-            : null,
+      sub: setup.canCreate || !setup.slug ? [] : [setup.slug],
+      need: needText
+        ? { text: needText, ...(setup.canCreate ? { label: t("githubApp.server.create"), run: createApp.run } : {}) }
+        : null,
       using: null,
       mayChange: true,
       lines: setup.canCreate
-        ? [{ id: "app", title: t("connectors.store.appLine"), text: t("githubApp.server.without"), action: create }]
+        ? [
+            {
+              id: "app",
+              title: t("connectors.store.appLine"),
+              text: (
+                <>
+                  {t("githubApp.server.without")}
+                  <br />
+                  {t("githubApp.server.permissions")}
+                </>
+              ),
+              action: create,
+            },
+          ]
         : [
             {
               id: "app",
@@ -603,6 +558,34 @@ export function ConnectorsSection({
               ),
               action: setup.htmlUrl ? outside(setup.htmlUrl, t("githubApp.server.open")) : undefined,
             },
+            // The server's address moved since the app was made: GitHub sends nobody back here until it has this one.
+            ...(setup.callback
+              ? [
+                  {
+                    id: "callback",
+                    title: t("githubApp.callback.title"),
+                    text: (
+                      <>
+                        {t("githubApp.callback.text")}
+                        <CommandBlock command={setup.callback.url} labelled />
+                      </>
+                    ),
+                    action: (
+                      <span className="ac-acts">
+                        {setup.settingsUrl && outside(setup.settingsUrl, t("githubApp.callback.open"))}
+                        <Button
+                          size="sm"
+                          loading={callbackAdded.pending}
+                          disabled={callbackAdded.pending}
+                          onClick={() => callbackAdded.run()}
+                        >
+                          {t("githubApp.callback.done")}
+                        </Button>
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(events
               ? [
                   {
@@ -613,6 +596,7 @@ export function ConnectorsSection({
                   },
                 ]
               : []),
+            ...serverAppStepLines(),
           ],
       more: [],
       disconnect: setup.source === "settings" && !setup.canCreate ? () => setRemovingApp(true) : undefined,
@@ -625,11 +609,15 @@ export function ConnectorsSection({
   const linked = [...listedMail.map(fromMail), ...dbList.map(fromDatabase), ...items.map(fromItem)];
   // Nothing connected yet shows the empty state; this server's GitHub app still lists under it.
   const noneYet = loaded && !mailAccounts.isLoading && !databases.isLoading && ownMail.length + linked.length === 0;
-  const listed = first([...(serverApp && !personal ? [fromServerApp(serverApp)] : []), ...linked]);
-  const everyLinked = [...ownMail, ...listed];
+  // Until it exists and is installed here, this server's app is a step to take, never a connection.
+  const serverAppRow = serverApp && !personal ? fromServerApp(serverApp) : null;
+  const setUp = serverAppRow && serverAppToSetUp(githubApp) ? serverAppRow : null;
+  const listed = first([...(serverAppRow && !setUp ? [serverAppRow] : []), ...linked]);
+  const everyLinked = [...ownMail, ...(setUp ? [setUp] : []), ...listed];
 
-  // The store is a page of its own (Browse connectors); a service by its address connects in the dialog right here.
-  const openStore = () => void navigate({ to: "/org/$orgId/connectors", params: { orgId: org.id } });
+  // The app store opens over this page; a service by its address connects in the dialog right here.
+  const appStore = useAppStore();
+  const openStore = () => appStore?.();
   const { entries } = useCatalogEntries({
     connectors: personal ? defs.filter((d) => personalAllowed(d.id)) : defs,
     connected: connectedIds(items),
@@ -638,28 +626,38 @@ export function ConnectorsSection({
   });
   // One skeleton until the list, the mailboxes, the databases and the catalog (the band's count) are all in.
   const loading = !loaded || mailAccounts.isLoading || databases.isLoading || catalog.isLoading;
-  const current = service ? (everyLinked.find((l) => l.key === service) ?? null) : null;
+  const opened = service ? (everyLinked.find((l) => l.key === service) ?? null) : null;
+  // A service's connection opens in its dialog over the list; a mailbox, a database or this server's app on a page.
+  const current = opened?.item ? null : opened;
+  const dialogItem = opened?.item ?? null;
   const back = () => openService();
 
-  const linkedRow = (l: Linked) => (
-    <li key={l.key} className="store-item store-item--link">
-      <button type="button" className="store-item__open" onClick={() => openService(l.key)}>
+  // What the row says under its name: what waits on a person, then its facts. A step says it under its head line (the
+  // mark, the name and its button on one line), wrapping whole.
+  const stateLine = (l: Linked) =>
+    (l.need || l.sub.length > 0) && (
+      <>
+        {l.need && (
+          <>
+            <span className="store-state" data-s="wait">
+              {l.need.text}
+            </span>
+            {l.sub.length > 0 && " · "}
+          </>
+        )}
+        {/* An account or a host breaks after its dots and dashes, never inside a word. */}
+        {softBreaks(l.sub.join(" · "), "@.\\-")}
+      </>
+    );
+  const linkedRow = (l: Linked, step = false) => (
+    <li key={l.key} className={step ? "store-item store-item--link store-item--step" : "store-item store-item--link"}>
+      <StoreItemOpen onClick={() => openService(l.key)}>
         {l.icon}
         <span className="store-item__text">
-          <b className="ac-captop">{l.name}</b>
-          <small>
-            {l.need && (
-              <>
-                <span className="store-state" data-s="wait">
-                  {l.need.text}
-                </span>
-                {l.sub.length > 0 && " · "}
-              </>
-            )}
-            {l.sub.join(" · ")}
-          </small>
+          <b className={step ? undefined : "ac-captop"}>{l.name}</b>
+          {!step && <small>{stateLine(l)}</small>}
         </span>
-      </button>
+      </StoreItemOpen>
       {l.need?.run && l.mayChange ? (
         <Button size="sm" variant="primary" aria-label={l.need.name ?? l.need.label} onClick={l.need.run}>
           {l.need.label}
@@ -673,6 +671,7 @@ export function ConnectorsSection({
         )
       )}
       <Icon name="chevronRight" size={16} className="store-item__chev" />
+      {step && <small className="store-item__state">{stateLine(l)}</small>}
     </li>
   );
 
@@ -689,28 +688,17 @@ export function ConnectorsSection({
                 <span className="store-state" data-s={current.need ? "wait" : "ok"}>
                   {current.need ? current.need.text : t("connectors.store.connected")}
                 </span>
-                {current.sub.length > 0 && ` · ${current.sub.join(" · ")}`}
+                {current.sub.length > 0 && softBreaks(` · ${current.sub.join(" · ")}`, "@.\\-")}
               </p>
             </div>
             {current.mayChange && current.more.length > 0 && (
-              <Menu
-                align="end"
-                label={t("connectors.actionsName", { name: current.name })}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    icon="more"
-                    aria-label={t("connectors.actionsName", { name: current.name })}
-                  />
-                }
-              >
+              <MoreMenu label={t("connectors.actionsName", { name: current.name })}>
                 {current.more.map((m) => (
                   <MenuItem key={m.id} icon={m.icon} onSelect={m.run}>
                     {m.label}
                   </MenuItem>
                 ))}
-              </Menu>
+              </MoreMenu>
             )}
           </div>
           {current.mayChange ? (
@@ -729,8 +717,13 @@ export function ConnectorsSection({
               </ul>
               {current.disconnect && (
                 <p className="store-foot">
-                  <Button variant="link" className="store-danger" onClick={current.disconnect}>
-                    {current.disconnectLabel ?? t("connectors.disconnectName", { name: current.name })}
+                  <Button variant="link" wrap className="store-danger" onClick={current.disconnect}>
+                    <span>
+                      {softBreaks(
+                        current.disconnectLabel ?? t("connectors.disconnectName", { name: current.name }),
+                        "@.\\-",
+                      )}
+                    </span>
                   </Button>
                 </p>
               )}
@@ -749,6 +742,7 @@ export function ConnectorsSection({
               onValueChange={setPicked}
               team={tabs.team}
               personal={tabs.mine}
+              note={!loading && items.length > 0 ? t("connectors.personal.note") : undefined}
             />
           )}
           {composio.data && nearComposioLimit(composio.data) && (
@@ -775,7 +769,7 @@ export function ConnectorsSection({
                 )
               }
             >
-              {t(personal ? "connectors.personal.emptyText" : admin ? "connectors.none" : "access.noConnectorsViewer")}
+              {personal ? t("connectors.personal.emptyText") : admin ? null : t("access.noConnectorsViewer")}
             </EmptyState>
           ) : (
             mayAdd && <StoreBand entries={entries} onOpen={() => openStore()} />
@@ -786,14 +780,16 @@ export function ConnectorsSection({
                 <h3 id="sec-own-mail">{t("connectors.personal.mailTitle")}</h3>
               </div>
               <p className="small muted">{t("connectors.personal.mailNote")}</p>
-              <ul className="store-list">{first(ownMail).map(linkedRow)}</ul>
+              <ul className="store-list">{first(ownMail).map((l) => linkedRow(l))}</ul>
             </section>
           )}
-          {!loading && personal && items.length > 0 && (
-            <p className="small muted ac-iconline connected-note">
-              <Icon name="lock" size={14} />
-              <span>{t("connectors.personal.note")}</span>
-            </p>
+          {!loading && setUp && (
+            <section className="store-sec" aria-labelledby="sec-set-up">
+              <div className="store-sec__head">
+                <h3 id="sec-set-up">{t("connectors.setUpFilter")}</h3>
+              </div>
+              <ul className="store-list">{linkedRow(setUp, true)}</ul>
+            </section>
           )}
           {!loading && listed.length > 0 && (
             <section className="store-sec" aria-labelledby="sec-conn">
@@ -802,9 +798,10 @@ export function ConnectorsSection({
                   {t("connectors.connectedFilter")}
                 </h3>
               </div>
-              <ul className="store-list">{listed.map(linkedRow)}</ul>
+              <ul className="store-list">{listed.map((l) => linkedRow(l))}</ul>
             </section>
           )}
+          {!loading && admin && !personal && <PluginsSection />}
           {!loading && !personal && (
             <GitHubAppPanel
               onConnectAccount={() => {
@@ -835,18 +832,19 @@ export function ConnectorsSection({
       <DatabaseReconnectDialog connection={reconnectingDb} onClose={() => setReconnectingDb(null)} />
       <DatabaseScopeDialog connection={scopingDb} onClose={() => setScopingDb(null)} />
       <DatabaseDisconnectDialog connection={removingDb} onClose={() => setRemovingDb(null)} />
-      <DisconnectDialog
-        item={removing}
-        using={removing ? using(removing).length : 0}
-        onClose={() => {
-          // Its page is gone with it: back to the list.
-          if (removing && service === `on:${removing.id}` && !everything.some((i) => i.id === removing.id)) back();
-          setRemoving(null);
-        }}
-      />
-      <RenameDialog item={renaming} onClose={() => setRenaming(null)} />
+      {dialogItem && (
+        <ConnectorDialog
+          key={dialogItem.id}
+          item={dialogItem}
+          onClose={back}
+          onReconnect={(item) => setFlow({ step: 0, def: item.def, mode: "reconnect", item })}
+          onAddAccount={(item) => setFlow({ step: 0, def: item.def, mode: "add", item })}
+        />
+      )}
+      <DisconnectDialog item={removing} using={removing ? using(removing) : []} onClose={() => setRemoving(null)} />
       <RemoveServerAppDialog open={removingApp} onClose={() => setRemovingApp(false)} />
-      <MoveToTeamDialog item={moving} onClose={() => setMoving(null)} />
+      {createApp.dialog}
+      {linkGitHub.dialog}
       <TakeOffDialog item={takingOff} agents={takingOff ? using(takingOff) : []} onClose={() => setTakingOff(null)} />
     </div>
   );
@@ -881,153 +879,6 @@ function DatabaseRefresh({ connection }: { connection: DatabaseConnection }) {
 }
 
 /** "Renomear": the account's name, which people and agents tell it apart by (its tools keep their names). */
-function RenameDialog({ item, onClose }: { item: ConnectedItem | null; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const rename = useRenameConnection(org.id);
-  const [label, setLabel] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const name = item ? itemName(t, item) : "";
-  useEffect(() => {
-    setLabel(item?.label ?? "");
-    setError(null);
-  }, [item]);
-  const submit = () => {
-    if (!item) return;
-    const wanted = label.trim();
-    if (!wanted || wanted === item.label) return onClose();
-    rename.mutate(
-      { id: item.id, label: wanted },
-      {
-        onSuccess: (saved) => {
-          toast.show(t("connectors.renamed", { name: saved.label }));
-          onClose();
-        },
-        onError: (failed) => setError(errorText(t, failed, i18n.language)),
-      },
-    );
-  };
-  return (
-    <Dialog
-      open={item !== null}
-      onOpenChange={(o) => !o && onClose()}
-      title={t("connectors.renameTitle", { name })}
-      closeLabel={t("common.close")}
-      width={440}
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Locked when={rename.isPending}>
-          <DialogBody>
-            <Field
-              label={t("connectFlow.name")}
-              id="connector-rename"
-              hint={{ name: t("common.about", { label: t("connectFlow.name") }), text: t("connectors.renameHelp") }}
-              error={error ?? undefined}
-            >
-              <Input
-                value={label}
-                maxLength={80}
-                autoFocus
-                onChange={(e) => {
-                  setLabel(e.target.value);
-                  setError(null);
-                }}
-              />
-            </Field>
-          </DialogBody>
-        </Locked>
-        <DialogFooter>
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" disabled={rename.isPending} loading={rename.isPending}>
-            {t("common.save")}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
-  );
-}
-
-/**
- * "Desconectar Linear?": always confirmed, whatever the kind. Someone else's personal connection reads "Remover", as
- * its row does.
- */
-function DisconnectDialog({
-  item,
-  using,
-  onClose,
-}: {
-  item: ConnectedItem | null;
-  using: number;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const theirs = item ? ownerScopeOf(item, me.user.id) === "others" : false;
-  const catalogDisconnect = useDisconnect(org.id);
-  const { disconnect: customDisconnect } = useCustomServerAction(org.id);
-  const pending = catalogDisconnect.isPending || customDisconnect.isPending;
-  const name = item ? itemName(t, item) : "";
-  // GitHub and the agentes.chat app: the app alone is uninstalled with it, an account goes and the app stays.
-  const installations = useGitHubApp(org.id, item?.def?.id === "github").data?.installations ?? [];
-  const githubNote = item ? githubDisconnectNote(t, item, installations) : null;
-  return (
-    <Dialog
-      open={item !== null}
-      onOpenChange={(o) => !o && onClose()}
-      title={t(theirs ? "connectors.personal.removeTitle" : "connectors.disconnectTitle", { name })}
-      description={using > 0 ? t("connectors.disconnectText", { count: using }) : t("connectors.disconnectTextNone")}
-      closeLabel={t("common.close")}
-      width={440}
-    >
-      {item?.viaComposio && (
-        <DialogBody>
-          <p className="small muted">
-            {t("connectors.composio.disconnectNote", { name: item.def ? connectorBrand(item.def) : name })}
-          </p>
-        </DialogBody>
-      )}
-      {githubNote && (
-        <DialogBody>
-          <p className="small muted">{githubNote}</p>
-        </DialogBody>
-      )}
-      <DialogFooter>
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button
-          variant="danger"
-          disabled={pending}
-          loading={pending}
-          onClick={() => {
-            if (!item) return;
-            const done = {
-              onSuccess: () => {
-                // Agents lose the connection's grants.
-                void qc.invalidateQueries({ queryKey: keys.access(org.id) });
-                toast.show(
-                  githubNote && !item.viaGithubApp ? t("githubApp.keptApp") : t("connectors.disconnected", { name }),
-                );
-                onClose();
-              },
-            };
-            if (item.custom) customDisconnect.mutate(item.id, done);
-            else catalogDisconnect.mutate(item.id, done);
-          }}
-        >
-          {t(theirs ? "connectors.personal.remove" : "connectors.disconnect")}
-        </Button>
-      </DialogFooter>
-    </Dialog>
-  );
-}
-
 /**
  * Other people's personal connections and mailboxes, for who manages connectors: what it is, whose it is and which
  * agents hold it, never its account, tools or settings. Only Remover and Tirar de um agente.
@@ -1156,7 +1007,7 @@ function TakeOffDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("connectors.personal.takeOffTitle", { name })}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody>
         <ul className="connected-takeoff">
@@ -1191,48 +1042,6 @@ function TakeOffDialog({
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose}>{t("common.close")}</Button>
-      </DialogFooter>
-    </Dialog>
-  );
-}
-
-/** "Passar para a equipe": the person's own connection becomes the team's, which every member sees. */
-function MoveToTeamDialog({ item, onClose }: { item: ConnectedItem | null; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const move = useMoveConnectionToTeam(org.id);
-  const name = item ? itemName(t, item) : "";
-  return (
-    <Dialog
-      open={item !== null}
-      onOpenChange={(o) => !o && onClose()}
-      title={t("connectors.personal.moveTitle", { name })}
-      description={t("connectors.personal.moveText")}
-      closeLabel={t("common.close")}
-      width={440}
-    >
-      <DialogFooter>
-        <Button disabled={move.isPending} onClick={onClose}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          variant="primary"
-          disabled={move.isPending}
-          loading={move.isPending}
-          onClick={() =>
-            item &&
-            move.mutate(item.id, {
-              onSuccess: () => {
-                toast.show(t("connectors.personal.moved", { name }));
-                onClose();
-              },
-              onError: (e) => toast.show(errorText(t, e, i18n.language), "error"),
-            })
-          }
-        >
-          {t("connectors.personal.moveToTeam")}
-        </Button>
       </DialogFooter>
     </Dialog>
   );

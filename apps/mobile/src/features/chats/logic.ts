@@ -11,7 +11,7 @@ import type {
   ThreadInfo,
 } from "@agenteschat/client";
 import { hiddenAgentIds, hiddenDm, opensDm } from "@agenteschat/client/lib/audience";
-import { groupFaceOf } from "@agenteschat/client/lib/group-conversations";
+import { type GroupFaceMembers, groupFaceOf } from "@agenteschat/client/lib/group-conversations";
 import { dmActivityAt } from "@agenteschat/client/lib/recent";
 import type { ServerCheck, ServerProblem } from "@agenteschat/client/lib/server";
 import { looksUnread, unreadTotal } from "@agenteschat/client/lib/unread";
@@ -51,11 +51,10 @@ export type ConversationRow =
       /** I muted it (it never looks unread): the swipe offers to turn it back on. Only set when true. */
       muted?: boolean;
       /**
-       * A personal workspace's group conversation, from a server that lists its agents (ADR 0159, amendment of
-       * 2026-11-26): they are its face, in place of the channel's #. Absent in a team's workspace or from an older
-       * server.
+       * Who is in it (ADR 0159, amendments of 2026-11-26 and 2026-11-29): its first agents, then its first people other
+       * than me, as its face in place of a #, in both modes. Absent from an older server, which doesn't list them.
        */
-      face?: { agentIds: string[]; count: number };
+      face?: GroupFaceMembers;
     }
   | {
       kind: "dm";
@@ -204,7 +203,8 @@ export function buildConversations(input: {
   for (const c of input.channels) {
     if (!c.isMember) continue;
     const last = c.lastMessage ?? null;
-    const face = input.personal ? groupFaceOf(c) : null;
+    // Who is in it, as its face in place of a # (ADR 0159, amendment of 2026-11-29): every channel, both modes.
+    const face = groupFaceOf(c);
     rows.push({
       kind: "channel",
       key: `c:${c.id}`,
@@ -301,10 +301,10 @@ export function appBadgeCount(input: {
 // ── The home ────────────────────────────────────────────────────────────────
 
 /**
- * Conversas' collapsible sections, in order, remembered on the phone: Início's widgets, the pinned strip, Recentes, and
- * the channels an administrator reads but isn't in.
+ * Conversas' collapsible sections, in order, remembered on the phone: "Continuar de onde parou", Início's widgets, the
+ * pinned strip, Recentes, and the channels an administrator reads but isn't in.
  */
-export const HOME_SECTIONS = ["widgets", "pinned", "recent", "otherChannels"] as const;
+export const HOME_SECTIONS = ["continue", "widgets", "pinned", "recent", "otherChannels"] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
 /** The kinds of rows: DMs with agents, channels, DMs with people, and threads and missions (their own tab). */
 export type RowKind = "agents" | "channels" | "people" | "threads";
@@ -332,6 +332,26 @@ export const rowsOfKind = (rows: ConversationRow[], kind: RowKind) => rows.filte
  * the pins, so nothing here is put first for them.
  */
 export const recentRows = (rows: ConversationRow[]) => rows.filter((r) => kindOf(r) !== "threads");
+
+/** A conversation's key among Favoritos (`agent:<id>`, `channel:<id>`, `person:<user id>`); null for a thread. */
+export function favoriteKeyOf(r: ConversationRow): string | null {
+  if (r.kind === "channel") return `channel:${r.channelId}`;
+  if (r.kind === "dm") return `${kindOf(r) === "agents" ? "agent" : "person"}:${r.with.id}`;
+  return null;
+}
+
+/**
+ * Recentes while the strip of Favoritos is hidden (Você › Personalizar Conversas): the favorites lead, each in its
+ * place by activity, then the rest, so what the person pinned stays on top.
+ */
+export function favoritesFirst(rows: readonly ConversationRow[], favorites: readonly string[]): ConversationRow[] {
+  const on = new Set(favorites);
+  const isFav = (r: ConversationRow) => {
+    const key = favoriteKeyOf(r);
+    return key !== null && on.has(key);
+  };
+  return [...rows.filter(isFav), ...rows.filter((r) => !isFav(r))];
+}
 
 /**
  * The strip of Favoritos (pure, ADR 0260): the person's favorites (`usePins().favorites`), people, agents and channels
@@ -409,10 +429,10 @@ export function rightHandPin(
   return { pin: rows.find(isIt) ?? agentStarters([agent])[0] ?? null, rows: rows.filter((r) => !isIt(r)) };
 }
 
-/** The Threads tab: threads and missions, by latest activity. */
+/** Threads (pushed from You › Work): threads and missions, by latest activity. */
 export const threadRows = (rows: ConversationRow[]) => rowsOfKind(rows, "threads");
 
-/** The badge of the Threads tab: thread and mission rows with something unread (replies in threads I follow). */
+/** The count on You › Work's Threads row: thread and mission rows with something unread (replies in threads I follow). */
 export const unreadThreadCount = (rows: ConversationRow[]) => threadRows(rows).filter((r) => r.unread > 0).length;
 
 /**
@@ -444,9 +464,9 @@ export function toggleCollapsed<K extends string>(
   return keys.filter((k) => (k === key ? !on : list.includes(k)));
 }
 
-// ── The Threads tab ─────────────────────────────────────────────────────────
+// ── Threads ─────────────────────────────────────────────────────────────────
 
-/** The Threads tab's collapsible sections, in order. */
+/** Threads' collapsible sections, in order. */
 export const THREAD_SECTIONS = ["missions", "threads"] as const;
 export type ThreadSection = (typeof THREAD_SECTIONS)[number];
 

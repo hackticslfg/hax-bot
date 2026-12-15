@@ -19,6 +19,7 @@ import {
   haptics,
   Icon,
   IconButton,
+  type IconName,
   LIST_INSET,
   motion,
   ROW_PRESS_DELAY,
@@ -27,13 +28,15 @@ import {
   Text,
   useReducedMotion,
 } from "@/ui";
+import { HAS_SYSTEM_MENU, type MenuSymbol, SystemMenu, SystemMenuActions } from "@/ui/SystemMenu";
 import { useColors } from "../shared/hooks";
+import { showActionSheet } from "../shared/PickerSheet";
 import { HOME_SECTIONS, type HomeSection, parseCollapsed, toggleCollapsed } from "./logic";
 
 /**
  * The sections the person collapsed, remembered across launches: Conversas' by default (Início's widgets, the pinned
  * strip, Recentes, the other channels; a key it no longer has is dropped), or another list's (`store`, `keys`: the
- * Threads tab's Missões and Threads; null `keys`: any ids, Agentes' groups).
+ * Threads list's Missões and Threads; null `keys`: any ids, Agentes' groups).
  */
 export function useCollapsedSections<K extends string = HomeSection>(
   store: string = STORED.homeCollapsed,
@@ -138,6 +141,21 @@ function LandingRow({
   );
 }
 
+/** One action of a section's held header: the app's sheet shows `icon`, iOS's own menu the SF Symbol `symbol`. */
+export interface SectionAction {
+  key: string;
+  label: string;
+  icon: IconName;
+  symbol: MenuSymbol;
+  onPress: () => void;
+}
+
+/** A section's held header: its actions, and the menu's name read aloud where the app's sheet opens it. */
+export interface SectionHold {
+  label: string;
+  actions: SectionAction[];
+}
+
 /**
  * A section of Conversas: the title (20, semibold: a step over the rows' 17-point names, so a section reads above its
  * rows) and a chevron that turns when collapsed; tapping the header collapses or opens it. No count of its rows beside
@@ -148,6 +166,8 @@ export function CollapsibleSection({
   collapsed,
   onToggle,
   menu,
+  picker,
+  hold,
   mark,
   kept,
   unread,
@@ -167,61 +187,99 @@ export function CollapsibleSection({
    * without knowing the long press.
    */
   menu?: { label: string; onPress: () => void };
+  /** The widgets' board switcher stays reachable with the section folded, outside the header's press and hold. */
+  picker?: { label: string; onPress: () => void } | undefined;
+  /**
+   * A menu found by holding the header only (no "…"): Conversas' own parts, to hide one or arrange them (Você ›
+   * Personalizar Conversas). On iOS the system's menu over the lifted header, as a message's (`SystemMenu`); elsewhere
+   * the app's sheet.
+   */
+  hold?: SectionHold;
   children: ReactNode;
 }) {
   const c = useColors();
+  const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;
+  const sheet =
+    hold && !system ? { label: hold.label, onPress: () => void showActionSheet(title, hold.actions) } : undefined;
+  const held = menu ?? sheet;
   const reduced = useReducedMotion();
   const chevron = useAnimatedStyle(() => ({
     transform: [{ rotate: withTiming(collapsed ? "-90deg" : "0deg", { duration: reduced ? 0 : 200 }) }],
   }));
+  // A full-width row: it lights a beat after the finger lands, as the list's rows do (not when a scroll starts).
+  const head = (
+    <Pressable
+      unstable_pressDelay={ROW_PRESS_DELAY}
+      onPress={onToggle}
+      {...(held
+        ? {
+            // Felt as the hold takes, as a row's menu is.
+            onLongPress: () => {
+              haptics.medium();
+              held.onPress();
+            },
+            delayLongPress: 380,
+            accessibilityActions: [{ name: "menu", label: held.label }],
+            onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+              if (e.nativeEvent.actionName === "menu") held.onPress();
+            },
+          }
+        : {})}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ expanded: !collapsed }}
+      style={({ pressed }) => [styles.head, picker && styles.pickTitle, pressed && styles.pressed]}
+    >
+      {mark}
+      <Text variant="title3" tone="ink" style={styles.title} accessibilityRole="header" numberOfLines={1}>
+        {title}
+      </Text>
+      {collapsed && unread && unread.count > 0 ? (
+        <Count
+          value={unread.count}
+          max={99}
+          inverted
+          {...(unread.hot ? { fill: TAB_BADGE.background, color: TAB_BADGE.text } : {})}
+        />
+      ) : null}
+      <View style={styles.grow} />
+      {menu ? (
+        <View style={styles.menu}>
+          <IconButton icon="more" small label={menu.label} onPress={menu.onPress} />
+        </View>
+      ) : null}
+      <Animated.View style={chevron}>
+        <Icon name="chev" size={14} color={c.faint} />
+      </Animated.View>
+    </Pressable>
+  );
+  const header = system ? (
+    // The system lifts the header and shows the part's actions; a tap still collapses it.
+    <SystemMenu
+      actions={
+        <SystemMenuActions
+          groups={[system.actions.map((a) => ({ key: a.key, label: a.label, icon: a.symbol, onPress: a.onPress }))]}
+        />
+      }
+    >
+      {head}
+    </SystemMenu>
+  ) : (
+    head
+  );
   return (
     // The section travels when one above it closes or opens, instead of jumping there.
     <Animated.View layout={reduced ? undefined : LIST_MOVE}>
-      {/* A full-width row: it lights a beat after the finger lands, as the list's rows do (not when a scroll starts). */}
-      <Pressable
-        unstable_pressDelay={ROW_PRESS_DELAY}
-        onPress={onToggle}
-        {...(menu
-          ? {
-              // Felt as the hold takes, as a row's menu is.
-              onLongPress: () => {
-                haptics.medium();
-                menu.onPress();
-              },
-              delayLongPress: 380,
-              accessibilityActions: [{ name: "menu", label: menu.label }],
-              onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
-                if (e.nativeEvent.actionName === "menu") menu.onPress();
-              },
-            }
-          : {})}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityState={{ expanded: !collapsed }}
-        style={({ pressed }) => [styles.head, pressed && styles.pressed]}
-      >
-        {mark}
-        <Text variant="title3" tone="ink" style={styles.title} accessibilityRole="header" numberOfLines={1}>
-          {title}
-        </Text>
-        {collapsed && unread && unread.count > 0 ? (
-          <Count
-            value={unread.count}
-            max={99}
-            inverted
-            {...(unread.hot ? { fill: TAB_BADGE.background, color: TAB_BADGE.text } : {})}
-          />
-        ) : null}
-        <View style={styles.grow} />
-        {menu ? (
-          <View style={styles.menu}>
-            <IconButton icon="more" small label={menu.label} onPress={menu.onPress} />
+      {picker ? (
+        <View style={styles.withPicker}>
+          <View style={styles.grow}>{header}</View>
+          <View style={styles.picker}>
+            <IconButton icon="swap" label={picker.label} onPress={picker.onPress} />
           </View>
-        ) : null}
-        <Animated.View style={chevron}>
-          <Icon name="chev" size={14} color={c.faint} />
-        </Animated.View>
-      </Pressable>
+        </View>
+      ) : (
+        header
+      )}
       {/* Opened while the list shows, its rows fade in; open when the list mounts, they just show. Closed, they fade
           out where they were while what is under the section comes up. */}
       <LayoutAnimationConfig skipEntering>
@@ -238,12 +296,6 @@ export function CollapsibleSection({
       </LayoutAnimationConfig>
     </Animated.View>
   );
-}
-
-/** The hairline between a sector's agents and its channels (ADR 0240), from one side of the screen's margins to the other. */
-export function SectorLine() {
-  const c = useColors();
-  return <View style={[styles.sectorLine, { backgroundColor: c.separator }]} />;
 }
 
 /**
@@ -274,6 +326,9 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   pressed: { opacity: 0.6 },
+  withPicker: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: SCREEN_X },
+  pickTitle: { paddingRight: 0 },
+  picker: { marginTop: 16 },
   title: { fontWeight: "600", flexShrink: 1 },
   // The toolbar's 32 over the title's 25-point line: the header keeps its height.
   menu: { marginVertical: -4 },

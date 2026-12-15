@@ -19,10 +19,12 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { PublicLink } from "@/components/artifacts/PublicLink";
 import { artifactLink, useAuthorName } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { copyText } from "@/lib/context-menu";
+import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -38,10 +40,12 @@ export function useFileShare() {
     open: (a: Artifact) => setTarget(a),
     copyLink: (a: Artifact, version?: number) => {
       if (onlyItsConversation(a)) setTarget(a);
-      else
-        void copyText(artifactLink(window.location.origin, org.id, a.id, version), () => toast.show(t("share.copied")));
+      else void copyText(artifactLink(publicOrigin(), org.id, a.id, version), () => toast.show(t("share.copied")));
     },
-    dialog: target ? <ShareDialog key={target.id} artifact={target} onClose={() => setTarget(null)} /> : null,
+    // The viewer's media and comments are siblings keyed by the same file id. Keep their identity across Share.
+    dialog: target ? (
+      <ShareDialog key={`share:${target.id}`} artifact={target} onClose={() => setTarget(null)} />
+    ) : null,
   };
 }
 
@@ -247,16 +251,17 @@ export function ShareDialog({ artifact, onClose }: { artifact: Artifact; onClose
         cancel: t("common.cancel"),
         save: t("common.save"),
       }}
+      afterList={
+        (!readOnly || (publicChannel && artifact.myAccess === "edit")) && <PublicLink artifactId={artifact.id} />
+      }
       footerStart={
         <Button
           icon="link"
           onClick={() =>
-            void copyText(artifactLink(window.location.origin, org.id, artifact.id), () =>
-              toast.show(t("share.copied")),
-            )
+            void copyText(artifactLink(publicOrigin(), org.id, artifact.id), () => toast.show(t("share.copied")))
           }
         >
-          {t("share.copyLink")}
+          {t("publicLink.workspace")}
         </Button>
       }
       readOnly={readOnly}

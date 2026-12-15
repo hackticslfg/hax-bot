@@ -166,3 +166,68 @@ export function useOrgId(): string {
 
 /** Like `useOrgId`, but null instead of throwing (providers that also run outside the app's screens). */
 export const useOrgIdMaybe = (): string | null => useContext(OrgIdContext);
+
+const NO_ORG_CHOICE = () => {};
+const NO_ORGS: OrgSummary[] = [];
+
+/**
+ * The workspace a first run is setting up, as the current one for what the first run opens inside it (connecting the
+ * first agent's apps on its step, ADR 0264's addendum): the app's own sheets read their workspace from here. Nothing is
+ * remembered and the gate's choice stays as it was: the workspace is chosen when the first run opens it. Null (none
+ * made yet): the app's own, unchanged; the providers stay either way, so the steps under them never mount again as the
+ * workspace is made.
+ */
+export function SettingUpOrg({ orgId, children }: { orgId: string | null; children: ReactNode }) {
+  const parent = useContext(OrgContext);
+  const parentId = useContext(OrgIdContext);
+  const me = useMe();
+  const org = (orgId && me.data?.organizations.find((o) => o.id === orgId)) || null;
+  const value = useMemo<OrgGate>(
+    () =>
+      orgId
+        ? {
+            ...parent,
+            state: { orgId, org, orgs: parent.state?.orgs ?? (org ? [org] : NO_ORGS), setOrgId: NO_ORG_CHOICE },
+          }
+        : parent,
+    [parent, orgId, org],
+  );
+  return (
+    <OrgContext.Provider value={value}>
+      <OrgIdContext.Provider value={orgId ?? parentId}>{children}</OrgIdContext.Provider>
+    </OrgContext.Provider>
+  );
+}
+
+/** The id of the preview screens' stand-in workspace (`PreviewOrg`). */
+export const PREVIEW_ORG_ID = "preview";
+
+/**
+ * Measuring builds' preview screens only (`app/preview`, drawn with no one signed in): a stand-in workspace, so the
+ * pieces that read the current one (the bar's search: its recent searches and directory) draw there. Their requests
+ * find nothing. `org`: what the workspace says of itself and of its reader (an owner's permissions), for a screen
+ * drawn as that reader sees it. `orgs`: the stand-in workspaces the person is in, for a screen that reads them (You's
+ * workspace row); the one whose id is `PREVIEW_ORG_ID` is the current one unless `org` says it. Neither by default: a
+ * workspace with nothing known of it.
+ */
+export function PreviewOrg({
+  children,
+  org = null,
+  orgs = NO_ORGS,
+}: {
+  children: ReactNode;
+  org?: OrgSummary | null;
+  orgs?: OrgSummary[];
+}) {
+  const parent = useContext(OrgContext);
+  const value = useMemo<OrgGate>(() => {
+    const current = org ?? orgs.find((o) => o.id === PREVIEW_ORG_ID) ?? null;
+    const all = org ? [org, ...orgs.filter((o) => o.id !== org.id)] : orgs;
+    return { ...parent, state: { orgId: PREVIEW_ORG_ID, org: current, orgs: all, setOrgId: NO_ORG_CHOICE } };
+  }, [parent, org, orgs]);
+  return (
+    <OrgContext.Provider value={value}>
+      <OrgIdContext.Provider value={PREVIEW_ORG_ID}>{children}</OrgIdContext.Provider>
+    </OrgContext.Provider>
+  );
+}

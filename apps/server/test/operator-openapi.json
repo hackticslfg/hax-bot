@@ -155,6 +155,13 @@
                 "heapTotalBytes": {
                   "type": "integer"
                 },
+                "externalBytes": {
+                  "type": ["integer", "null"],
+                  "description": "Memory outside the JS heap (strings and buffers held natively); null: not recorded yet."
+                },
+                "arrayBuffersBytes": {
+                  "type": ["integer", "null"]
+                },
                 "eventLoopP99Ms": {
                   "type": ["number", "null"],
                   "description": "How late its event loop ran what was due over its last minute; null before one ended."
@@ -237,6 +244,10 @@
                     "required": ["reports"]
                   },
                   "description": "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects. Null: no report."
+                },
+                "machineHellosBusy": {
+                  "type": "integer",
+                  "description": "Computers' reconnects it turned away busy over its last minute (`MACHINE_HELLOS_AT_ONCE`): each tries again 2 to 10 seconds later. Many after a restart is the cap at work, not computers down."
                 }
               },
               "required": [
@@ -248,11 +259,14 @@
                 "rssBytes",
                 "heapUsedBytes",
                 "heapTotalBytes",
+                "externalBytes",
+                "arrayBuffersBytes",
                 "eventLoopP99Ms",
                 "eventLoopMaxMs",
                 "heapSnapshot",
                 "routes",
-                "clientVitals"
+                "clientVitals",
+                "machineHellosBusy"
               ]
             },
             "description": "Every process on this database that wrote its vitals in the last 5 minutes (the app's and every worker's), the newest first."
@@ -576,6 +590,37 @@
             "maximum": 100000,
             "default": null,
             "description": "What vendors that bill this server per call (X) may charge for it in a UTC calendar month, in US$, as estimated from their price lists. A call that could take it past is refused (`connector.capped`), with nothing done. Null (or left out): no limit."
+          },
+          "biggerComputer": {
+            "type": ["object", "null"],
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "memoryGb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              }
+            },
+            "default": null,
+            "required": ["cpus", "memoryGb"],
+            "description": "Not a limit: the computer another plan gives. While agents wait for room on its computer, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them; never on the phone. Null (or left out): nothing offered."
+          },
+          "biggerDisk": {
+            "type": ["object", "null"],
+            "properties": {
+              "gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              }
+            },
+            "default": null,
+            "required": ["gb"],
+            "description": "Not a limit: the computer's disk another plan gives, in GB. Once its disk is almost full, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them, and the email to them says it; never on the phone. Null (or left out): nothing offered."
           }
         },
         "required": ["members", "storageBytes", "uploadBytesPerDay", "platformUsdPerMonth"],
@@ -1126,6 +1171,10 @@
             "type": ["string", "null"],
             "description": "`lastUsedAt` without its people's visit: the latest of the workspace's runs and this computer's tasks of the last 7 days and the last time something wanted it. A wake on a guess (`machine.wake_wanted` with `why: intent`) not followed by any of these is no use of it. Null for every other computer, or when nothing says."
           },
+          "routineDueAt": {
+            "type": ["string", "null"],
+            "description": "When the workspace's computer is next needed by a routine: the soonest firing of an active scheduled or one-time routine (reminders left out) of an agent that works on it, its spread past the slot included. Pausing, editing or deleting a routine changes it at once; a slot just past stays until it fires, within minutes. Have the computer awake by then. Null for every other computer, or when none is due."
+          },
           "orgId": {
             "type": "string",
             "format": "uuid"
@@ -1229,6 +1278,27 @@
           "deletedAt": {
             "type": ["string", "null"],
             "description": "When it was removed. Always null in a workspace's list, which leaves removed computers out."
+          },
+          "egressStalledAt": {
+            "type": ["string", "null"],
+            "description": "A person's computer that lends its internet (ADR 0237): since when it is online but its lent connections fail, so the workspace's agents go their usual way, or have none where it is lent \"only\". Cleared by the next connection it carries. Null for every other computer."
+          },
+          "egressShare": {
+            "type": "boolean",
+            "description": "A person's computer: whether it lends its internet to the workspace's agents (ADR 0237). The column's value for every other computer, where it means nothing."
+          },
+          "egressOnly": {
+            "type": "boolean",
+            "description": "With `egressShare`: the workspace's agents use only this computer's internet (\"Use only this computer's internet\"), and have none while it carries nothing."
+          },
+          "egressVia": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The lending computer carrying this computer's agents' connections now (ADR 0237). Null: none does, and they go their own way."
+          },
+          "lentCutOffSince": {
+            "type": ["string", "null"],
+            "description": "The workspace's computer: since when its agents have no internet because they use only a person's computer's (\"Use only this computer's internet\") and none such carries it, offline or passing nothing on. Null: they have internet, and for every other computer."
           }
         },
         "required": [
@@ -1244,6 +1314,7 @@
           "busy",
           "lastUsedAt",
           "workedAt",
+          "routineDueAt",
           "orgId",
           "executors",
           "accounts",
@@ -1251,7 +1322,12 @@
           "openTasks",
           "holds",
           "waitingRuns",
-          "deletedAt"
+          "deletedAt",
+          "egressStalledAt",
+          "egressShare",
+          "egressOnly",
+          "egressVia",
+          "lentCutOffSince"
         ]
       },
       "OperatorStandby": {
@@ -1327,6 +1403,140 @@
           }
         },
         "required": ["moving"]
+      },
+      "OperatorAgentsReach": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["connected", "host", "managed"]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "cause": {
+            "type": ["string", "null"],
+            "enum": ["lent_offline", "lent_stalled", "ours", "own", null],
+            "description": "Why its agents have no internet: `lent_offline` / `lent_stalled` the workspace uses only a person's computer's internet and it is offline or carries nothing, `ours` our side reconnects the workspace's computer, `own` a person's computer or a server with no internet of its own. Null: they reach it."
+          },
+          "since": {
+            "type": ["string", "null"],
+            "description": "When the outage began; it stays put for the whole cut."
+          },
+          "causeMachineId": {
+            "type": ["string", "null"],
+            "description": "The lent computer for a lent cause, else this one."
+          },
+          "lender": {
+            "type": ["object", "null"],
+            "properties": {
+              "machineId": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "stalled": {
+                "type": "boolean"
+              },
+              "only": {
+                "type": "boolean"
+              },
+              "pairedByUserId": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["machineId", "online", "stalled", "only", "pairedByUserId"]
+          },
+          "waitingRuns": {
+            "type": "integer",
+            "description": "Runs waiting on that outage now."
+          },
+          "lastNetworkFailureAt": {
+            "type": ["string", "null"]
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "fix": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": ["lent_offline", "lent_stalled", "ours", "own", "ok"]
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": ["code", "words"],
+            "description": "Fixed English of ours for the cause and its fix: never anything a customer typed."
+          }
+        },
+        "required": [
+          "machineId",
+          "kind",
+          "ok",
+          "cause",
+          "since",
+          "causeMachineId",
+          "lender",
+          "waitingRuns",
+          "lastNetworkFailureAt",
+          "lastSuccessAt",
+          "fix"
+        ]
+      },
+      "OperatorMachineNetworkFailure": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "orgId": {
+            "type": "string"
+          },
+          "lastNetworkFailureAt": {
+            "type": "string"
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "lentOnly": {
+            "type": ["object", "null"],
+            "properties": {
+              "lending": {
+                "type": "boolean"
+              },
+              "lenders": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machineId": {
+                      "type": "string"
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "stalled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["machineId", "online", "paused", "stalled"]
+                }
+              }
+            },
+            "required": ["lending", "lenders"]
+          }
+        },
+        "required": ["machineId", "orgId", "lastNetworkFailureAt", "lastSuccessAt", "lentOnly"]
       },
       "OperatorSignup": {
         "type": "object",
@@ -3547,7 +3757,7 @@
                 },
                 "trigger": {
                   "type": "string",
-                  "enum": ["all", "mention", "router", "dm", "forum"],
+                  "enum": ["all", "mention", "router", "dm"],
                   "description": "`dm`, `mention` or `router` (nobody was named). `all`: every trigger."
                 },
                 "runs": {
@@ -5454,7 +5664,7 @@
           },
           "trigger": {
             "type": "string",
-            "enum": ["mention", "router", "dm", "forum"],
+            "enum": ["mention", "router", "dm"],
             "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
           },
           "hop": {
@@ -5561,6 +5771,7 @@
                   "mission_stopped",
                   "mission_closed",
                   "mission_executor_changed",
+                  "code_session_closed",
                   "routine_superseded",
                   "routine_waiting_plan",
                   "routine_waiting_budget",
@@ -5729,7 +5940,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
+                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -5821,6 +6032,32 @@
                     "type": "string"
                   },
                   "description": "A `context` step's: the names of what it noted (`autoModel`, `brainFallback`, `passed`, `steeredMessageIds`…), never the notes."
+                },
+                "autoModel": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": ["judge", "timeout", "error", "none", "kept", "conversation"],
+                      "description": "`judge`: the judge chose; `conversation`: kept from the agent's earlier run in the conversation; `timeout`, `error`, `none` (no judge), `kept` (resumed without one): medium tier, medium effort."
+                    },
+                    "tier": {
+                      "type": ["string", "null"],
+                      "enum": ["small", "medium", "large", null]
+                    },
+                    "effort": {
+                      "type": ["string", "null"],
+                      "enum": ["low", "medium", "high", null],
+                      "description": "Null when the brain takes no effort setting."
+                    }
+                  },
+                  "required": ["source", "tier", "effort"],
+                  "description": "A `context` step with `autoModel`: the model tier and effort Automático chose."
+                },
+                "toolGroupsSource": {
+                  "type": ["string", "null"],
+                  "enum": ["judge", "timeout", "error", "none", null],
+                  "description": "A `context` step with `toolGroups`: `judge`, or why the run loaded its tools without the judge's answer (`timeout`, `error`, `none`)."
                 }
               },
               "required": [
@@ -5844,7 +6081,9 @@
                 "inputDigest",
                 "durationMs",
                 "messageId",
-                "records"
+                "records",
+                "autoModel",
+                "toolGroupsSource"
               ]
             },
             "description": "In order. Never a tool's input or result, a model's words or a prompt."
@@ -6949,7 +7188,7 @@
                     },
                     "trigger": {
                       "type": "string",
-                      "enum": ["mention", "router", "dm", "forum"],
+                      "enum": ["mention", "router", "dm"],
                       "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
                     },
                     "hop": {
@@ -7056,6 +7295,7 @@
                             "mission_stopped",
                             "mission_closed",
                             "mission_executor_changed",
+                            "code_session_closed",
                             "routine_superseded",
                             "routine_waiting_plan",
                             "routine_waiting_budget",
@@ -7849,7 +8089,7 @@
               "properties": {
                 "group": {
                   "type": ["string", "null"],
-                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, or who it is billed to."
+                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, who it is billed to, or what it was for."
                 },
                 "billedTo": {
                   "type": "string",
@@ -8135,6 +8375,7 @@
                         "mission_stopped",
                         "mission_closed",
                         "mission_executor_changed",
+                        "code_session_closed",
                         "routine_superseded",
                         "routine_waiting_plan",
                         "routine_waiting_budget",
@@ -8453,6 +8694,32 @@
           }
         },
         "required": ["routines", "next"]
+      },
+      "OperatorRoutineTrusted": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "trusted"]
+      },
+      "OperatorRoutinePaused": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "paused"]
       },
       "OperatorNotificationPage": {
         "type": "object",
@@ -9651,6 +9918,146 @@
           }
         },
         "required": ["name"]
+      },
+      "OperatorDbHealth": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When it was read."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "application": {
+                  "type": "string",
+                  "description": "Its `application_name`; empty for none."
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "waitEventType": {
+                  "type": ["string", "null"]
+                },
+                "waitEvent": {
+                  "type": ["string", "null"]
+                },
+                "querySeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its statement started."
+                },
+                "xactSeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its transaction started; null outside one."
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "fingerprint": {
+                  "type": ["string", "null"],
+                  "description": "Its statement with every string and number a `?` and every comment gone, 500 characters at most; null where it can't be read so (a comment inside another) or the role may not see it."
+                }
+              },
+              "required": [
+                "pid",
+                "application",
+                "state",
+                "waitEventType",
+                "waitEvent",
+                "querySeconds",
+                "xactSeconds",
+                "blockedBy",
+                "fingerprint"
+              ]
+            },
+            "description": "This database's client sessions that are not idle, the one open longest first, 100 at most."
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "lockType": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "relation": {
+                  "type": ["string", "null"],
+                  "description": "The table's or index's name, for a lock on one."
+                },
+                "waitSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["pid", "blockedBy", "lockType", "mode", "relation", "waitSeconds"]
+            },
+            "description": "Each lock not granted, the longest waiting first, 100 at most."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": ["application", "state", "count"]
+            },
+            "description": "This database's client connections by application and state, the most first."
+          },
+          "replication": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "lagBytes": {
+                  "type": ["number", "null"],
+                  "description": "WAL not yet replayed there; null on a standby."
+                },
+                "replayLagSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["application", "state", "lagBytes", "replayLagSeconds"]
+            },
+            "description": "Each replica streaming from this database; empty with none."
+          }
+        },
+        "required": ["at", "sessions", "locks", "connections", "replication"]
       }
     },
     "parameters": {}
@@ -10364,6 +10771,12 @@
                 "properties": {
                   "hold": {
                     "$ref": "#/components/schemas/OperatorBillingHold"
+                  },
+                  "payer": {
+                    "type": ["string", "null"],
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "The account that paid, when lifting the first plan's hold: product analytics' `plan_started` goes under them when they are a member, else under the workspace's first owner (ADR 0274)."
                   }
                 },
                 "required": ["hold"]
@@ -11022,19 +11435,13 @@
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["capacity", "approval"],
-                    "description": "With `waiting`: capacity; ignored otherwise. `approval`, from an older client, reads as capacity."
+                    "enum": ["capacity"],
+                    "description": "With `waiting`: capacity; ignored otherwise."
                   },
                   "expectedReadyAt": {
                     "type": "string",
                     "format": "date-time",
                     "description": "With `preparing`: when the computer should be ready, at most 7 days ahead; ignored otherwise. A wait counts down to the earliest time it was told: a later one, or a report without one, leaves it as it is, so people see the wait run over."
-                  },
-                  "etaSeconds": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 604800,
-                    "description": "From an older client, in place of `expectedReadyAt`: read as that many seconds from now."
                   },
                   "specs": {
                     "allOf": [
@@ -11638,6 +12045,136 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/agents-reach": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Whether each of the workspace's computers' agents reach the internet, and why not",
+        "description": "Oldest computer first. The same answer the apps read (the agents' line, their receipt, the computer's page, the inbox item): the cause, since when, the computer cut off, the lent computer's facts, how many runs wait on it, its sign-ins' last network failure and success, and the fix in fixed words. Ids, times and counts only: never a name anyone typed.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "computers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorAgentsReach"
+                      }
+                    }
+                  },
+                  "required": ["computers"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/machine-network": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Workspaces' own computers whose agents can't get out now",
+        "description": "Each workspace's own computer whose newest failed turn on an AI sign-in failed for want of a network (DNS or connection errors: what a run reads as the provider's outage) within `minutes`, later than any turn on its sign-ins succeeded. `lentOnly`: its workspace uses only the internet of the people's computers listed, so a restart of its own computer changes nothing; null where it doesn't.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 30
+            },
+            "required": false,
+            "name": "minutes",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "machines": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorMachineNetworkFailure"
+                      }
+                    }
+                  },
+                  "required": ["machines"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {
@@ -14703,11 +15240,11 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["agent", "day", "hour", "model", "provider", "payer"],
-              "description": "`payer`: who it is billed to. Absent: the total alone."
+              "enum": ["agent", "day", "hour", "model", "provider", "payer", "purpose"],
+              "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone."
             },
             "required": false,
-            "description": "`payer`: who it is billed to. Absent: the total alone.",
+            "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone.",
             "name": "groupBy",
             "in": "query"
           },
@@ -15208,6 +15745,176 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperatorRoutinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/routines/{routineId}/trusted": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Mark a webhook routine as called by the workspace's own systems, or not",
+        "description": "Trusted, its calls' runs are not fed by a webhook: they act as any routine's run, with its creator's authority and its agent's approvals level (code runs on its computer, the owner's MCP servers load). Off (every routine's default), they act for nobody. Recorded in the workspace's audit log as `operator.routine_trusted_changed` when it changes. 404: no webhook routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trusted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["trusted"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutineTrusted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/routines/{routineId}/paused": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Pause or resume a routine",
+        "description": "As a person does on the routine's page: paused, it has no next run, its work in progress stops and what was approved ahead for it is withdrawn; resumed, it runs from its next slot and why it paused itself is cleared. For an outage, or a routine that harms its workspace. Recorded in the workspace's audit log as `operator.routine_paused_changed` when it changes. 404: no routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["paused"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutinePaused"
                 }
               }
             }
@@ -16570,6 +17277,35 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/db-health": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "What this server's database is doing",
+        "description": "Its sessions, lock waits, connections and replicas, from Postgres' statistics views alone: never a table's rows, and never a statement with its values. Postgres shows the server's role the state and statement of its own sessions alone, unless the role holds pg_read_all_stats.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDbHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {

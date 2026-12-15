@@ -15,7 +15,7 @@ import type {
   VaultSourceInfo,
   VaultUse,
 } from "@agenteschat/client";
-import { joinNames, namesText, relativeTime } from "@agenteschat/client/lib/format";
+import { joinNames, keepWhole, namesText, relativeTime } from "@agenteschat/client/lib/format";
 import { isReservedKeyName, VAULT_KEY_NAME } from "@agenteschat/client/lib/vault";
 import type { TFunction } from "i18next";
 import type { IconName } from "@/ui";
@@ -286,7 +286,7 @@ export const emptyForm = (kind: VaultItemKind): VaultForm => ({
   kind,
   title: "",
   website: "",
-  match: "exact",
+  match: "site",
   username: "",
   secret: "",
   keyName: "",
@@ -493,13 +493,15 @@ export function connectionState(c: Pick<VaultConnection, "status" | "errorCode">
 
 /** "Reads Agents · read-only · 12 items · synced 2 min ago" (read-only: its credential can't save new logins). */
 export function connectionLine(t: TFunction, locale: string, c: VaultConnection, now = new Date()): string {
+  // Each fact whole, so a narrow row breaks the line only after a "·", never before "ago".
   return [
     c.label ? t("mobile.vault.connection.reads", { label: c.label }) : null,
     c.readOnly ? t("mobile.vault.connection.noWrites") : null,
     t("mobile.vault.connection.items", { count: c.itemCount }),
     c.syncedAt ? t("mobile.vault.connection.synced", { when: relativeTime(t, locale, c.syncedAt, now) }) : null,
   ]
-    .filter(Boolean)
+    .filter((fact): fact is string => Boolean(fact))
+    .map(keepWhole)
     .join(" · ");
 }
 
@@ -570,21 +572,11 @@ export function vaultSaveOffered(r: Pick<SecretRequest, "target"> & { codeDigits
 }
 
 /**
- * What "Save to the Vault" sends (ADR 0144 §6). A site's password always carries the username the person left on the
- * card: empty means none, even when the agent suggested one (absent would keep the agent's).
+ * What "Save to the Vault" sends (ADR 0144 §6): the person's own, for the agent that asked (ADR 0273). No username in
+ * it, so a site's login keeps the one the agent gave.
  */
-export function secretToVaultInput(
-  r: Pick<SecretRequest, "target">,
-  value: string,
-  choice: { scope: VaultScope; pick: Pick<VaultAccess, "allAgents" | "agentIds">; username: string },
-): SecretToVaultInput {
-  return {
-    value,
-    scope: choice.scope,
-    allAgents: choice.pick.allAgents,
-    agentIds: choice.pick.agentIds,
-    ...(r.target.kind === "site" ? { username: choice.username.trim() } : {}),
-  };
+export function secretToVaultInput(r: Pick<SecretRequest, "agentId">, value: string): SecretToVaultInput {
+  return { value, scope: "personal", allAgents: false, agentIds: [r.agentId] };
 }
 
 /** A code request's boxes: 4 to 12 digits, or null when the request isn't one. */

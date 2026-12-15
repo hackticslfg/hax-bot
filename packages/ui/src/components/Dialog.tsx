@@ -3,6 +3,7 @@ import {
   Children,
   type CSSProperties,
   createContext,
+  type HTMLAttributes,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -13,7 +14,12 @@ import {
 } from "react";
 import { cx } from "../cx";
 import { focusHeld, lastTabbable } from "../device";
+import { useCentreCurrent } from "../hooks/useCentreCurrent";
+import { useScrollEdges } from "../hooks/useScrollEdges";
 import { Button } from "./Button";
+import { CloseButton } from "./CloseButton";
+import { useKitWords } from "./KitWords";
+import { ScrollArea, type ScrollAreaProps } from "./ScrollArea";
 import { SearchField } from "./Toolbar";
 
 /** What a form inside a dialog says of its unsaved writing (`useUnsavedInDialog`), by the form. */
@@ -56,10 +62,19 @@ export interface DialogProps {
    * without the ⓘ's name.
    */
   descriptionAside?: ReactNode;
-  /** Accessible name of the close button, e.g. "Fechar". */
-  closeLabel: string;
-  /** 440 (short forms) or 600 (lists, the default). */
-  width?: number;
+  /** Accessible name of the close button; "Close" in the person's language by default (`KitWords`). */
+  closeLabel?: string;
+  /**
+   * False: no × in the head, and its actions end on the head's edge (a dialog with nothing under it to go back to).
+   * Esc and a press outside still call `onOpenChange`, which decides.
+   */
+  closable?: boolean;
+  /**
+   * One width per kind: `sm` 440 (a confirm, a short form), `md` 600 (a form or a list, the default), `lg` 960 (an
+   * editor, a dialog with `DialogSections`), `xl` 1200 (a store of many things beside its sections, the app store),
+   * `full` the window less a margin.
+   */
+  size?: DialogSize;
   children: ReactNode;
   className?: string;
   /** A class for the scrim behind it, for a dialog whose backdrop is its own (the welcome tour's sky). */
@@ -85,36 +100,53 @@ export interface DialogProps {
    */
   bare?: boolean;
   /**
-   * It holds what the person wrote and hasn't saved: a press outside or Esc leaves it open, only its own buttons and ×
-   * close it (a side panel keeps a filled field the same way).
+   * It holds what the person wrote and hasn't saved: a press outside or Esc asks "Discard changes?" in the dialog
+   * instead of closing it, and its own buttons and × close it as ever.
    */
   unsaved?: boolean;
 }
 
+export type DialogSize = "sm" | "md" | "lg" | "xl" | "full";
+
+export interface DialogShellProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The content box's own class (`ac-dialog`, `ac-details`) and its modifiers. */
+  className: string;
+  style?: CSSProperties;
+  scrimClassName?: string;
+  unsaved: boolean;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Before a press outside is taken as one: `true` keeps the dialog open with nothing asked (a double click's half). */
+  ignoreOutside?: () => boolean;
+  /** The field it starts on; without it, the dialog itself (`Dialog`'s `initialFocus`). */
+  initialFocus?: RefObject<HTMLElement | null>;
+  describedBy?: boolean;
+  scrimProps?: { onDoubleClick?: () => void };
+  contentProps?: Omit<HTMLAttributes<HTMLDivElement>, "className" | "style" | "onKeyDown">;
+  children: ReactNode;
+}
+
 /**
- * Modal dialog (Radix Dialog: focus trap, Esc, focus returns to the trigger,
- * portal, `aria-modal`). Our visuals: radius-lg, overlay shadow, scrim.
+ * The one dialog frame under `Dialog` and `DetailsDialog`: the scrim, focus given back to what opened it, a press on a
+ * toast that isn't a press outside, and dismissal. A press outside or Esc closes a clean dialog; on one holding unsaved
+ * writing (its `unsaved`, or a form's `useUnsavedInDialog`) it asks once, in the dialog, "Discard changes?".
  */
-export function Dialog({
+export function DialogShell({
   open,
   onOpenChange,
-  title,
-  description,
-  descriptionAside,
-  closeLabel,
-  width = 600,
-  children,
   className,
+  style,
   scrimClassName,
+  unsaved,
   onEscapeKeyDown,
-  leading,
-  subtitle,
-  actions,
-  cover,
+  ignoreOutside,
   initialFocus,
-  bare = false,
-  unsaved = false,
-}: DialogProps) {
+  describedBy = true,
+  scrimProps,
+  contentProps,
+  children,
+}: DialogShellProps) {
   // Controlled dialogs have no Radix Trigger to return focus to, so remember
   // what had focus when it opened and give focus back on close.
   const wasOpen = useRef(false);
@@ -123,34 +155,46 @@ export function Dialog({
     returnTo.current = document.activeElement as HTMLElement | null;
   }
   wasOpen.current = open;
-  // Toasts float over the dialog: pressing one isn't pressing outside it, which would close it. Read as the press
-  // starts, since a toast's own button can remove the toast before Radix looks, at the click.
-  const onToast = useRef(false);
+  // Toasts and the shell's right-click menu float over the dialog from outside its React tree: pressing one isn't
+  // pressing outside it, which would close it. Read as the press starts, since a toast's own button can remove the
+  // toast before Radix looks, at the click.
+  const onFloating = useRef(false);
   useEffect(() => {
     if (!open) return;
     const pressed = (e: PointerEvent) => {
-      onToast.current = e.target instanceof Element && e.target.closest(".ac-toasts") !== null;
+      onFloating.current = e.target instanceof Element && e.target.closest(".ac-toasts, .ac-menu--at") !== null;
     };
     document.addEventListener("pointerdown", pressed, true);
     return () => document.removeEventListener("pointerdown", pressed, true);
   }, [open]);
   const forms = useUnsavedForms();
   const keep = () => unsaved || forms.held();
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!open || !unsaved) setAsking(false);
+  }, [open, unsaved]);
+  const words = useKitWords();
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className={cx("ac-dialog__scrim", scrimClassName)} />
+        <RDialog.Overlay className={cx("ac-dialog__scrim", scrimClassName)} {...scrimProps} />
         <RDialog.Content
-          className={cx("ac-dialog", className)}
-          style={{ "--ac-dialog-width": `${width}px` } as CSSProperties}
+          className={className}
+          style={style}
           onEscapeKeyDown={(e) => {
             onEscapeKeyDown?.(e);
-            if (keep()) e.preventDefault();
+            if (e.defaultPrevented) return;
+            if (!keep()) setAsking(false);
+            else {
+              // Asked already, Esc is the way back to the writing.
+              e.preventDefault();
+              setAsking(!asking);
+            }
           }}
-          // Focus starts on `initialFocus` or the dialog itself (the event's target), never on its first control, the
-          // head's ×: opened from a link or by itself, a ring would sit on × with nothing pressed. Tab reaches × first;
-          // a field that takes the focus on its own (autoFocus) keeps it, since Radix asks only when nothing inside
-          // has it.
+          // Focus starts on `initialFocus` or the dialog itself (the event's target), never on its first control (its
+          // ×, an item's own page): opened from a link or by itself, a ring would sit there with nothing pressed. Tab
+          // reaches it first; a field that takes the focus on its own (autoFocus) keeps it, since Radix asks only when
+          // nothing inside has it.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (initialFocus?.current ?? (e.target as HTMLElement)).focus();
@@ -165,7 +209,11 @@ export function Dialog({
             last.focus();
           }}
           onPointerDownOutside={(e) => {
-            if (onToast.current || keep()) e.preventDefault();
+            if (onFloating.current || ignoreOutside?.()) e.preventDefault();
+            else if (keep()) {
+              e.preventDefault();
+              setAsking(true);
+            }
           }}
           // React passes a portal's events up the component tree: a form sent in a dialog opened from another
           // dialog's form would send that form too.
@@ -179,62 +227,120 @@ export function Dialog({
             }
           }}
           // Without a description, tell Radix there is none (it warns otherwise).
-          {...(description ? {} : { "aria-describedby": undefined })}
+          {...(describedBy ? {} : { "aria-describedby": undefined })}
+          {...contentProps}
         >
-          {cover && !bare && <div className="ac-dialog__cover">{cover}</div>}
-          {bare ? (
-            <RDialog.Title className="ac-visually-hidden">{title}</RDialog.Title>
-          ) : (
-            <div className="ac-dialog__head">
-              {leading && <span className="ac-dialog__lead">{leading}</span>}
-              {/* Actions that don't fit beside the title go under it, the × stays on the title's line. */}
-              <div className="ac-actline">
-                {subtitle === undefined ? (
-                  <RDialog.Title className="ac-dialog__title">{title}</RDialog.Title>
-                ) : (
-                  <span className="ac-dialog__titles">
-                    <RDialog.Title className="ac-dialog__title">{title}</RDialog.Title>
-                    <span className="ac-dialog__sub" aria-live="polite">
-                      {subtitle}
-                    </span>
-                  </span>
-                )}
-                {actions && <span className="ac-dialog__acts ac-acts">{actions}</span>}
-              </div>
-              <span className="ac-dialog__close ac-acts">
-                <RDialog.Close asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    icon="close"
-                    className="ac-btn--glyph"
-                    aria-label={closeLabel}
-                  />
-                </RDialog.Close>
+          <UnsavedContext.Provider value={forms.report}>{children}</UnsavedContext.Provider>
+          {asking && (
+            <div className="ac-discard" role="alert">
+              <span className="ac-discard__words">{words.discardChanges}</span>
+              <span className="ac-discard__acts">
+                <Button variant="ghost" autoFocus onClick={() => setAsking(false)}>
+                  {words.keepEditing}
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setAsking(false);
+                    onOpenChange(false);
+                  }}
+                >
+                  {words.discard}
+                </Button>
               </span>
             </div>
           )}
-          {description &&
-            (descriptionAside ? (
-              <p className="ac-dialog__desc">
-                <RDialog.Description asChild>
-                  <span>{description}</span>
-                </RDialog.Description>{" "}
-                {descriptionAside}
-              </p>
-            ) : (
-              <RDialog.Description className="ac-dialog__desc">{description}</RDialog.Description>
-            ))}
-          <UnsavedContext.Provider value={forms.report}>{children}</UnsavedContext.Provider>
         </RDialog.Content>
       </RDialog.Portal>
     </RDialog.Root>
   );
 }
 
-export function DialogBody({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cx("ac-dialog__body", className)} {...rest} />;
+/**
+ * Modal dialog (Radix Dialog: focus trap, Esc, focus returns to the trigger, portal, `aria-modal`) on `DialogShell`:
+ * the head (a face, the title, its actions, the close), a description, then the parts (`DialogBody`, `DialogFooter`,
+ * `DialogSearchList`, `DialogSections`), each `--form-gap` from the next and `--dialog-pad` from every edge.
+ */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  descriptionAside,
+  closeLabel,
+  closable = true,
+  size = "md",
+  children,
+  className,
+  scrimClassName,
+  onEscapeKeyDown,
+  leading,
+  subtitle,
+  actions,
+  cover,
+  initialFocus,
+  bare = false,
+  unsaved = false,
+}: DialogProps) {
+  return (
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      className={cx("ac-dialog", size !== "md" && `ac-dialog--${size}`, className)}
+      scrimClassName={scrimClassName}
+      unsaved={unsaved}
+      onEscapeKeyDown={onEscapeKeyDown}
+      describedBy={!!description}
+      initialFocus={initialFocus}
+    >
+      {cover && !bare && <div className="ac-dialog__cover">{cover}</div>}
+      {bare ? (
+        <RDialog.Title className="ac-visually-hidden">{title}</RDialog.Title>
+      ) : (
+        <div className="ac-dialog__head">
+          {leading && <span className="ac-dialog__lead">{leading}</span>}
+          {/* Actions that don't fit beside the title go under it, the × stays on the title's line. */}
+          <div className="ac-actline">
+            {subtitle === undefined ? (
+              <RDialog.Title className="ac-dialog__title">{title}</RDialog.Title>
+            ) : (
+              <span className="ac-dialog__titles">
+                <RDialog.Title className="ac-dialog__title">{title}</RDialog.Title>
+                <span className="ac-dialog__sub" aria-live="polite">
+                  {subtitle}
+                </span>
+              </span>
+            )}
+            {actions && <span className="ac-dialog__acts ac-acts">{actions}</span>}
+          </div>
+          {closable && (
+            <span className="ac-dialog__close ac-acts">
+              <RDialog.Close asChild>
+                <CloseButton label={closeLabel} />
+              </RDialog.Close>
+            </span>
+          )}
+        </div>
+      )}
+      {description &&
+        (descriptionAside ? (
+          <p className="ac-dialog__desc">
+            <RDialog.Description asChild>
+              <span>{description}</span>
+            </RDialog.Description>{" "}
+            {descriptionAside}
+          </p>
+        ) : (
+          <RDialog.Description className="ac-dialog__desc">{description}</RDialog.Description>
+        ))}
+      {children}
+    </DialogShell>
+  );
+}
+
+/** The dialog's content under its head: it scrolls on its own and fades under the head and over the footer. */
+export function DialogBody({ className, ...rest }: Omit<ScrollAreaProps, "as">) {
+  return <ScrollArea className={cx("ac-dialog__body", className)} {...rest} />;
 }
 
 export function DialogFooter({
@@ -293,6 +399,8 @@ export interface DialogSearchListProps {
   isEmpty: boolean;
   children: ReactNode;
   listLabel?: string;
+  /** Let the keyboard scroll a list whose rows have no focusable controls of their own. */
+  focusableList?: boolean;
   /** False hides the search field (a short list doesn't need one). */
   search?: boolean;
 }
@@ -307,6 +415,7 @@ export function DialogSearchList({
   isEmpty,
   children,
   listLabel,
+  focusableList,
   search = true,
 }: DialogSearchListProps) {
   return (
@@ -322,10 +431,66 @@ export function DialogSearchList({
           />
         </div>
       )}
-      {/* biome-ignore lint/a11y/useSemanticElements: a scroll region, not a fieldset */}
-      <div className="ac-dialog__list" role="region" aria-label={listLabel}>
+      {/* With a search the list keeps a floor, so a search that narrows it never shrinks the dialog under the field. */}
+      <ScrollArea
+        className={cx("ac-dialog__list", search && "ac-dialog__list--search")}
+        role="region"
+        aria-label={listLabel}
+        tabIndex={focusableList && !isEmpty ? 0 : undefined}
+      >
         {isEmpty ? <p className="ac-dialog__empty">{emptyText}</p> : children}
-      </div>
+      </ScrollArea>
     </>
+  );
+}
+
+export interface DialogSection<V extends string> {
+  value: V;
+  label: ReactNode;
+  /** A mark before the label (an `Icon`). */
+  icon?: ReactNode;
+}
+
+/**
+ * A dialog of several pages (an app's settings): their list beside the chosen one's body, which scrolls under the
+ * dialog's fixed head. On a phone the list is a row over the body. Use it in a `size="lg"` (or `"xl"`) `Dialog`.
+ */
+export function DialogSections<V extends string>({
+  label,
+  sections,
+  value,
+  onValueChange,
+  children,
+}: {
+  /** The list's name ("Settings"). */
+  label: string;
+  sections: DialogSection<V>[];
+  value: V;
+  onValueChange: (value: V) => void;
+  /** The chosen page. */
+  children: ReactNode;
+}) {
+  // On a phone the row slides as tabs do: the chosen page in its middle, a fade at the side with more.
+  const nav = useRef<HTMLElement>(null);
+  useScrollEdges(nav, [sections.length], "x");
+  useCentreCurrent(nav, value);
+  return (
+    <div className="ac-dialog__sections">
+      <nav ref={nav} className="ac-dialog__nav" aria-label={label}>
+        {sections.map((s) => (
+          <button
+            key={s.value}
+            type="button"
+            className="ac-dialog__navitem"
+            aria-current={s.value === value ? "page" : undefined}
+            onClick={() => onValueChange(s.value)}
+          >
+            {s.icon}
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </nav>
+      <ScrollArea className="ac-dialog__body ac-dialog__page">{children}</ScrollArea>
+    </div>
   );
 }

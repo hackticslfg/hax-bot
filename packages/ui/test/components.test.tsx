@@ -10,6 +10,7 @@ import {
   Avatar,
   AvatarStack,
   Button,
+  ButtonTint,
   Card,
   CardFooter,
   CardHeader,
@@ -30,6 +31,7 @@ import {
   MenuItem,
   MenuRadioGroup,
   MenuReactions,
+  MenuSub,
   Message,
   MessageText,
   Meter,
@@ -53,6 +55,9 @@ describe("Button", () => {
         <Button variant="link" className="ac-link--danger" disabled>
           Remover a chave de um nome bem comprido
         </Button>
+        <Button variant="link" wrap>
+          Membros de #vendas-e-marketing-da-america-latina
+        </Button>
       </>,
     );
     const edit = getByRole("button", { name: "Editar" });
@@ -61,6 +66,20 @@ describe("Button", () => {
     const remove = getByRole("button", { name: /^Remover/ }) as HTMLButtonElement;
     expect(remove.className).toBe("ac-link ac-link--action ac-link--danger");
     expect(remove.disabled).toBe(true);
+    // A name of any length wraps within its line, never past it.
+    expect(getByRole("button", { name: /^Membros/ }).className).toBe("ac-link ac-link--action ac-link--wrap");
+  });
+
+  test("variant bare: the caller's words and classes, pressable, with none of a button's box or a link's look", () => {
+    const { getByRole } = render(
+      <Button variant="bare" size="sm" className="tm-state" data-wait="">
+        <b>Esperando o plano</b>
+      </Button>,
+    );
+    const state = getByRole("button", { name: "Esperando o plano" });
+    expect(state.className).toBe("ac-bare tm-state");
+    expect(state.getAttribute("type")).toBe("button");
+    expect(state.hasAttribute("data-wait")).toBe(true);
   });
 
   test("its words are one label a narrow place can cut, its icon and keys beside it; an element child stays as written", () => {
@@ -104,6 +123,41 @@ describe("Button", () => {
     const close = body().getByRole("button", { name: "Fechar" });
     expect(close.className).toBe("ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon");
     expect(close.textContent).toBe("");
+  });
+
+  test("a tinted place: its main action filled with the color, its other words on the card's well, their words alone, icon buttons as they are", () => {
+    render(
+      <>
+        <Button variant="primary" tint="rgb(20, 60, 120)">
+          Compartilhar
+        </Button>
+        <ButtonTint color="rgb(90, 30, 60)">
+          <Button variant="primary" size="sm" icon="check">
+            Aprovar
+          </Button>
+          <Button size="sm">Recusar</Button>
+          <Button variant="ghost" size="sm">
+            Pular
+          </Button>
+          <Button variant="ghost" size="sm" iconOnly icon="more" aria-label="Mais" />
+          <ButtonTint color={null}>
+            <Button variant="primary">Enviar</Button>
+          </ButtonTint>
+        </ButtonTint>
+      </>,
+    );
+    const button = (name: string) => body().getByRole("button", { name });
+    expect(button("Compartilhar").className).toBe("ac-btn ac-btn--primary ac-btn--tint");
+    expect(button("Compartilhar").style.getPropertyValue("--btn-tint")).toBe("rgb(20, 60, 120)");
+    expect(button("Aprovar").className).toBe("ac-btn ac-btn--primary ac-btn--tint ac-btn--sm");
+    expect(button("Aprovar").style.getPropertyValue("--btn-tint")).toBe("rgb(90, 30, 60)");
+    // A decision's buttons side by side are their words alone: an icon would make one wrap before the other.
+    expect(button("Aprovar").querySelector("svg")).toBeNull();
+    expect(button("Recusar").className).toBe("ac-btn ac-btn--well ac-btn--sm");
+    expect(button("Pular").className).toBe("ac-btn ac-btn--well ac-btn--sm");
+    expect(button("Mais").className).toBe("ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon");
+    expect(button("Mais").querySelector("svg")).not.toBeNull();
+    expect(button("Enviar").className).toBe("ac-btn ac-btn--primary");
   });
 
   test("an icon-only button with no icon of its own shows its child as the glyph", () => {
@@ -268,7 +322,8 @@ describe("ApprovalCard", () => {
       />,
     );
     const card = body().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.className).toBe("ac-approval");
+    // In the one frame of a message's cards.
+    expect(card.className).toBe("ac-approval ac-msgcard");
     expect(container.querySelector(".ac-chip--waiting")?.textContent).toBe("Aguardando você");
     expect(card.textContent).toContain("Fazer merge do PR #42 em main");
     expect(within(card).getByRole("button", { name: "Aprovar merge" })).toBeTruthy();
@@ -277,7 +332,8 @@ describe("ApprovalCard", () => {
   test("the detail sits in a well in both themes, never in the page's tone (the light card's own white)", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-approval")).toContain("background: var(--surface-raised);");
+    // The card's face is the frame's (`.ac-msgcard`, a kit card in a message too), a step above the page.
+    expect(rule(".ac-msgcard,\n.ac-msg__body > .ac-card")).toContain("background: var(--msg-card-face);");
     expect(rule(".ac-approval__detail")).toContain("background: var(--surface-sunken);");
   });
 
@@ -786,6 +842,36 @@ describe("Menu", () => {
     expect(body().queryByRole("menu")).toBeNull();
   });
 
+  test("on a phone a submenu unfolds its choices under its item, in the same menu", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === "(max-width: 640px)" })) as typeof window.matchMedia;
+    try {
+      render(
+        <Menu trigger={<Button>João</Button>} label="Mais">
+          <MenuItem>Mensagem direta</MenuItem>
+          <MenuSub label="Cargos">
+            <MenuCheckboxItem checked onCheckedChange={() => {}}>
+              Admin
+            </MenuCheckboxItem>
+          </MenuSub>
+        </Menu>,
+      );
+      const trigger = body().getByRole("button", { name: "João" });
+      trigger.focus();
+      await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+      const menu = body().getByRole("menu");
+      const sub = within(menu).getByRole("menuitem", { name: "Cargos" });
+      expect(sub.getAttribute("aria-expanded")).toBe("false");
+      expect(within(menu).queryByRole("menuitemcheckbox")).toBeNull();
+      await act(async () => fireEvent.click(sub));
+      expect(body().getAllByRole("menu")).toHaveLength(1);
+      expect(sub.getAttribute("aria-expanded")).toBe("true");
+      expect(within(menu).getByRole("menuitemcheckbox", { name: "Admin" })).toBeTruthy();
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
   test("checkable items keep their check at the row's end, after the label and the hint", async () => {
     render(
       <Menu trigger={<Button>Filtros</Button>} label="Filtros">
@@ -1009,6 +1095,14 @@ describe("Logo, Icon, Meter", () => {
     const meter = body().getByRole("meter", { name: "Orçamento usado" });
     expect(meter.getAttribute("aria-valuenow")).toBe("12.3");
     expect((meter.firstElementChild as HTMLElement).style.width).toBe("31%");
+    expect(meter.hasAttribute("data-over")).toBe(false);
+  });
+
+  test("a meter past its max says so (red), one at its max does not", () => {
+    render(<Meter value={55} max={40} label="Acima" />);
+    render(<Meter value={40} max={40} label="No limite" />);
+    expect(body().getByRole("meter", { name: "Acima" }).hasAttribute("data-over")).toBe(true);
+    expect(body().getByRole("meter", { name: "No limite" }).hasAttribute("data-over")).toBe(false);
   });
 
   test("step track: nodes carry no words, one line tells one step whole (the waiting one, else the pointed or pressed)", () => {
@@ -1144,6 +1238,13 @@ describe("Diff", () => {
     ]);
     expect(diffBlocks(diffLines(["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e"]))).toEqual([
       { kind: "same", text: "a\nb\nc\nd\ne" },
+    ]);
+    // Beside a change, the nearest line with words: never a blank line or a code fence alone.
+    const code = ["# Revisão", "1. Leia.", "", "```bash", "bun test", "```", ""];
+    expect(diffBlocks(diffLines(code, [...code, "2. Aponte a linha."]))).toEqual([
+      { kind: "fold", count: 6 },
+      { kind: "same", text: "bun test" },
+      { kind: "add", text: "2. Aponte a linha." },
     ]);
   });
 
@@ -1730,25 +1831,27 @@ describe("ListRow and RunMark", () => {
 });
 
 describe("text and faces that are never cut", () => {
-  test("an empty state's text wraps in even lines; initials in a stack keep their whole tile", async () => {
+  test("an empty state's text wraps evenly; in a stack, initials are one letter, an agent its own body", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
     expect(rule(".ac-empty__text")).toContain("text-wrap: balance");
-    expect(rule('.ac-avatar-stack > .ac-avatar[data-kind="person"]:not(:has(img)) + .ac-avatar')).toContain(
-      "margin-left: 0",
-    );
-    // The tiles that rule tells apart: initials have no image, a photo does.
-    render(
+    const stack = render(
       <AvatarStack>
         <Avatar name="Marina Alves" size="sm" />
-        <Avatar name="Theo" size="sm" kind="agent" />
+        <Avatar name="Theo" size="sm" kind="agent" framed />
+        <Avatar name="Élio" initials="ÉS" size="sm" />
       </AvatarStack>,
-    );
-    const [initials, agent] = Array.from(document.querySelectorAll(".ac-avatar-stack > .ac-avatar"));
-    expect(initials?.getAttribute("data-kind")).toBe("person");
-    expect(initials?.querySelector("img")).toBeNull();
-    expect(initials?.textContent).toBe("MA");
+    ).container;
+    const [initials, agent, accented] = Array.from(stack.querySelectorAll(".ac-avatar-stack > .ac-avatar"));
+    // One letter in a stack, a letter with its accent; two outside one.
+    expect(initials?.textContent).toBe("M");
+    expect(accented?.textContent).toBe("É");
+    // An agent in a stack is its own body, never in its sky's tile, whatever `framed` says.
     expect(agent?.getAttribute("data-kind")).toBe("agent");
+    expect(agent?.classList.contains("ac-avatar--framed")).toBe(false);
+    expect(initials?.classList.contains("ac-avatar--framed")).toBe(true);
+    const alone = render(<Avatar name="Marina Alves" size="sm" />).container;
+    expect(alone.querySelector(".ac-avatar")?.textContent).toBe("MA");
   });
 });
 

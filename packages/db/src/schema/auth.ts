@@ -45,6 +45,18 @@ export const users = pgTable("users", {
    * the operator API's account (which kinds of people stay). Not a Better Auth field.
    */
   workArea: text(),
+  /**
+   * This server sends product analytics about the person (`ANALYTICS_API_URL`, ADR 0274: the onboarding's steps and
+   * what they do in the workspaces, under this account's id, with its e-mail and language): what the person chose, in the
+   * onboarding or under Settings › Your account. Null until they choose: `productAnalyticsAsk` says then. A server
+   * without a collector sends nothing whatever this says. Not a Better Auth field.
+   */
+  productAnalytics: boolean(),
+  /**
+   * Where the person last opened the apps, the law asks for their yes first (or the place isn't known): without a
+   * choice, nothing is sent about them. False: on without one. Not a Better Auth field.
+   */
+  productAnalyticsAsk: boolean().notNull().default(true),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

@@ -27,7 +27,7 @@ import {
   resourcesOf,
 } from "@agenteschat/client/lib/access-levels";
 import { channelsAfter, sameAudience } from "@agenteschat/client/lib/agent-edit";
-import { ownerPatchOf, ownerValueOf, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { ownerPatchOf, ownerValueOf, ownsAgentAs, ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
 import {
   audienceModeKey,
   audienceModeTextKey,
@@ -38,7 +38,7 @@ import {
 } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatTime, joinNames } from "@agenteschat/client/lib/format";
+import { formatTime, joinNames, usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
@@ -65,9 +65,11 @@ import {
   Avatar,
   Button,
   Checkbox,
+  CloseButton,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   gradientOf,
   Icon,
@@ -98,10 +100,10 @@ import { ModelSelect, modelOptions, NO_OWNER, OwnerSelect } from "@/components/A
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { PlanReplies } from "@/components/ai/PlanReplies";
 import { usePlanHold } from "@/components/ai/plan-hold";
+import { useOpenAppStore } from "@/components/app-store-context";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useChannelActions } from "@/components/channel-actions";
-import { useConnectAi } from "@/components/connect-ai-context";
 import { useFirstAgentRestRow } from "@/components/FirstAgentRest";
 import { SetupBand } from "@/components/new-agent/SetupBand";
 import { PersonalChip } from "@/components/OwnerScope";
@@ -235,6 +237,7 @@ export function AgentSetupIntro({ agent }: { agent: Agent }) {
   return (
     <Message
       agent
+      className="dm-intro"
       avatar={<AgentAvatar agentId={agent.id} name={agent.name} />}
       author={agent.name}
       time={<time dateTime={agent.createdAt}>{formatTime(i18n.language, agent.createdAt)}</time>}
@@ -271,8 +274,6 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
   const navigate = useNavigate();
   const actions = useChannelActions();
   const openPanel = useOpenAgentPanel();
-  const connect = useConnectAi();
-  const ai = useAiStatus(org.id).data;
   const dir = useDirectory(org.id);
   const { steps, done, doneHere, all, ready, held, connectors, granted, inChannels, visible } = useSetupProgress(agent);
   const catalog = useCatalog();
@@ -309,7 +310,7 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
   const audience = audienceOf(agent);
   const onPlan = Boolean(agent.brain && agent.brain.kind !== "model");
   const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId) : undefined;
-  const ownerIsMe = agent.ownerUserId === me.user.id;
+  const ownerIsMe = ownsAgentMe(agent, me.user.id);
   // A role that answers for it is named by its name (ADR 0085, addendum of 2026-11-21).
   const ownerRole = agent.ownerRoleId ? dir.roleName(agent.ownerRoleId) : undefined;
 
@@ -332,17 +333,11 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
       personal: isPersonal(org),
     });
 
-  // Others of the person's agents with no AI, the right hand aside: Connect signs in once for all of them.
-  const othersWait = (ai?.agents ?? []).some((a) => {
-    const other = a.agentId !== agent.id ? dir.agentById.get(a.agentId) : undefined;
-    return a.state === "no_ai" && other?.ownerUserId === me.user.id && !isRightHand(other);
-  });
   const act = (step: AgentSetupStep) => {
     // Its AI is its "Quem pensa", on the account list ("Adicionar conta" at its foot): in the panel beside the
-    // conversation, else on its page. With others waiting too, Connect, for all of them.
+    // conversation, else on its page. The one place an AI is added for it, others of the person's waiting or not.
     if (step === "ai") {
-      if (othersWait && connect) connect.open({ agentId: agent.id, chat: true });
-      else if (openPanel) openPanel(agent.id, "settings", "brain:switch");
+      if (openPanel) openPanel(agent.id, "settings", "brain:switch");
       else
         void navigate({
           to: "/org/$orgId/agents/$agentId",
@@ -522,7 +517,7 @@ export function SetupCardView({
   const box = useRef<HTMLElement>(null);
   useMorph(box);
   return (
-    <section ref={box} className="setup-cl" aria-label={title} data-place={place}>
+    <section ref={box} className="setup-cl ac-msgcard" aria-label={title} data-place={place}>
       <canvas ref={burstRef} className="setup-cl__burst" aria-hidden="true" tabIndex={-1} />
       {band}
       <div className="setup-cl__head">
@@ -530,16 +525,7 @@ export function SetupCardView({
         <small>{t("agentSetup.count", { done, total })}</small>
         {onClose && (
           <span className="setup-cl__close ac-acts">
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              icon="close"
-              className="ac-btn--glyph"
-              aria-label={t("common.close")}
-              title={t("common.close")}
-              onClick={onClose}
-            />
+            <CloseButton onClick={onClose} />
           </span>
         )}
       </div>
@@ -744,7 +730,7 @@ export function StepDialog({
       title={title}
       description={description}
       closeLabel={t("common.close")}
-      width={wide ? 560 : 480}
+      size={wide ? "md" : "sm"}
       className="setup-dlg"
     >
       <DialogBody className="setup-dlg__body">{children}</DialogBody>
@@ -798,7 +784,6 @@ function AppsDialog({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
   const items = useConnectedById();
   const setLevels = useSetLevels();
   const g = agentGrammar(agent.name);
@@ -827,8 +812,8 @@ function AppsDialog({
       }
       if (Object.keys(changes).length > 0) await setLevels.mutateAsync({ agentId: agent.id, changes });
     });
-  const toConnectors = () =>
-    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "connectors" } });
+  // Every other app: the app store, over this dialog.
+  const toConnectors = useOpenAppStore();
   // The card's apps not connected here yet (ADR 0164): each connects right here, then shows above at its level.
   const catalog = useCatalog();
   const [flow, setFlow] = useState<FlowState | null>(null);
@@ -894,7 +879,7 @@ function AppsDialog({
             })}
           </ul>
         )}
-        <Button variant="ghost" size="sm" icon="plus" className="setup-dlg__add" onClick={toConnectors}>
+        <Button variant="ghost" size="sm" icon="plus" className="setup-dlg__add" onClick={() => toConnectors()}>
           {t("agentSetup.apps.connectOther")}
         </Button>
       </StepDialog>
@@ -1271,7 +1256,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
           error={budgetOk ? undefined : t("agent.budgetInvalid")}
         >
           <AffixInput
-            prefix="US$"
+            prefix={usdSign(i18n.language)}
             inputMode="decimal"
             className="setup-dlg__budget"
             value={budget}
@@ -1281,11 +1266,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
         </Field>
       )}
       {picksModel && (
-        <details className="setup-dlg__more">
-          <summary>
-            <Icon name="chevronDown" size={16} />
-            {t("agentSetup.how.more")}
-          </summary>
+        <Disclosure summary={t("agentSetup.how.more")} className="setup-dlg__more">
           <Field
             label={t("agentSetup.how.model")}
             hint={{ name: t("common.about", { label: t("agentSetup.how.model") }), text: t("brain.auto.hint") }}
@@ -1301,7 +1282,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
               ]}
             />
           </Field>
-        </details>
+        </Disclosure>
       )}
     </StepDialog>
   );

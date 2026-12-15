@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { ApprovalEmail, RunStep } from "../src/index";
-import { approvalEffects, approvalTarget, approvalText, stepsAround } from "../src/lib/approval-review";
+import type { Approval, ApprovalEmail, RunStep } from "../src/index";
+import {
+  approvalCommand,
+  approvalDetail,
+  approvalEffects,
+  approvalSaidKeys,
+  approvalTarget,
+  approvalText,
+  approvalWarning,
+  stepsAround,
+  whereOnCard,
+} from "../src/lib/approval-review";
 
 const email: ApprovalEmail = {
   verb: "send",
@@ -59,9 +69,59 @@ describe("where a request acts", () => {
   });
 });
 
+describe("a request's line under its title", () => {
+  type Line = Pick<Approval, "detail" | "tool" | "params" | "connector" | "email">;
+  const github = (params: Record<string, unknown>): Line => ({
+    tool: "github_update_pull_request",
+    connector: "github",
+    detail: `github.update_pull_request · ${Object.entries(params)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(" · ")}`,
+    params,
+    email: null,
+  });
+
+  test("a connector's says where it acts in words, the card's own rule: the place, else its service's name", () => {
+    const rename = github({ owner: "acme", repo: "loja", pull_number: 131, title: "Corrige o total por região" });
+    expect(approvalDetail(rename, { title: "Renomear o PR #131", service: "GitHub" })).toBe("acme/loja");
+    expect(whereOnCard("acme/loja", "Renomear o PR #131", { kind: "connector", name: "GitHub", logo: true })).toEqual({
+      card: "acme/loja",
+      marked: true,
+    });
+    // A place its title already says, or none: its service's name. A list that draws each one's mark beside it may
+    // leave the name out.
+    expect(approvalDetail(rename, { title: "Renomear o PR #131 em acme/loja", service: "GitHub" })).toBe("GitHub");
+    const goal = { ...github({ month: "2026-12" }), tool: "goal_upsert", connector: "panel" };
+    expect(approvalDetail(goal, { title: "Atualizar a meta", service: "Painel" })).toBe("Painel");
+    expect(approvalDetail(goal)).toBe("");
+  });
+
+  test("never the values it runs with: neither labeled in words nor as the call wrote them", () => {
+    const values = github({ owner: "acme", repo: "loja", pull_number: 131, title: "Corrige o total por região" });
+    for (const line of [approvalDetail(values), approvalDetail(values, { service: "GitHub" })]) {
+      expect(line).not.toContain(": ");
+      expect(line).not.toContain("=");
+      expect(line).not.toContain("131");
+    }
+    // A call whose connection went, from a server the app doesn't know by name: nothing rather than its values.
+    const gone = { ...github({ month: "2026-11" }), detail: "panel.goal_upsert · month=2026-11", connector: null };
+    expect(approvalDetail({ ...gone, tool: "goal_upsert" })).toBe("");
+  });
+
+  test("an email says to whom and its subject; any other tool keeps its own line", () => {
+    expect(approvalDetail({ tool: "send_email", connector: null, detail: "From: x\nTo: y", params: {}, email })).toBe(
+      "ana@acme.com · Re: Question",
+    );
+    const own = (tool: string, detail: string): Line => ({ tool, detail, params: {}, connector: null, email: null });
+    expect(approvalDetail(own("run_code", "import pandas as pd"))).toBe("import pandas as pd");
+    // A text that happens to hold "x=y" after its first word is still a text.
+    expect(approvalDetail(own("post_message", "Deploy · env=prod sai hoje"))).toBe("Deploy · env=prod sai hoje");
+  });
+});
+
 describe("what a request does to the outside", () => {
   const of = (tool: string, scope: string, params: Record<string, unknown> = {}, connector: string | null = null) =>
-    approvalEffects({ tool, scope, params, connector });
+    approvalEffects({ tool, scope, params, connector, title: "Linear: Any" });
 
   test("a send leaves the company for good; a publish leaves it", () => {
     expect(of("send_email", "mail:send")).toEqual({ effect: "external", undo: "irreversible" });
@@ -85,7 +145,7 @@ describe("what a request does to the outside", () => {
   });
 
   test("a read only reads, also through a connector", () => {
-    expect(of("get_issue", "custom:conn-linear:approval", {}, "custom:conn-linear")).toEqual({
+    expect(of("linear_get_issue", "custom:conn-linear:approval", {}, "custom:conn-linear")).toEqual({
       effect: "readsOnly",
       undo: null,
     });
@@ -149,5 +209,36 @@ describe("a run's steps around a request", () => {
   test("a run that asked again later splits at this request's own time", () => {
     const around = stepsAround(steps, { createdAt: at(-60), decidedAt: null, status: "pending" });
     expect(seqs(around.before)).toEqual([1, 2]);
+  });
+});
+
+describe("a command's request in plain words (ADR 0273, addendum of 2026-12-15)", () => {
+  const code = {
+    tool: "run_code",
+    scope: "sandbox:run",
+    connector: null,
+    why: "To bring main in",
+    params: { why: "To bring main in", language: "bash", code: " git merge origin/main \n", timeout_seconds: 180 },
+  };
+
+  test("code says it can change files where it runs; a connector's run_code and a read say nothing", () => {
+    expect(approvalWarning(code)).toEqual({ warning: "computer", tone: "quiet" });
+    expect(approvalWarning({ ...code, tool: "run_skill_script" })).toEqual({ warning: "computer", tone: "quiet" });
+    expect(approvalWarning({ ...code, connector: "custom:conn-x" })).toBeNull();
+    expect(
+      approvalWarning({ tool: "get_issue", scope: "github:issues.read", params: {}, connector: "github" }),
+    ).toBeNull();
+  });
+
+  test("its command is one block under its language; the values it says leave the rows", () => {
+    expect(approvalCommand(code)).toEqual({
+      code: "git merge origin/main",
+      language: "bash",
+      keys: ["code", "language", "timeout_seconds"],
+    });
+    expect(approvalCommand({ ...code, connector: "custom:conn-x" })).toBeNull();
+    expect(approvalCommand({ ...code, params: { language: "bash" } })).toBeNull();
+    expect(approvalSaidKeys(code)).toEqual(["why"]);
+    expect(approvalSaidKeys({ ...code, why: null })).toEqual([]);
   });
 });

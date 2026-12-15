@@ -1,5 +1,5 @@
-/* Lodi's weekly card (TeamWeekCard): its numbers, what worked, the rows to open or to mark, the footer with the
-   schedule. */
+/* Lodi's weekly card (TeamWeekCard): the lead, the reader's own numbers, the rows to open or to mark, the footer with
+   the schedule. */
 .tw {
   max-width: var(--msg-card-w);
   container-type: inline-size;
@@ -7,45 +7,12 @@
 .tw__card {
   max-width: none;
 }
-/* As many equal columns as tiles (three, or four with the workspace's money): none leaves a hole beside the last. */
-.tw__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-.tw__stat {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 88px;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border-radius: 12px 12px 12px 4px;
-  background: var(--card-well);
-  box-shadow: var(--card-well-shadow);
-  min-width: 0;
-}
-.tw__stat b {
-  font-size: 20px;
-  line-height: 26px;
-  font-weight: 650;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tw__stat span {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.tw__stat[data-warn] b {
-  color: var(--attention);
-}
 .tw__sec {
   margin-top: var(--space-4);
+}
+/* The reader's own numbers, right under the head or the lead. */
+.tw__kpis {
+  margin-top: var(--space-3);
 }
 .tw__sec-t {
   margin: 0 0 var(--space-2);
@@ -53,14 +20,6 @@
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
-}
-.tw__worked {
-  gap: var(--space-2);
-  font-size: 13px;
-}
-.tw__worked .ac-icon {
-  color: var(--ok);
-  flex: none;
 }
 /*
  * The rows: one per place to open (approvals, what waits, an agent that stopped), then the suggestions the footer's
@@ -247,9 +206,42 @@ html:not([data-pointer]) button.tw__go:focus-visible {
 label.tw__mark {
   cursor: pointer;
 }
-.tw__end {
+/* What ends a row ("Less of this", Dismiss, a fix's own action), on the words' edge: beside them while they keep 24
+   characters, else on a line of their own. */
+.tw__end,
+.tw__ends {
   margin-inline-start: calc(18px + 10px);
   line-height: 20px;
+}
+.tw__ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+/* A place to open, and its "Less of this" under its words, on their edge. */
+.tw__place > .tw__ends {
+  margin-block-start: var(--space-1);
+  margin-inline-start: calc(var(--tw-face) + var(--space-3));
+}
+/* The week's lead: what changed, from the server's facts, above the numbers. */
+.tw__lead {
+  margin: var(--space-3) 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+/* A fix the agents weighed: its words take the row whole, and its action ("Make the change", Undo) always starts the line
+   under them, on their edge. Beside them, a long why kept to a narrow column. */
+.tw__item[data-stack] > .tw__mark {
+  flex-basis: 100%;
+}
+/* The review's why: three lines at most, the whole of it where the change shows alone (Agent improvements). */
+.tw__why {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 /* Round, on the title's first line: in ink with the check in the card's color while marked, a thin ring while not. */
 .ac-check.tw__check {
@@ -288,14 +280,9 @@ label.tw__mark {
   gap: var(--space-2);
   padding: var(--space-2);
 }
-/* A narrow column (the phone's browser, a side panel): four numbers go two a line, three stay on one line while each
-   keeps its 88 and else the third takes the next line whole. A place's row is a MediaRow: the face, the title and the
-   chevron on one line, the line under them at the row's width, so the face never keeps a column beside three lines. */
+/* A narrow column (the phone's browser, a side panel): a place's row is a MediaRow, the face, the title and the chevron
+   on one line, the line under them at the row's width, so the face never keeps a column beside three lines. */
 @container (max-width: 520px) {
-  .tw__stat:first-child:nth-last-child(4),
-  .tw__stat:first-child:nth-last-child(4) ~ .tw__stat {
-    flex-basis: calc(50% - var(--space-2));
-  }
   .tw__go {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

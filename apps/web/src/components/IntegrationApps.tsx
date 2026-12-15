@@ -8,6 +8,7 @@ import {
   AppMark,
   Button,
   Card,
+  CardHeader,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -17,8 +18,8 @@ import {
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
   Select,
   SettingNote,
 } from "@agenteschat/ui";
@@ -29,6 +30,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import "./ai-apps.css";
 
@@ -49,7 +51,7 @@ export function IntegrationAppsSection() {
   const [editing, setEditing] = useState<IntegrationApp | "new" | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [shown, setShown] = useState<Shown[]>([]);
-  const addresses = integrationAddresses(window.location.origin);
+  const addresses = integrationAddresses(publicOrigin());
   const show = (name: string, out: IntegrationAppSecrets) =>
     setShown([
       ...(out.token ? [{ kind: "token" as const, name, value: out.token }] : []),
@@ -59,12 +61,13 @@ export function IntegrationAppsSection() {
   return (
     <>
       <Card aria-labelledby="integrations-api" className="apps-server">
-        <span className="list-col apps-server__text">
-          <h2 id="integrations-api" className="ac-card__title">
-            {t("integrations.api")}
-          </h2>
-          <span className="small muted">{t("integrations.apiHelp")}</span>
-        </span>
+        <div className="apps-server__text">
+          <CardHeader
+            id="integrations-api"
+            title={t("integrations.api")}
+            hint={{ name: t("common.about", { label: t("integrations.api") }), text: t("integrations.apiHelp") }}
+          />
+        </div>
         <div className="apps-server__address">
           <CommandBlock command={addresses.api} copied={t("integrations.apiCopied")} />
           <CommandBlock command={addresses.mcp} copied={t("integrations.apiCopied")} />
@@ -144,11 +147,7 @@ function RowMenu({
   const label = t("integrations.actions", { name: app.name });
   return (
     <span className="ac-captail ac-captop">
-      <Menu
-        align="end"
-        label={label}
-        trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} />}
-      >
+      <MoreMenu label={label}>
         <MenuItem icon="edit" onSelect={onEdit}>
           {t("integrations.edit")}
         </MenuItem>
@@ -168,7 +167,7 @@ function RowMenu({
         <MenuItem icon="trash" danger onSelect={() => onConfirm("remove")}>
           {t("integrations.remove")}
         </MenuItem>
-      </Menu>
+      </MoreMenu>
     </span>
   );
 }
@@ -216,7 +215,6 @@ function AppDialog({
       onOpenChange={(o) => !o && onClose()}
       title={app ? t("integrations.edit") : t("integrations.connect")}
       closeLabel={t("common.close")}
-      width={560}
     >
       <form
         onSubmit={(e) => {
@@ -360,7 +358,7 @@ function ConfirmDialog({
       title={t(words.title, { name })}
       description={t(words.text)}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose} disabled={mutation.isPending}>
@@ -405,7 +403,6 @@ function ShownOnce({ shown, onClose }: { shown: Shown; onClose: () => void }) {
       }}
       title={t(token ? "integrations.tokenTitle" : "integrations.secretTitle", { name: shown.name })}
       closeLabel={t("common.close")}
-      width={520}
     >
       <DialogBody className="apps-token">
         <Alert tone="neutral">{t("apps.tokens.once")}</Alert>

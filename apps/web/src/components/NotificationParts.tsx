@@ -1,8 +1,9 @@
-import type { AppNotification, NotificationActor } from "@agenteschat/client";
+import { type AppNotification, type NotificationActor, useApprovals } from "@agenteschat/client";
+import { approvalDoing } from "@agenteschat/client/lib/approval-words";
 import { appCreatedLine } from "@agenteschat/client/lib/apps";
 import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { isComputerOutage } from "@agenteschat/client/lib/computer-outage";
-import { deviceNoticeOf } from "@agenteschat/client/lib/devices";
+import { deviceNoticeOf, newSignInLine } from "@agenteschat/client/lib/devices";
 import { formatUsd, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
@@ -59,6 +60,7 @@ export function Face({
   dir,
   className,
   size = "md",
+  framed,
   state,
   name: given,
 }: {
@@ -66,6 +68,7 @@ export function Face({
   dir: Dir;
   className?: string;
   size?: "sm" | "md";
+  framed?: boolean;
   state?: "idle" | "waiting" | "writing";
   /** The name when the directory may not have it yet (`joinerOf`). */
   name?: string;
@@ -74,15 +77,25 @@ export function Face({
   if (!actor) return null;
   const name = given ?? nameOf(t, dir, actor);
   if (actor.type === "agent")
-    return <AgentAvatar agentId={actor.id} name={name} size={size} state={state} className={className} labelled />;
+    return (
+      <AgentAvatar
+        agentId={actor.id}
+        name={name}
+        size={size}
+        framed={framed}
+        state={state}
+        className={className}
+        labelled
+      />
+    );
   return (
     <ActorAvatar actor={{ type: "person", id: actor.id }} name={name} size={size} className={className} labelled />
   );
 }
 
 /**
- * Nobody to show, the workspace itself telling (its computer, its standing): what it is about, as an icon. Someone
- * asking to join isn't a member yet: their initials.
+ * Nobody to show, the workspace itself telling (its computer, its standing): what it is about, as an icon, else a bell.
+ * Someone asking to join isn't a member yet: their initials.
  */
 export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; className?: string }) {
   // A board's notice with nobody named: its agent (ADR 0135).
@@ -139,17 +152,25 @@ export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; c
         <Icon name="agent" size={16} />
       </span>
     );
+  if (n.kind === "new_sign_in")
+    return (
+      <span className={cx("nt-sys", className)} aria-hidden="true">
+        <Icon name="lock" size={16} />
+      </span>
+    );
   if (n.kind === "usage_limit")
     return (
       <span className={cx("nt-sys", className)} aria-hidden="true">
         <Icon name="wallet" size={16} />
       </span>
     );
-  if (n.kind !== "org_standing") return null;
   const status = n.latest.statusTo;
+  // Any other notice with nobody named: a bell, never an empty face (the inbox's header would close up around it).
+  const icon =
+    n.kind !== "org_standing" ? "bell" : status === "active" ? "check" : status === "suspended" ? "block" : "pause";
   return (
     <span className={cx("nt-sys", className)} aria-hidden="true">
-      <Icon name={status === "active" ? "check" : status === "suspended" ? "block" : "pause"} size={16} />
+      <Icon name={icon} size={16} />
     </span>
   );
 }
@@ -163,12 +184,15 @@ type WhatKey =
   | "answered"
   | "answeredIn"
   | "dm"
+  | "callIncoming"
+  | "callMissed"
   | "question"
   | "issueAssigned"
   | "issueComment"
   | "issueStatus"
   | "issueDone"
   | "approval"
+  | "approvalDoing"
   | "missionFinished"
   | "missionStopped"
   | "routineFinished"
@@ -225,6 +249,7 @@ type WhatKey =
   | "adminAskWebhook"
   | "adminAskVoice"
   | "adminAskConnector"
+  | "talkRequest"
   | "reaction";
 
 /** The line on top of a row: who did what, where. */
@@ -239,7 +264,10 @@ export function Headline({
 }) {
   const { t, i18n } = useTranslation();
   // A personal workspace (ADR 0159): its computer is its person's agents', and its name ("Personal") says no place.
-  const personal = isPersonal(useOrg().org);
+  const { org } = useOrg();
+  const personal = isPersonal(org);
+  // An approval says what it will do (ADR 0273), once its request is known here.
+  const approvals = useApprovals(org.id).data;
   const name = nameOf(t, dir, n.actors[0]);
   const names = namesText(
     t,
@@ -258,6 +286,7 @@ export function Headline({
   if (own === "computerSetup.notification.ready" && personal) return t("computerSetup.notification.readyPersonal");
   if (own) return t(own, { name: n.source.label });
   if (n.kind === "app_created") return appCreatedLine(t, n);
+  if (n.kind === "new_sign_in") return newSignInLine(t, n);
   if (deviceNoticeOf(n)) return <DeviceHeadline n={n} dir={dir} />;
   // A board's notice (ADR 0135): the agent who looks after the widget or asks to publish the board.
   const widget = widgetNoticeOf(n);
@@ -285,6 +314,10 @@ export function Headline({
       return label ? k("replied", { names, label, count }) : k("repliedThread", { names, count });
     case "dm":
       return k("dm", { name });
+    case "call_incoming":
+      return k("callIncoming", { name });
+    case "call_missed":
+      return k("callMissed", { name });
     case "agent_reply":
       return label ? k("answeredIn", { name, label }) : k("answered", { name });
     case "agent_question":
@@ -295,8 +328,12 @@ export function Headline({
       return k("issueComment", { names, count });
     case "issue_status":
       return n.latest.statusTo === "done" ? k("issueDone", { name }) : k("issueStatus", { name });
-    case "approval":
-      return k("approval", { name });
+    case "approval": {
+      const asked = n.source.approvalId ? approvals?.find((a) => a.id === n.source.approvalId) : undefined;
+      return asked
+        ? k("approvalDoing", { name, doing: approvalDoing(t, asked, i18n.language) })
+        : k("approval", { name });
+    }
     case "mission_finished":
       return k("missionFinished", { name });
     case "mission_stopped":
@@ -428,6 +465,12 @@ export function Headline({
             : n.latest.reason === "connector"
               ? k("adminAskConnector", { name, service: n.latest.title ?? "" })
               : k("adminAskCreate", { name });
+    case "talk_request":
+      return k("talkRequest", {
+        name,
+        agent:
+          (n.source.agentId && dir.anyAgent(n.source.agentId)?.name) || n.source.label || t("channel.unknownAgent"),
+      });
     case "approval_cover":
       return k(
         n.latest.statusTo === "declined"

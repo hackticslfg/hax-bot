@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { nextOccurrences, type RecurrenceRule } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createI18n } from "@/i18n";
-import { fromApiRule, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
+import { fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
 
 const i18n = createI18n("pt-BR");
 const t = i18n.t.bind(i18n) as TFunction;
@@ -23,6 +23,19 @@ const local = (rule: RecurrenceRule, from = "2026-10-12T00:00:00-03:00", n = 3) 
   );
 
 describe("next occurrences", () => {
+  test("annual event previews include the year and all-day ones omit the midnight clock", () => {
+    const labels = upcomingLabels(
+      "pt-BR",
+      { ...base, freq: "yearly", byWeekday: undefined },
+      new Date("2026-01-01T00:00:00Z"),
+      2,
+      true,
+    );
+    expect(labels[0]).toContain("2026");
+    expect(labels[1]).toContain("2027");
+    expect(labels[0]).not.toContain(":");
+  });
+
   test("every 2 weeks on Monday and Wednesday at 09:00", () => {
     expect(local({ ...base, interval: 2, byWeekday: ["MO", "WE"] }, undefined, 4)).toEqual([
       "2026-10-12 09:00",
@@ -93,6 +106,33 @@ describe("rule ⇄ sentence ⇄ API", () => {
     expect(ruleSentence(t, "pt-BR", { ...base, freq: "daily", count: 10 }, now)).toBe(
       "Todos os dias, às 09:00 (horário de Brasília), 10 vezes",
     );
+  });
+
+  test("its times in the reader's language's clock, as every other time on the screen", async () => {
+    const en = createI18n("en");
+    await en.changeLanguage("en");
+    const te = en.t.bind(en) as TFunction;
+    const monthly = { ...base, freq: "monthly" as const, byMonthDay: [1], times: ["08:00", "17:30"] };
+    expect(ruleSentence(te, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00 AM and 5:30 PM");
+    expect(ruleSentence(te, "en", { ...base, freq: "hourly", interval: 6, times: ["06:00"] }, now, false)).toBe(
+      "Every 6 hours, from 6:00 AM",
+    );
+    expect(ruleSentence(t, "pt-BR", monthly, now, false)).toBe("Todo mês no dia 1, às 08:00 e 17:30");
+  });
+
+  test("which of a weekday in the month, in English's ordinals: in the sentence and in the picker", async () => {
+    const en = createI18n("en");
+    await en.changeLanguage("en");
+    const te = en.t.bind(en) as TFunction;
+    const on = (bySetPos: number) =>
+      ruleSentence(te, "en", { ...base, freq: "monthly", byWeekday: ["TU"], bySetPos }, now, false);
+    expect([1, 2, 3, 4].map(on)).toEqual([
+      "Every month on the 1st Tuesday, at 9:00 AM",
+      "Every month on the 2nd Tuesday, at 9:00 AM",
+      "Every month on the 3rd Tuesday, at 9:00 AM",
+      "Every month on the 4th Tuesday, at 9:00 AM",
+    ]);
+    expect([1, 2, 3, 4, -1].map(recurrenceLabels(te, "en", base).nth)).toEqual(["1st", "2nd", "3rd", "4th", "last"]);
   });
 
   test("picker → API rule → picker gives the same rule (the rule is what's sent, never a phrase)", () => {

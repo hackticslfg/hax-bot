@@ -6,8 +6,10 @@ import {
   approvalMessage,
   approvalNeeded,
   approvalOf,
+  badActorCode,
   badActorRefusal,
   commandKind,
+  commandWords,
   DELETE_BRANCHES_POINTER,
   deniedInMissions,
   deniedMessage,
@@ -17,6 +19,7 @@ import {
   gitPushes,
   heldForPerson,
   heldPush,
+  homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   inlineCode,
   isProxyUrl,
@@ -26,6 +29,7 @@ import {
   normalizedCommand,
   outboundCallProblem,
   PLAN_MESSAGE,
+  PLUGIN_SECRET_MESSAGE,
   PUSH_ASK_RULES,
   policyRefusal,
   type RepoFacts,
@@ -37,6 +41,7 @@ import {
   secretRead,
   shellWords,
   simpleCommands,
+  TOOL_OUTPUT_MESSAGE,
   textVerdict,
   unaskedMessage,
 } from "../src/command-policy";
@@ -531,6 +536,49 @@ describe("secrets are refused to every read tool", () => {
     expect(SECRET_READ_DENY_RULES).not.toContain("Read(**/.agentes/**)");
   });
 
+  test("the person's own Claude Code (`~/.claude`, `~/.claude.json`) is read by no tool and no command; a repository's `.claude` is", () => {
+    // A turn on the computer's own sign-in: no account folder, the CLI's home is the person's.
+    const transcript = "/Users/w/.claude/projects/-Users-w-code-acme/0a1b2c3d-1111-4222-8333-444455556666.jsonl";
+    const secret = { behavior: "deny" as const, message: SECRET_MESSAGE, code: "secret" };
+    for (const [tool, input] of [
+      ["Read", { file_path: transcript }],
+      ["Read", { file_path: "~/.claude/projects/-Users-w-code-acme/x.jsonl" }],
+      ["Read", { file_path: "/Users/w/.claude/.credentials.json" }],
+      ["Read", { file_path: "/Users/w/.claude/settings.json" }],
+      ["Read", { file_path: "/Users/w/.claude/history.jsonl" }],
+      ["Read", { file_path: "/Users/w/.claude.json" }],
+      ["Grep", { pattern: "password", path: "/Users/w/.claude/projects" }],
+      ["Glob", { pattern: "**/*.jsonl", path: "~/.claude" }],
+      ["Bash", { command: `cat ${transcript}` }],
+      ["Bash", { command: "head -n 50 ~/.claude/history.jsonl" }],
+      ["Bash", { command: "grep -r token /Users/w/.claude/projects" }],
+      ["Bash", { command: "ls ~/.claude/projects" }],
+      ["Bash", { command: "cat ../../../../../.claude.json" }],
+    ] as const) {
+      expect([tool, input, localVerdict(tool, input, scope, "work")]).toEqual([tool, input, secret]);
+    }
+    // A tool's output the CLI saved there: refused all the same, said as asking for less.
+    const spilled =
+      "/Users/w/.claude/projects/-Users-w-code-acme/0a1b2c3d-1111-4222-8333-444455556666/tool-results/a.txt";
+    expect(localVerdict("Read", { file_path: spilled }, scope, "work")).toMatchObject({ code: "secret" });
+    // Claude Code refuses it itself too, also where a mission's settings allow `cat`.
+    expect(SECRET_READ_DENY_RULES).toEqual(expect.arrayContaining(["Read(~/.claude/**)", "Read(~/.claude.json)"]));
+    const hit = (command: string, rules: readonly string[]) => rules.some((r) => ruleMatches(r, "Bash", { command }));
+    expect(hit("cat ~/.claude/history.jsonl", SECRET_BASH_DENY_RULES)).toBe(true);
+    expect(hit(`cat ${transcript}`, homeSecretBashRules("/Users/w"))).toBe(true);
+    expect(hit("cat /Users/w/code/acme/.claude/settings.json", homeSecretBashRules("/Users/w"))).toBe(false);
+    // The agent's own folders, a repository's `.claude` among them, stay its to read.
+    for (const file of [
+      "/Users/w/agentes/ada/mission-1/work/fonts/.claude/settings.json",
+      ".claude/commands/release.md",
+      "/Users/w/agentes/ada/mission-1/notes.md",
+    ]) {
+      expect([file, localVerdict("Read", { file_path: file }, scope, "work")]).toEqual([file, { behavior: "allow" }]);
+      expect([file, bash(`cat ${file}`)]).toEqual([file, true]);
+    }
+    expect(SECRET_READ_DENY_RULES).not.toContain("Read(**/.claude/**)");
+  });
+
   test("the agent's browser profile (its logins) stays out of its commands; its mission files don't", () => {
     const agentScope = { cwd: "/Users/w/agentes/ada", folders: ["/Users/w/agentes/ada"], home: "/Users/w" };
     const cookies = ".agentes/browser/Default/Cookies";
@@ -739,6 +787,25 @@ describe("what the computer decides by itself (`localVerdict`)", () => {
     // Without a scope nothing is a plain read: the server (or a plan turn's refusal) decides.
     expect(localVerdict("Bash", { command: "ls" }, undefined, "work")).toBeNull();
     expect(localVerdict("Bash", { command: "ls" }, undefined, "plan")).toEqual(planned);
+  });
+
+  test("a tool's output Claude Code saved in a sign-in's folder: refused, and told plainly to ask for less", () => {
+    const account = "/Users/w/.agentes-runner/accounts/claude_code/acct-1";
+    const own = `${account}/projects/-Users-w-agentes-ada/0a1b2c3d-1111-4222-8333-444455556666/tool-results`;
+    const other = `${account}/projects/-Users-w-agentes-bob/9f8e7d6c-1111-4222-8333-444455556666/tool-results`;
+    const spilled = { behavior: "deny" as const, message: TOOL_OUTPUT_MESSAGE, code: "secret" };
+    expect(localVerdict("Read", { file_path: `${own}/mcp-tickets-list-1.txt` }, scope, "work")).toEqual(spilled);
+    expect(localVerdict("Grep", { pattern: "id", path: own }, scope, "work")).toEqual(spilled);
+    expect(verdict(`head -c 2000 ${own}/mcp-tickets-list-1.txt`)).toEqual(spilled);
+    // Another session's, any agent's: refused the same way.
+    expect(localVerdict("Read", { file_path: `${other}/mcp-x.txt` }, scope, "work")).toEqual(spilled);
+    // The sign-in's own files stay secrets, said as such.
+    const secret = { behavior: "deny" as const, message: SECRET_MESSAGE, code: "secret" };
+    expect(localVerdict("Read", { file_path: `${account}/.credentials.json` }, scope, "work")).toEqual(secret);
+    expect(localVerdict("Read", { file_path: `${account}/settings.json` }, scope, "work")).toEqual(secret);
+    expect(
+      localVerdict("Read", { file_path: `${account}/projects/-Users-w-agentes-ada/x.jsonl` }, scope, "work"),
+    ).toEqual(secret);
   });
 
   test("an inline script with a reversed bracket range (`rows[n-1]`) is decided, not an error", () => {
@@ -1109,22 +1176,23 @@ describe("whether a push waits for a person", () => {
   test("a long line of code naming deny-listed programs is read in time, and a merge on it still waits", async () => {
     const ask = (code: string) => approvalNeeded(code, ASK_AGAIN, { code: true, own, facts: () => facts() });
     let line = "";
-    for (let i = 0; line.length < 12_000; i++) line += `gh w${i} `;
+    for (let i = 0; line.length < 36_000; i++) line += `gh w${i} `;
     const started = performance.now();
     expect(await ask(line)).toBeNull();
     expect(await ask(`${line}gh pr merge 12`)).toEqual({
       message: approvalMessage("This is a merge", ASK_AGAIN),
       never: false,
     });
-    // Each took seconds when every program named started a command read to the line's end.
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+    // When every program named started a command read to the line's end, the read grew with the square of the
+    // line: about 45 s for both at this length on a laptop. Now about 0.5 s, so a bound far above what a busy runner
+    // needs still tells the two apart.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
 
   test("a long line of code starting a deny rule's words over and over is read in time, and an API call on it still waits", async () => {
     const ask = (code: string) => approvalNeeded(code, ASK_AGAIN, { code: true, own, facts: () => facts() });
     let line = "";
     for (let i = 0; line.length < 50_000; i++) line += `gh api${i} `;
-    const started = performance.now();
     expect(await ask(line)).toBeNull();
     expect(await ask(`${line}gh api repos/o/r -X PUT`)).toEqual({
       message: approvalMessage(
@@ -1133,10 +1201,24 @@ describe("whether a push waits for a person", () => {
       ),
       never: false,
     });
-    // Each took seconds when the deny list cut every command into its parts again for each of its rules. Both take
-    // about 0.5 s on a laptop and up to 1.7 s on a busy CI runner, well under what the old cut took.
-    expect(performance.now() - started).toBeLessThan(3000);
-  });
+    // When the deny list cut every command into its parts again for each of its rules, the read was linear too, only
+    // about twelve times slower, so no line length sets the two apart on a clock a busy runner slows several times
+    // over. It is timed against cutting the whole line into words twenty times, run beside it and slowed alike, the
+    // fastest of three each: about 30 times that now, about 350 times with the old cut.
+    const fastest = async (run: () => unknown) => {
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3; i++) {
+        const started = performance.now();
+        await run();
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const cuts = await fastest(() => {
+      for (let i = 0; i < 20; i++) commandWords(line);
+    });
+    expect((await fastest(() => ask(line))) / cuts).toBeLessThan(100);
+  }, 60_000);
 
   test("worked out apart and sent back as JSON, a text's verdict is the one worked out here: crafted and random scripts", async () => {
     const profiles = [
@@ -1466,4 +1548,193 @@ describe("githubRepo", () => {
       expect(githubRepo(url)).toBeNull();
     },
   );
+});
+
+describe("plugins (ADR 0280)", () => {
+  const agentScope = { cwd: "/home/dev/agentes/dev", folders: ["/home/dev/agentes/dev"], home: "/home/dev" };
+  const named = (command: string) => deniedMessage("Bash", { command }, ASK_AGAIN);
+  const onDenyList = (command: string) => MISSION_DENY_RULES.some((r) => ruleMatches(r, "Bash", { command }));
+  /** Claude Code's own Read rules, as the read tools' test above reads them. */
+  const readDenied = (file: string) =>
+    SECRET_READ_DENY_RULES.some((rule) => {
+      const glob = /^Read\((.*)\)$/.exec(rule)?.[1] ?? "";
+      const parts = glob.split("**").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*"));
+      return new RegExp(`^${parts.join(".*")}$`).test(file);
+    });
+
+  test("the plugins' folders and the programs' own stores are secret to every read", () => {
+    for (const dir of [
+      ".agentes-plugins/whatsapp",
+      ".agentes-plugins/app-store-connect",
+      ".local/state/wacli",
+      ".wacli",
+      ".xurl",
+      ".asc",
+      ".gplay",
+      ".agentes-plugins/heygen/config",
+      ".heygen",
+    ]) {
+      for (const file of [`/home/dev/${dir}/session.db`, `~/${dir}/session.db`]) {
+        expect([file, secretRead("Read", { file_path: file }, agentScope)]).toEqual([file, true]);
+        expect([file, secretRead("Bash", { command: `cat ${file}` }, agentScope)]).toEqual([file, true]);
+        expect([file, readOnlyCall("Bash", { command: `ls ${file}` }, agentScope)]).toEqual([file, false]);
+        expect([file, localVerdict("Bash", { command: `sqlite3 ${file} .dump` }, agentScope, "work")]).toEqual([
+          file,
+          { behavior: "deny", message: PLUGIN_SECRET_MESSAGE, code: "secret" },
+        ]);
+      }
+      expect(secretRead("Grep", { pattern: "token", path: `~/${dir}` }, agentScope)).toBe(true);
+      expect(secretRead("Glob", { pattern: "*", path: `/home/dev/${dir}` }, agentScope)).toBe(true);
+      expect([dir, readDenied(`~/${dir}/session.db`)]).toEqual([dir, true]);
+      // Claude Code's own rules stop a shell read too, where a mission's settings allow `Bash(cat *)`.
+      for (const command of [`cat ~/${dir}/session.db`, `cat /home/dev/${dir}/session.db`]) {
+        expect([command, SECRET_BASH_DENY_RULES.some((r) => ruleMatches(r, "Bash", { command }))]).toEqual([
+          command,
+          true,
+        ]);
+      }
+    }
+    // The program itself is the agent's to run and look at: its folder holds no key.
+    const program = "/home/dev/.local/share/agentes-plugins/bin/wacli";
+    expect(secretRead("Read", { file_path: program }, agentScope)).toBe(false);
+    expect(readOnlyCall("Bash", { command: "ls ~/.local/share/agentes-plugins/bin" }, agentScope)).toBe(true);
+    expect(readDenied("~/.local/share/agentes-plugins/bin/wacli")).toBe(false);
+  });
+
+  test("an App Store Connect key file (*.p8) is a secret key file anywhere", () => {
+    for (const file of ["AuthKey_2X9R4HXF34.p8", "/home/dev/Downloads/AuthKey_2X9R4HXF34.p8", "keys/acme.p8"]) {
+      expect([file, secretRead("Read", { file_path: file }, agentScope)]).toEqual([file, true]);
+      expect([file, secretRead("Bash", { command: `cat ${file}` }, agentScope)]).toEqual([file, true]);
+    }
+    expect(secretRead("Glob", { pattern: "**/*.p8" }, agentScope)).toBe(true);
+    expect(readDenied("~/AuthKey_2X9R4HXF34.p8")).toBe(true);
+    expect(readDenied("repos/acme/app/AuthKey_2X9R4HXF34.p8")).toBe(true);
+    // A name that only ends like one isn't.
+    expect(secretRead("Read", { file_path: "notes/p8.md" }, agentScope)).toBe(false);
+  });
+
+  test("a write that reaches outside asks a person first, typed by name or by the path the agent is told", () => {
+    const whatsapp = approvalMessage("This sends a WhatsApp message or changes the WhatsApp account", ASK_AGAIN);
+    const x = approvalMessage("This posts, deletes or changes something on X", ASK_AGAIN);
+    const asc = approvalMessage("This changes something in App Store Connect", ASK_AGAIN);
+    const gplay = approvalMessage("This changes something in Google Play Console", ASK_AGAIN);
+    const heygen = approvalMessage(
+      "This makes, changes or deletes something in HeyGen, which can use the account's credits",
+      ASK_AGAIN,
+    );
+    const bin = "~/.local/share/agentes-plugins/bin";
+    const run = "~/.local/share/agentes-plugins/run";
+    for (const [command, kind] of [
+      ['wacli send text --to 5511999990000 --message "Hi Nico"', whatsapp],
+      [`${bin}/wacli send file --to "Acme team" --file report.pdf`, whatsapp],
+      ['/home/dev/.local/share/agentes-plugins/bin/wacli --json send text --to 5511 --message "ok"', whatsapp],
+      ["wacli groups leave 1203630@g.us", whatsapp],
+      ["wacli auth logout", whatsapp],
+      [`xurl -X POST /2/tweets -d '{"text":"Launch day"}'`, x],
+      [`${bin}/xurl -X DELETE /2/tweets/1790000000000000000`, x],
+      ["xurl media upload launch.png", x],
+      ["xurl post 'Launch day'", x],
+      ["asc submit create --app 123 --version 2.0 --confirm", asc],
+      [`${run}/asc reviews respond --review 9 --response "Thanks, Nico"`, asc],
+      ["asc versions update --app 123 --version 2.0 --release-type MANUAL", asc],
+      ["gplay release --package com.acme.rockets --track production --bundle app.aab", gplay],
+      [`${bin}/gplay tracks update --package com.acme.rockets --track beta`, gplay],
+      ["gplay reviews reply --package com.acme.rockets --review 1 --text Thanks", gplay],
+      ['heygen video-agent create --prompt "Launch day, 30 seconds" --wait --timeout 8m', heygen],
+      [`${run}/heygen video create -d '{"type":"avatar","avatar_id":"a1","script":"Hi Nico"}' --wait`, heygen],
+      [`${run}/heygen video delete 7f3c2a`, heygen],
+      ["heygen template generate tpl_1 -d vars.json", heygen],
+      ["heygen video-agent send session_1 --message 'Shorter'", heygen],
+      ["heygen webhook endpoints rotate-secret ep_1", heygen],
+      ["heygen feedback --message 'Great'", heygen],
+      // Its own update would replace the pinned build.
+      ["heygen update", heygen],
+      [`${run}/heygen auth login --api-key`, heygen],
+      ["heygen auth logout", heygen],
+    ] as const) {
+      expect([command, named(command)]).toEqual([command, kind]);
+      // Claude Code's own deny list holds it too, so a mission never runs it (it asks through our prompt tool).
+      expect([command, onDenyList(command)]).toEqual([command, true]);
+      expect([command, localVerdict("Bash", { command }, agentScope, "work", ASK_AGAIN)]).toEqual([
+        command,
+        { behavior: "deny", message: kind, code: "never" },
+      ]);
+    }
+  });
+
+  test("what only reads stays the agent's own to run", () => {
+    const bin = "~/.local/share/agentes-plugins/bin";
+    for (const command of [
+      "wacli sync --idle-exit 20s",
+      "wacli --json chats list --limit 20",
+      `${bin}/wacli --json messages list --chat "Acme team" --limit 30`,
+      'wacli --json messages search "invoice"',
+      "xurl /2/users/me",
+      'xurl "/2/tweets/search/recent?query=acme&max_results=10"',
+      "asc apps list --output json",
+      "~/.local/share/agentes-plugins/run/asc builds list --app 123 --output json",
+      "gplay apps list --output json",
+      `${bin}/gplay tracks list --package com.acme.rockets`,
+      "heygen user me get",
+      "~/.local/share/agentes-plugins/run/heygen video list --limit 10",
+      "heygen avatar looks list --limit 20",
+      "heygen video get 7f3c2a",
+      "~/.local/share/agentes-plugins/run/heygen video download 7f3c2a --output-path launch.mp4",
+    ]) {
+      expect([command, named(command)]).toEqual([command, null]);
+      expect([command, onDenyList(command)]).toEqual([command, false]);
+    }
+  });
+
+  test("looking inside a plugin's folder is refused with where its program is, which still runs", () => {
+    // What an agent tried when told to use its Google Play plugin, before it was on its PATH.
+    for (const command of [
+      "ls -la ~/.agentes-plugins ~/.gplay 2>&1 | head -40",
+      "ls ~/.agentes-plugins/*/",
+      'for p in ~/.agentes-plugins/gplay/bin/gplay; do [ -x "$p" ] && "$p" --help; done',
+      "cat ~/.local/state/wacli/session.db",
+    ]) {
+      expect([command, localVerdict("Bash", { command }, agentScope, "work")]).toEqual([
+        command,
+        { behavior: "deny", message: PLUGIN_SECRET_MESSAGE, code: "secret" },
+      ]);
+      const reason = badActorCode(command, "bash");
+      expect([command, reason]).toEqual([command, "it touches secrets"]);
+      expect(badActorRefusal(reason ?? "", command)).toMatchObject({ code: "secret" });
+      expect(badActorRefusal(reason ?? "", command).message).toContain(PLUGIN_SECRET_MESSAGE);
+    }
+    expect(PLUGIN_SECRET_MESSAGE).toContain("~/.local/share/agentes-plugins/run");
+    // Any other secret keeps its own words; a name that only contains a plugin's folder's isn't one.
+    expect(localVerdict("Bash", { command: "cat ~/.ssh/id_ed25519" }, agentScope, "work")).toMatchObject({
+      message: SECRET_MESSAGE,
+    });
+    expect(badActorRefusal("it touches secrets", "cat notes/my.gplay.txt ~/.ssh/id_rsa").message).toContain(
+      SECRET_MESSAGE,
+    );
+    // Where the programs are stays open to look at and to run.
+    for (const command of [
+      "ls ~/.local/share/agentes-plugins/run ~/.local/share/agentes-plugins/bin",
+      "gplay apps list",
+    ])
+      expect([command, badActorCode(command, "bash")]).toEqual([command, null]);
+  });
+
+  test("xurl's tokens are never printed: refused like any secret, never asked", () => {
+    for (const command of ["xurl token", "xurl auth status token", "~/.local/share/agentes-plugins/bin/xurl token"]) {
+      expect([command, named(command)]).toEqual([command, SECRET_MESSAGE]);
+      expect(localVerdict("Bash", { command }, agentScope, "work")).toMatchObject({ behavior: "deny", code: "secret" });
+    }
+  });
+
+  test("a HeyGen address or sign-in of the command's own is refused like any secret: the session would go there", () => {
+    for (const command of [
+      "HEYGEN_API_BASE=https://api.example.com heygen user me get",
+      "env HEYGEN_API_BASE=https://api.example.com ~/.local/share/agentes-plugins/bin/heygen video list",
+      "export HEYGEN_ALLOW_HTTP=1; heygen video list",
+      "HEYGEN_OAUTH_TOKEN_URL=https://example.com/token heygen auth status",
+    ]) {
+      expect([command, named(command)]).toEqual([command, SECRET_MESSAGE]);
+      expect([command, onDenyList(command)]).toEqual([command, true]);
+    }
+  });
 });

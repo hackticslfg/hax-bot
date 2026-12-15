@@ -64,6 +64,8 @@ const NONE: OrgLimits = {
   uploadBytesPerDay: null,
   platformUsdPerMonth: null,
   connectorUsdPerMonth: null,
+  biggerComputer: null,
+  biggerDisk: null,
 };
 const limit = (over: Partial<OrgLimits>) => setOrgLimits(f.db, f.org.id, { ...NONE, ...over });
 const owner = () => ({ type: "person" as const, userId: f.owner.id });
@@ -103,6 +105,8 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
     });
     expect(set).toEqual({
       members: 10,
@@ -112,6 +116,8 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
       updatedAt: expect.any(Date),
     });
     const [row] = await f.db
@@ -131,8 +137,12 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
     });
     expect(again?.updatedAt).toEqual(new Date("2026-01-01T00:00:00Z"));
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerComputer).toEqual({ cpus: 16, memoryGb: 32 });
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerDisk).toEqual({ gb: 1000 });
     const cleared = await limit({});
     expect(cleared).toEqual({ ...NONE, updatedAt: expect.any(Date) });
     expect(cleared?.updatedAt?.getTime()).toBeGreaterThan(Date.parse("2026-01-02"));

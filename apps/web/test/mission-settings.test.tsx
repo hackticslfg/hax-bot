@@ -80,7 +80,7 @@ const calls = (state: ReturnType<typeof seedState>, method: string) =>
   state.calls.filter((c) => c.method === method).map((c) => c.args);
 
 describe("the mission's ⋯ menu: actions only", () => {
-  test("Pausar, Parar agora, Compartilhar, Fechar missão, each with one line; then Configurações with the autonomy", async () => {
+  test("Pausar, Parar agora (the one with a line: what it cuts), Compartilhar, Fechar missão; then Configurações with the autonomy", async () => {
     const { api } = await missionThread();
     await render(api);
     const menu = await openMenu();
@@ -88,14 +88,13 @@ describe("the mission's ⋯ menu: actions only", () => {
     expect(items.map((i) => i.querySelector(".ac-menu__label")?.firstChild?.textContent)).toEqual([
       "Pausar",
       "Parar agora",
-      "Compartilhar…",
+      "Compartilhar",
       "Fechar missão",
-      "Configurações da missão…",
+      "Configurações da missão",
     ]);
-    expect(items[0]?.textContent).toContain("Nada novo começa. O que está rodando termina.");
     expect(items[1]?.textContent).toContain("Interrompe as tarefas rodando e pausa a missão.");
-    expect(items[2]?.textContent).toContain("Chamar alguém para ver ou decidir.");
-    expect(items[3]?.textContent).toContain("Termina a missão. Nada mais roda.");
+    // Their names say the rest: no line under them.
+    for (const k of [0, 2, 3]) expect(items[k]?.querySelector(".ac-menu__desc")).toBeNull();
     expect(items[4]?.querySelector(".ac-menu__hint")?.textContent).toBe("Só o que é arriscado");
     // No settings inside the menu any more.
     expect(within(menu).queryAllByRole("menuitemradio")).toHaveLength(0);
@@ -133,7 +132,7 @@ describe("Configurações da missão", () => {
     expect(dialog.textContent).toContain("Próximas missões da Ada");
     // Mais opções is folded: who does the work and the switch appear when opened, locked after start.
     expect(within(dialog).queryByRole("switch")).toBeNull();
-    await click(within(dialog).getByRole("button", { name: /Mais opções/ }));
+    await click(within(dialog).getByText("Mais opções").closest("summary") as Element);
     const who = within(dialog).getByRole("radiogroup", { name: "Quem faz o trabalho" });
     expect(
       within(who)
@@ -157,6 +156,8 @@ describe("Configurações da missão", () => {
     const { api, state } = await missionThread();
     await render(api);
     const dialog = await openSettings();
+    // Nothing allowed, asked or blocked yet: no line of zeros.
+    expect(dialog.textContent).not.toContain("Nesta missão:");
     const group = within(dialog).getByRole("radiogroup", { name: "Autonomia" });
     await click(within(group).getByRole("radio", { name: /^Pergunta sempre/ }));
     await settle(6);
@@ -230,7 +231,7 @@ describe("Configurações da missão", () => {
     const { api, state } = await missionThread();
     await render(api);
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: /Mais opções/ }));
+    await click(within(dialog).getByText("Mais opções").closest("summary") as Element);
     await settle(4);
     const trigger = within(dialog).getByRole("combobox", { name: "Modelo" });
     expect(trigger.textContent).toContain("Sonnet");
@@ -256,7 +257,7 @@ describe("Configurações da missão", () => {
     });
     await render(api);
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: /Mais opções/ }));
+    await click(within(dialog).getByText("Mais opções").closest("summary") as Element);
     await settle(4);
     const trigger = within(dialog).getByRole("combobox", { name: "Modelo" });
     expect(trigger.textContent).toContain("Automático");
@@ -273,7 +274,7 @@ describe("Configurações da missão", () => {
     });
     await render(api);
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: /Mais opções/ }));
+    await click(within(dialog).getByText("Mais opções").closest("summary") as Element);
     await settle(4);
     const trigger = within(dialog).getByRole("combobox", { name: "Modelo" });
     expect(trigger.textContent).toBe("DeepSeek V4.1 Flash");
@@ -283,7 +284,7 @@ describe("Configurações da missão", () => {
     const { api, state } = await missionThread();
     await render(api);
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: /Mais opções/ }));
+    await click(within(dialog).getByText("Mais opções").closest("summary") as Element);
     const toggle = within(dialog).getByRole("switch", { name: "Retomar sozinho quando ele voltar" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     await click(toggle);

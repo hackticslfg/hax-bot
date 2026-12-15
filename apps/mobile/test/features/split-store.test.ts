@@ -81,8 +81,8 @@ describe("what a split shows beside its list (ADR 0212)", () => {
   });
 
   test("the tab under the pushed screens, read off the tabs' navigator", () => {
-    const routes = [{ name: "(chats)" }, { name: "threads" }, { name: "agents" }];
-    expect(selectedTabOf({ index: 1, routes })).toBe("threads");
+    const routes = [{ name: "(chats)" }, { name: "drive" }, { name: "agents" }];
+    expect(selectedTabOf({ index: 1, routes })).toBe("drive");
     expect(selectedTabOf({ routes })).toBe("(chats)");
     expect(selectedTabOf({ index: 9, routes })).toBe("agents");
     expect(selectedTabOf({ index: 0, routes: [] })).toBeNull();
@@ -170,16 +170,21 @@ describe("the pieces every split shares", () => {
   test("a split's row lights its page and drops its chevron: it opens beside the list, not over it", () => {
     const grouped = src("ui/Grouped.tsx");
     expect(grouped).toContain("const chevron = opensScreen && selected === undefined;");
-    expect(grouped).toContain("selected ? { backgroundColor: withAlpha(c.ink, SELECTED_TINT) } : null,");
-    expect(grouped).toContain(
-      "...(checked !== undefined ? { selected: checked } : selected !== undefined ? { selected } : {}),",
+    // The ink faint over it on iOS; Material's selected item on Android: the tonal fill, its corners 16.
+    expect(grouped).toMatch(
+      /selected\s*\? ANDROID\s*\? \[m3\.selected, \{ backgroundColor: c\.tonal \}\]\s*: \{ backgroundColor: withAlpha\(c\.ink, SELECTED_TINT\) \}\s*: null,/,
     );
+    expect(grouped).toContain("selected: { borderRadius: SELECTED_CORNER },");
+    expect(grouped).toContain("const SELECTED_CORNER = 16;");
+    // Platform roles and the selected and checked states are covered in row-choice.test.ts.
     expect(grouped).toContain("const SELECTED_TINT = 0.08;");
   });
 
   test("a page opened in place drops the mark once it is up, so going back slides", () => {
-    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/_layout.tsx"), "utf8");
-    expect(layout).toContain("<Stack screenOptions={screenOptions} screenListeners={stackListeners}>");
+    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");
+    // The screens under the sheets have the stack's listeners, with one more of their own (`mainListeners`).
+    expect(layout).toContain("<Stack screenOptions={screenOptions} screenListeners={mainListeners}>");
+    expect(layout).toContain("  ...stackListeners(props),");
     expect(layout).toContain(
       "if (!e.data?.closing && isStill(route.params)) navigation.setParams({ [STILL_PARAM]: undefined });",
     );

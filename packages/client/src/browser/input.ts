@@ -242,11 +242,6 @@ export function wheelEvent(at: { x: number; y: number }, deltaX: number, deltaY:
   return { kind: "mouse", type: "mouseWheel", x: at.x, y: at.y, deltaX, deltaY };
 }
 
-/** Whole text into the page's focused field (accents and autofilled passwords included). */
-export function textEvent(text: string): BrowserInputEvent | null {
-  return text ? { kind: "text", text } : null;
-}
-
 /** A paste into the page's focused field: line breaks as LF, in pieces one event carries, never inside a character. */
 export function pasteEvents(text: string): BrowserInputEvent[] {
   const all = text.replaceAll("\r\n", "\n");
@@ -308,16 +303,39 @@ export function keyEvents(key: string, modifiers?: BrowserModifiers): BrowserInp
 
 /**
  * A key typed on the frame itself (the web, a hardware keyboard): special keys and shortcuts
- * as keys, a plain character as text. Null for what isn't sent (a modifier alone).
+ * as keys, a plain character as text. Null for what isn't sent (a modifier alone). A character
+ * made with AltGr, which Windows reports as Ctrl+Alt, or with Option alone on the person's Mac
+ * (`@` on many layouts) is text: as a chord it would type nothing.
  */
 export function keyboardEvents(
-  e: { key: string; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
+  e: {
+    key: string;
+    altKey?: boolean;
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    shiftKey?: boolean;
+    getModifierState?: (key: "AltGraph") => boolean;
+  },
   remoteIsMac: boolean,
+  localIsMac = false,
 ): BrowserInputEvent[] | null {
   if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) return null;
+  const option = localIsMac && e.altKey && !e.ctrlKey && !e.metaKey;
+  if (e.key.length === 1 && (option || e.getModifierState?.("AltGraph"))) return [{ kind: "text", text: e.key }];
   const mods = modifiersOf(e, remoteIsMac);
   const shortcut = (mods & (1 | 2 | 4)) !== 0;
   if (isSpecialKey(e.key) || (shortcut && e.key.length === 1)) return keyEvents(e.key, mods);
   if (e.key.length === 1) return [{ kind: "text", text: e.key }];
   return null;
 }
+
+/**
+ * A key down of C or X with Control or Meta and no Alt: the page's copy or cut, whose selection the runner sends
+ * back (mirror of `copiesSelection` in `@agenteschat/adapters`).
+ */
+export const copiesSelection = (e: BrowserInputEvent) =>
+  e.kind === "key" &&
+  e.type === "keyDown" &&
+  /^[cx]$/i.test(e.key) &&
+  ((e.modifiers ?? 0) & 6) !== 0 &&
+  ((e.modifiers ?? 0) & 1) === 0;

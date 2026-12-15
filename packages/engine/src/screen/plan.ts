@@ -1,6 +1,6 @@
 import type { ScreenKind } from "@agenteschat/adapters";
 import type { Judge } from "../judge";
-import { type ConditionResult, checkCondition, findDismiss, findInPage, type ScreenJudgmentShadow } from "./checks";
+import { type ConditionResult, checkCondition, findDismiss, findInPage } from "./checks";
 import {
   diffObservations,
   SCREEN_NOUN,
@@ -159,6 +159,8 @@ export type ScreenActOutcome =
       observation: ScreenObservation | null;
       /** What was typed, as the report names it (the site a Vault login was typed for, ADR 0144): never a value. */
       typed?: string;
+      /** What the screen cleared on its own after the action, in fixed words (`accepted a cookie banner`). */
+      cleared?: string;
     }
   | { ok: false; error: string };
 
@@ -206,8 +208,6 @@ export interface PlanDeps {
   /** How long an `expect` that isn't true yet may take to become true (default `EXPECT_GRACE_MS`). */
   expectGraceMs?: number;
   now?: () => number;
-  /** Where a `shadow` workspace's screen judgments are recorded (`setScreenJudgments`). */
-  shadow?: ScreenJudgmentShadow[];
 }
 
 export type StepStatus = "done" | "failed" | "skipped";
@@ -223,6 +223,8 @@ export interface StepReport {
   via?: "ref" | "exact" | "cache" | "judge" | "image";
   /** Another element closed first (a banner in the way). */
   dismissed?: string;
+  /** What the screen cleared on its own after the step (`ScreenActOutcome.cleared`). */
+  cleared?: string;
   /** The step's `expect`, as checked. */
   expected?: { met: boolean | null; p: number };
   /** Its action went through (a failed step with this only failed its `expect`: it must not be done again). */
@@ -344,12 +346,14 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
   const started = now();
   const kind = deps.surface.kind ?? "browser";
   const noun = SCREEN_NOUN[kind];
-  const ids = { judge: deps.judge, orgId: deps.orgId, agentId: deps.agentId, runId: deps.runId, shadow: deps.shadow };
+  const ids = { judge: deps.judge, orgId: deps.orgId, agentId: deps.agentId, runId: deps.runId };
   const reports: StepReport[] = steps.map((step) => ({ step, status: "skipped", ms: 0 }));
   let screen: ScreenObservation | null = deps.last ?? null;
   const before = deps.before ?? screen;
   let stopped: PlanReport["stopped"];
   let dismissedOnce = false;
+  /** The step just run typed at a bare point found on the image: where the text went isn't known. */
+  let typedAtSpot = false;
 
   const look = async () => {
     screen = await deps.surface.observe();
@@ -364,9 +368,10 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
     screen = await deps.surface.observe().catch(() => null);
   };
 
-  const settleOn = async (action: ScreenAction) => {
+  const settleOn = async (action: ScreenAction, report: StepReport) => {
     const out = await deps.surface.perform(action, { settle: true });
     if (!out.ok) throw new ActFailed(out.error);
+    if (out.cleared) report.cleared = out.cleared;
     await lookAfter(out.observation);
   };
 
@@ -392,7 +397,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
         const app = step.app?.trim();
         const path = step.path?.trim();
         if (app || path) {
-          await settleOn(app ? { kind: "launch", app } : { kind: "open_file", path: path as string });
+          await settleOn(app ? { kind: "launch", app } : { kind: "open_file", path: path as string }, report);
           report.note = app || path;
           return;
         }
@@ -404,23 +409,23 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
               : "say which app (`app`) or file (`path`)",
           );
         }
-        await settleOn({ kind: "open", url });
+        await settleOn({ kind: "open", url }, report);
         report.note = url;
         if (kind === "browser" && screen?.url && landedElsewhere(url, screen.url)) report.landedElsewhere = true;
         return;
       }
       case "back":
-        await settleOn({ kind: "back" });
+        await settleOn({ kind: "back" }, report);
         return;
       case "press":
         if (!step.key?.trim()) throw new Stop("say which key");
-        await settleOn({ kind: "press", key: step.key.trim() });
+        await settleOn({ kind: "press", key: step.key.trim() }, report);
         return;
       case "scroll":
       case "type":
         // Over or into an element when one is named; else wherever the screen is.
         if (step.target?.trim()) await targeted(step, report);
-        else await settleOn(untargeted(step));
+        else await settleOn(untargeted(step), report);
         return;
       case "wait":
         await waitStep(step, report);
@@ -477,6 +482,9 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       return;
     }
     const deadline = now() + ms;
+    // What changed since the judge last looked goes to it: on a long page it may be far from the condition's words.
+    // Since the wait began would keep growing on a busy page and crowd out the lines that answer the condition.
+    let since = screen;
     let checked: string | null = null;
     let failures = 0;
     for (;;) {
@@ -489,13 +497,17 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
         }
         // The judge only looks again when the screen changed.
         const digest = screenDigest(current);
+        since ??= current;
         if (until && digest !== checked) {
+          const changes = diffObservations(since, current);
           const r = await onImage(
-            await checkCondition({ ...ids, condition: until, observation: current }),
+            await checkCondition({ ...ids, condition: until, observation: current, changes }),
             until,
             current,
+            changes,
           );
           checked = digest;
+          since = current;
           if (r.met === true) {
             report.note = `"${until}" is true`;
             return;
@@ -696,7 +708,9 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
     }
     if (!out.ok) throw new ActFailed(out.error);
     describe(found);
+    typedAtSpot = (step.do === "fill" || step.do === "type") && found.some((f) => "x" in f.at);
     if (out.typed) report.typed = out.typed;
+    if (out.cleared) report.cleared = out.cleared;
     await lookAfter(out.observation);
   }
 
@@ -708,6 +722,17 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       if (deps.signal?.aborted) throw new Stop("stopped");
       const held = await deps.hold?.();
       if (held) throw new Stop(held);
+      const afterSpot = typedAtSpot;
+      // A wait, a read or more typing with no target leaves the text where it went.
+      if (step.do !== "wait" && step.do !== "read" && !(step.do === "type" && !step.target?.trim())) {
+        typedAtSpot = false;
+      }
+      // A search typed at a point can land in a chat's message box: Enter would send it there.
+      if (afterSpot && step.do === "press" && /enter|return/i.test(step.key ?? "")) {
+        throw new Stop(
+          `the text before went into a spot found only on the ${noun} image, not a named field: read the ${noun} to check where it went, then press ${step.key?.trim()} in its own step`,
+        );
+      }
       const prior: ScreenObservation | null = screen;
       await runStep(step, report);
       // The action went through; what follows only checks it.

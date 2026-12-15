@@ -8,12 +8,13 @@ const last = (sheet: string, selector: string, property: string) =>
 
 test("the rail keeps no room for the row's buttons it hides: a mark stays centred on its plate, hovered or chosen", async () => {
   const shipped = topLevel(await builtCss());
-  // Each rule that makes that room, the one hiding what the buttons replace, and the two keeping a list row's width
-  // (its end hidden under the buttons) are for the full list alone.
+  // Each rule that makes that room, the one hiding what the buttons replace, the two keeping a list row's width
+  // (its end hidden under the buttons) and the room a two-line row's last message makes for them are for the full
+  // list alone.
   const rules = [...shipped.matchAll(/([^{}]*\.sidebar__row\[data-acts\][^{}]*)\{([^{}]*)\}/g)].filter(
     ([, , body]) => body?.includes("padding-right") || body?.includes("visibility"),
   );
-  expect(rules.length).toBe(5);
+  expect(rules.length).toBe(6);
   for (const [, selector] of rules) expect(selector?.replace(/"/g, "")).toContain(".sidebar:not([data-rail=true])");
   expect(last(shipped, ".sidebar[data-rail=true] .sidebar__row-acts", "display")).toBe("none");
   // The plate is a centring box of the rail's own size, its face (--sidebar-rail-face, 28px: sidebar-css.test.ts)
@@ -43,9 +44,11 @@ test("search results and floating panels", async () => {
     "src/components/threads/threads.css",
   );
   const shipped = topLevel(css);
-  // "Ir para" has a column of its own, beside the row, so no text runs under it at any width.
-  expect(last(shipped, ".search-result", "display")).toBe("grid");
-  expect(last(shipped, ".search-result__jump.ac-btn", "position")).toBeUndefined();
+  // "Ir para" ends the name's line (the message's aside), never a column beside the words nor over them: under it the
+  // words take the card's whole width.
+  expect(last(shipped, ".search-result", "display")).toBeUndefined();
+  expect(last(shipped, ".search-result .ac-msg__head>.ac-msg__aside", "margin-inline-start")).toBe("auto");
+  expect(last(shipped, ".search-result__jump", "position")).toBeUndefined();
   // A floating panel's scrim dims the whole window, the sidebar too.
   expect(last(shipped, ".thread-panel__scrim", "position")).toBe("fixed");
   // It hangs from <body> (SidePanel's portal), so no page's entrance can hold it inside the page: no rule on `main`.

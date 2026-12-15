@@ -11,16 +11,17 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useTranslation } from "react-i18next";
 import { Button, Icon, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { type AskAnswer, AskButtons, AskCard, AskFoot, type AskWell } from "../chat/asks";
+import { type AskAnswer, AskButtons, AskCard, AskFoot, type AskWell, WHERE_MARK } from "../chat/asks";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
 import { useColors, useOrgId } from "../shared/hooks";
 import { sessionChatHref } from "./logic";
 
 /**
  * A code session an agent suggested under its reply (ADR 0215 §11), the web's card on the phone: the request card of
- * the chat, kind `code`. The project and whose computer it runs on, "Ver o pedido" opening the person's words it starts
- * with, and the decision: "Abrir sessão" (the session's conversation opens) or "Fazer aqui". Only the person who asked
- * decides; anyone else reads who it waits for. Decided, it says how it ended, with the way to the session it opened.
+ * the chat, kind `code`. What it opens, then the project and whose computer it runs on after the code mark, "Ver o
+ * pedido" opening the person's words it starts with, and the decision: "Abrir sessão" (the session's conversation
+ * opens) or "Fazer aqui". Only the person who asked decides; anyone else reads who it waits for. Decided, it says how it
+ * ended, with the way to the session it opened.
  */
 export function CodeSuggestionCard({ message, suggestion }: { message: Message; suggestion: CodeSuggestion }) {
   const { t, i18n } = useTranslation();
@@ -40,10 +41,11 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
       .get(orgId, sessionId)
       .then((s) => router.push(sessionChatHref(s)))
       .catch(failed);
+  // Read as an approval is (ADR 0273): the title from the card's edge, the code mark before the project it works in.
   const well: AskWell = {
-    tile: <Icon name="code" size={20} color={c.ink2} />,
     title: suggestion.title,
     detail: t("codeSessions.suggestion.detail", { repo: suggestion.repo, ...agentGrammar(name) }),
+    mark: <Icon name="code" size={WHERE_MARK} color={c.muted} />,
     more: {
       label: t("codeSessions.suggestion.more"),
       content: (

@@ -1,6 +1,7 @@
-import type { Message, ThreadInfo, ThreadStartMeta } from "../api/types";
+import type { ApiClient } from "../api/client";
+import type { ActiveRun, Message, ThreadInfo, ThreadStartMeta } from "../api/types";
 import { clockHour } from "./format";
-import { plainLine } from "./markdown";
+import { namedMentions, plainLine } from "./markdown";
 
 /**
  * Threads in the web (ADR 0029): the range suggested by "Criar thread a partir daqui", the
@@ -86,9 +87,17 @@ export function timeSpan(locale: string, fromIso: string, toIso: string): string
   return `${full.format(from)} – ${full.format(to)}`;
 }
 
-/** The name a thread shows: its title, else its root's text. */
-/** A thread's name: its title, else its first message in plain words. */
-export const threadTitle = (t: Pick<ThreadInfo, "title" | "rootText">) => t.title?.trim() || plainLine(t.rootText);
+/**
+ * A thread's name: its title, else its first message in plain words. With `nameOf`, its mentions by the names they
+ * stand for, as the message shows them ("@Ada", not "@ada").
+ */
+export const threadTitle = (
+  t: Pick<ThreadInfo, "title" | "rootText">,
+  nameOf?: (handle: string) => string | null | undefined,
+) => {
+  const title = t.title?.trim() || plainLine(t.rootText);
+  return nameOf ? namedMentions(title, nameOf) : title;
+};
 
 // ── "Ajustar trecho": the selection on the channel ───────────────────────────
 
@@ -232,6 +241,12 @@ export function hiddenByThreads(threads: ThreadInfo[], list: Message[]) {
     archived.has(m.id) || Boolean(m.threadId && (collapsed.has(m.threadId) || fromRange.has(m.threadId)));
 }
 
+/**
+ * Closed by itself when the run that answered there ended with nothing waiting (ADR 0261 addendum of 2026-12-02), not
+ * by a person: its first message stays in the channel with the closed line under it, and any reply reopens it.
+ */
+export const closedByItself = (t: Pick<ThreadInfo, "state" | "closedBy">) => t.state === "closed" && !t.closedBy;
+
 /** The chip a thread shows: what it waits on or how it is, never a colored dot. */
 export type ThreadStatus = "needsYou" | "working" | "open" | "closed" | "archived";
 export function threadStatus(t: Pick<ThreadInfo, "state" | "working" | "needsYou">): ThreadStatus {
@@ -265,4 +280,34 @@ export function threadAnchor(t: Pick<ThreadInfo, "id" | "channelId" | "state" | 
   if (t.state === "archived") return null;
   const ctx = t.context;
   return ctx && !ctx.moved && ctx.channelId === t.channelId ? ctx.firstMessageId : t.id;
+}
+
+/**
+ * Work still on in a thread: a run at it, or one waiting on an approval, an answer, its computer or a place in line.
+ * The same runs the task manager lists, so closing or archiving asks about all of them: a thread never closes while
+ * its task stays on there unless the person chose that.
+ */
+export const hasThreadWork = (t: Pick<ThreadInfo, "working" | "wait">) => t.working || Boolean(t.wait);
+
+/**
+ * The active-run list carries the root even for a channel reply (ADR 0214). Only an ask at the root can
+ * answer in the channel. An ask inside an existing thread stays there regardless of the channel setting.
+ */
+export const activeRunThreadId = (run: ActiveRun) =>
+  run.replyInThread === false && run.threadId === run.triggerMessageId ? null : run.threadId;
+
+/** Stops the agent runs still on in these threads (the chat's "Parar"), before "Parar e fechar" closes them. */
+export async function stopThreadWork(
+  api: { agents: Pick<ApiClient["agents"], "activeRuns" | "cancelRun"> },
+  orgId: string,
+  threads: Pick<ThreadInfo, "id" | "channelId" | "working" | "wait">[],
+) {
+  for (const thread of threads.filter(hasThreadWork)) {
+    const runs = (await api.agents.activeRuns(orgId, thread.channelId).catch(() => null)) ?? [];
+    await Promise.all(
+      runs
+        .filter((r) => activeRunThreadId(r) === thread.id)
+        .map((r) => api.agents.cancelRun(orgId, r.runId).catch(() => undefined)),
+    );
+  }
 }

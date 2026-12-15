@@ -52,8 +52,21 @@ export interface AuthClient {
     earlyAccess?: string,
     errorCallbackURL?: string,
   ): Promise<AuthResult>;
+  /**
+   * Links a provider to the signed-in account (Sua conta): redirects to it, back to `callbackURL`, or to
+   * `errorCallbackURL` with Better Auth's `?error=` (another email: `email_does_not_match`).
+   */
+  linkSocial(
+    provider: "google" | "github" | "apple",
+    callbackURL: string,
+    errorCallbackURL: string,
+  ): Promise<AuthResult>;
   /** E-mails a link to `redirectTo?token=…` (only when the server can send e-mail: `passwordReset`). */
   requestPasswordReset(input: { email: string; redirectTo: string }, humanCheck?: string): Promise<AuthResult>;
+  /** Emails an account with no password a code to sign in with (only when the server can send e-mail: `passwordReset`). */
+  sendEmailCode(email: string, humanCheck?: string): Promise<AuthResult>;
+  /** Signs in with the code `sendEmailCode` emailed. */
+  signInEmailCode(input: { email: string; code: string }): Promise<AuthResult>;
   /** The new password for the link's token; signs out every other session. */
   resetPassword(input: { token: string; newPassword: string }): Promise<AuthResult>;
   signOut(): Promise<void>;
@@ -67,6 +80,8 @@ export interface AuthClient {
   desktopRedeem(verifier: string): Promise<boolean>;
   /** In the app's window: a one-time sign-in from another device's link, traded once for a session of its own. */
   signInOneTime(token: string): Promise<AuthResult>;
+  /** "Have a code?": the same one-time sign-in, typed as `ABCD-EFGH` from the other device's screen. */
+  signInCode(code: string): Promise<AuthResult>;
   /** The installation's owner, from the installer's link (`/owner#claim=`): made once, then signed in. */
   ownerClaim(input: { token: string; name: string; email: string; password: string }): Promise<AuthResult>;
 }

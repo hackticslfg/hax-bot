@@ -12,11 +12,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES } from "@agenteschat/adapters/command-policy";
+import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, PLUGIN_BIN, PLUGIN_RUN } from "@agenteschat/adapters/command-policy";
 import { type AgentScope, isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { agentTmpOnDisk, isAgentUid } from "./config";
 import { RunnerError } from "./errors";
 import { readJson, writeJson } from "./json-file";
+import { NO_MCP_RESULT_FILES_ENV } from "./mcp";
 import { validateNetworkMark } from "./network-mark";
 import { agentId8 } from "./paths";
 import {
@@ -711,6 +712,10 @@ export function systemLauncher(
   const socket = podmanSocket(u.uid);
   const env = {
     ...agentEnv(u, containers),
+    // Its plugins' launchers ahead of their programs (its own home's too), so a plugin runs by its name. Here and not
+    // in `agentEnv`: the containers service's command is hashed (`ensureContainers`), and a new one restarts every
+    // agent's containers.
+    PATH: `${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
     ...(containers ? { CONTAINER_HOST: socket, DOCKER_HOST: docker ? dockerSocket(u.uid) : socket } : {}),
   };
   if (!systemd) return { prefix: command, env, home };
@@ -1212,6 +1217,7 @@ export function accountLauncher(
       // Undocumented, so `neutralizeFileMentions` covers a CLI that ignores it.
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
       DISABLE_AUTOUPDATER: "1",
+      ...NO_MCP_RESULT_FILES_ENV,
     },
     home: run,
   };
@@ -1341,9 +1347,14 @@ export class AccountUsers {
     for (const key of this.rooms) if (key.startsWith(`${id}/`)) this.rooms.delete(key);
   }
 
-  /** The runner just started: no CLI of a sign-in survives it, and turns resume from their sessions. */
+  /**
+   * The runner just started: no CLI of a sign-in survives it, and turns resume from their sessions. Asked to end first
+   * (`SWEEP`): a CLI that ends on TERM gets to write a refresh token its provider just rotated, which a KILL in between
+   * would lose; one that doesn't handle TERM ends as with KILL. `remove` kills at once: its login goes anyway.
+   */
   sweep() {
-    for (const { uid } of readAccountUsers(this.opts.home)) this.kill(uid);
+    const uids = readAccountUsers(this.opts.home).map((r) => String(r.uid));
+    if (uids.length > 0) (this.opts.run ?? runSync)("/bin/sh", ["-c", SWEEP, "sh", ...uids]);
   }
 
   /** A session's transcript into another folder's project, as the sign-in's user: only it and root write there. */
@@ -1419,6 +1430,18 @@ export class AccountUsers {
     return r.output;
   }
 }
+
+/** Each sign-in's user (`$@`) has its processes asked to end, killed after 5 s if any is still there. */
+export const SWEEP = [
+  'for u; do pkill -TERM -U "$u"; done',
+  "i=0",
+  'while [ "$i" -lt 50 ]; do',
+  '  left=; for u; do pgrep -U "$u" >/dev/null && left=1; done',
+  '  [ -z "$left" ] && exit 0',
+  "  sleep 0.1; i=$((i + 1))",
+  "done",
+  'for u; do pkill -KILL -U "$u"; done',
+].join("\n");
 
 /**
  * Stops the CLIs root launched for this agent (`accountLauncher`). They run as a sign-in's user, so nothing that stops

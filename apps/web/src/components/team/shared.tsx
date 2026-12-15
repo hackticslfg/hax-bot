@@ -1,15 +1,15 @@
-import type { AgentGroup, TeamAgent } from "@agenteschat/client";
-import { useAiStatus, useChannels } from "@agenteschat/client";
+import type { AgentGroup, Member, TeamAgent } from "@agenteschat/client";
+import { useAiStatus, useChannels, useRoles } from "@agenteschat/client";
 import { groupOf } from "@agenteschat/client/lib/agent-groups";
+import { topRole } from "@agenteschat/client/lib/member-groups";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { noSectorsCopy } from "@agenteschat/client/lib/team-views";
-import { Button, EmptyState, Icon, PixelSpinner, RoleMark, spriteTone } from "@agenteschat/ui";
+import { Button, EmptyState, Icon, RoleMark, spriteTone } from "@agenteschat/ui";
 import { type CSSProperties, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { NoAiChip } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
-import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 
@@ -43,6 +43,25 @@ export function useTeamLookups(groups: readonly AgentGroup[]) {
 /** A setor's mark: its color and icon. */
 export function SectorMark({ group, size = 16 }: { group: AgentGroup; size?: number }) {
   return <RoleMark color={group.color ?? "graphite"} icon={group.icon ?? "person"} size={size} />;
+}
+
+/** Under a person's name in the org chart and on the map: their highest role with its mark, else their base role. */
+export function PersonRole({ member }: { member: Pick<Member, "role" | "roleIds"> }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const role = topRole(member, useRoles(org.id).data?.roles ?? []);
+  return (
+    <span className="muted team-sector">
+      {role ? (
+        <>
+          <RoleMark color={role.color} icon={role.icon} size={14} />
+          {role.name}
+        </>
+      ) : (
+        t(`roles.${member.role}`)
+      )}
+    </span>
+  );
 }
 
 /** No setor yet, on both views of them: the right hand waving over what they give, and the first one's button. */
@@ -79,7 +98,10 @@ export const sectorStyle = (group: AgentGroup | null | undefined) =>
     ? ({ "--sector": spriteTone((group.color ?? "graphite") as Parameters<typeof spriteTone>[0]) } as CSSProperties)
     : undefined;
 
-/** What an agent is up to: working, no AI yet, or available (nothing while it waits for its computer or plan). */
+/**
+ * What an agent is up to: working (in words: its face beside it wears its aura, ADR 0084 §26), no AI yet, or available
+ * (nothing while it waits for its computer or plan).
+ */
 export function AgentNow({ agent }: { agent: TeamAgent }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -87,7 +109,6 @@ export function AgentNow({ agent }: { agent: TeamAgent }) {
   if (agent.busy)
     return (
       <span className="team-now" data-busy="">
-        <PixelSpinner size={14} color={colorOf(agent)} />
         {t("team.workingNow")}
       </span>
     );

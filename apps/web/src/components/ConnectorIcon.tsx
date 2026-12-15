@@ -10,6 +10,7 @@ import { type CSSProperties, useState } from "react";
  * The service's one-color brand icon drawn as a mask in its brand color (the
  * ink for near-black brands); else a mark in its own colors, ours or the
  * icon a server connected by address gave (`image`); else a monogram.
+ * `line`: the bare mark at a line of words' icon size, no tile (`hasOwnMark` first: a monogram never goes in a line).
  */
 export function ConnectorIcon({
   def,
@@ -19,11 +20,11 @@ export function ConnectorIcon({
 }: {
   def: Pick<ConnectorDef, "iconUrl" | "brandColor"> | null;
   label: string;
-  size?: "md" | "lg";
+  size?: "md" | "lg" | "line";
   image?: string | null;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const cls = `connector-icon${size === "lg" ? " connector-icon--lg" : ""}`;
+  const cls = `connector-icon${size === "md" ? "" : ` connector-icon--${size}`}`;
   // Only a file of ours goes into the CSS `url()`.
   if (def?.iconUrl && CONNECTOR_MARK.test(def.iconUrl)) {
     const style = {
@@ -51,4 +52,14 @@ export function ConnectorIcon({
       {initialsOf(label)}
     </span>
   );
+}
+
+/**
+ * Whether a service has a mark of its own to draw (`ConnectorIcon`): the catalog's icon, its maker's, or the icon a
+ * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a monogram on
+ * a color tile, which a line of words never carries: there the service goes by its name.
+ */
+export function hasOwnMark(def: Pick<ConnectorDef, "iconUrl"> | null, image?: string | null): boolean {
+  const icon = def?.iconUrl ?? "";
+  return CONNECTOR_MARK.test(icon) || OWN_MARK.test(icon) || Boolean(image && SERVER_ICON.test(image));
 }

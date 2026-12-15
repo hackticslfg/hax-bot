@@ -3,25 +3,27 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
+import { workRows } from "../../src/features/me/logic";
 
 // A personal workspace on the phone (ADR 0159): the same screens and data, only what is in sight and its words change.
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("the tabs of a personal workspace", () => {
-  test("Threads leaves the bar the system's way, and its list is pushed from You › Work", () => {
-    const tabs = read("app/(app)/(main)/(tabs)/_layout.tsx");
-    expect(tabs).toMatch(
-      /\{\s*name: "threads",\s*glyph: "threads",\s*label: "mobile\.tabs\.threads",\s*sf: \{[^}]*\},\s*teamOnly: true,\s*\}/,
-    );
-    expect(tabs).toContain("hidden={personal && tab.teamOnly === true}");
-    // A hidden tab can't be opened: the pushed list lives at /conversations/threads.
-    const route = read("app/(app)/(main)/conversations/[kind].tsx");
-    expect(route).toContain('if (kind === "threads" && personal) return <ThreadsScreen pushed />;');
+  test("the same five as a team's: no tab is hidden by the mode, and Threads is pushed from You › Work in both", () => {
+    const tabs = read("app/(app)/(main,sheet)/(tabs)/_layout.tsx");
+    expect(tabs).not.toContain("teamOnly");
+    // The bar may hide (the iPhone's toolbar takes its place), never a tab of it.
+    expect(read("src/features/tabs/SystemTabBar.tsx")).not.toMatch(/Trigger[^>]*\bhidden/);
+    expect(tabs).not.toContain("isPersonal");
+    // The list, pushed over the tabs in every workspace, at /conversations/threads.
+    const route = read("app/(app)/(main,sheet)/conversations/[kind].tsx");
+    expect(route).toContain('if (kind === "threads") return <ThreadsScreen />;');
+    expect(route).not.toContain("isPersonal");
     expect(read("src/features/chats/ThreadsScreen.tsx")).toContain("<PushedLargeTitle");
     const me = read("src/features/me/MeScreen.tsx");
     expect(me).toContain('onPress={() => open("/conversations/threads")}');
-    expect(me).toContain("{...(unreadThreads > 0 ? { value: String(unreadThreads) } : {})}");
+    expect(me).toContain("{...(threadMarks.waiting > 0");
   });
 
   test("the bar's mark is the person's own photo, and its label names no workspace", () => {
@@ -48,26 +50,16 @@ describe("You in a personal workspace", () => {
   test("no workspace name after the handle, and its own words under the workspace", () => {
     expect(me).toContain("personal ? null : org.org?.name]");
     expect(me).toContain("t(modeKey(org.org, `mobile.me.role.");
-    expect(me).toContain("<WorkspaceMark org={org.org} size={36} />");
+    expect(me).toContain("<WorkspaceMark org={org.org} size={ROW_TILE} />");
   });
 
-  test("Work leads with Routines and Drive and ends with Team, then the archived channels; a team's keeps its order", () => {
-    const list = (name: string) => {
-      const from = me.indexOf(`const ${name}: WorkRow[] = [`);
-      return me
-        .slice(from, me.indexOf("];", from))
-        .match(/"(\w+)"/g)
-        ?.map((k) => k.replaceAll('"', ""));
-    };
-    expect(list("PERSONAL_WORK")).toEqual([
-      "routines",
+  test("Calendar includes routines and leads Work in a personal workspace", () => {
+    expect(workRows(true)).toEqual([
       "calendar",
-      "drive",
       "issues",
       "code",
       "threads",
-      "proposals",
-      "connectors",
+      "store",
       "skills",
       "wiki",
       "dashboards",
@@ -75,23 +67,32 @@ describe("You in a personal workspace", () => {
       "team",
       "archived",
     ]);
-    expect(list("TEAM_WORK")).toEqual([
+  });
+
+  test("a team's Work starts with Threads and Issues, then one Calendar entry", () => {
+    expect(workRows(false)).toEqual([
+      "threads",
       "issues",
-      "proposals",
-      "routines",
       "calendar",
-      "connectors",
+      "members",
+      "store",
       "skills",
       "code",
       "wiki",
-      "drive",
       "dashboards",
       "memory",
       "archived",
     ]);
+  });
+
+  test("Work opens the team, members, store, skills and coding screens", () => {
+    // The Drive is a tab: no row of its own in You.
+    expect(me).not.toContain('open("/drive")');
     expect(me).toContain('onPress={() => open("/team")}');
-    // Connectors and Skills in the work too, the screens Settings opens (Skills for who may read the workspace).
-    expect(me).toContain('onPress={() => open("/connectors")}');
+    // Members (a team's: Android has no places menu to list them), the app store and Skills in the work too, the
+    // screens Settings opens (Skills for who may read the workspace). The store leads to Apps, what is connected.
+    expect(me).toContain('onPress={() => open("/me/members")}');
+    expect(me).toContain('onPress={() => open("/connectors/store")}');
     expect(me).toContain('skills: can(org.org, "read") ? (');
     expect(me).toContain('onPress={() => open("/settings/skills")}');
     // Código (ADR 0215): the sessions, pushed as their own screen.

@@ -2,7 +2,6 @@ import type { Machine, MachineTool } from "@agenteschat/client";
 import { useAllowMachineTool, useMachines } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
-import { messageToolOff } from "@agenteschat/client/lib/machine-outages";
 import {
   allowsInApp,
   type ToolOneClick,
@@ -14,7 +13,7 @@ import { Button, type ButtonProps, SettingNote } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { TerminalFallback } from "@/components/machine-bits";
-import { OpenPrefsButton, useIsThisMac } from "@/components/ThisMac";
+import { OpenThisMacButton, useIsThisMac } from "@/components/ThisMac";
 import { useToast } from "@/lib/toast";
 import { useOrg } from "../org-context";
 
@@ -108,7 +107,7 @@ export function useToolOneClick(machine: Machine | null | undefined) {
 /**
  * The way out where a program is off on a computer, under the line that says so (every screen that says it uses this
  * one): whoever connected it turns it on here, or waits for it to come online, anyone else asks them, an app too old
- * says to update it there, and in the app on that very computer its Preferences → Ferramentas turn it on instead.
+ * says to update it there, and in the app on that very computer its Folders and tools turn it on instead (ADR 0265).
  * `children`: the screen's other ways on the same line (a key). On a computer that may have no app, the command for
  * whoever turns it on there.
  */
@@ -131,12 +130,14 @@ export function ToolOffWayOut({
     : oneClick?.kind === "outdated" && !here
       ? t("machines.oneClick.outdated", { machine: machine.name })
       : null;
-  // In the app on that very computer its Preferences turn the program on at any app version: no update needed.
+  // In the app on that very computer its Folders and tools turn the program on at any app version: no update needed.
   const button =
     oneClick?.kind === "allow" || oneClick?.kind === "ask" ? (
       <MachineToolButton machine={machine} tool={tool} disabled={offline} />
     ) : here ? (
-      <OpenPrefsButton tab="tools">{t("machines.thisMac.openTools")}</OpenPrefsButton>
+      <OpenThisMacButton section="folders" focus="tools">
+        {t("machines.thisMac.openTools")}
+      </OpenThisMacButton>
     ) : null;
   const command =
     machine.kind === "managed" || oneClick?.kind === "ask" || allowsInApp(machine.os)
@@ -160,15 +161,15 @@ export function ToolOffWayOut({
  * Under an agent's message that needs a switch on its computer (a wait for its CLI or commands, a call refused for
  * the browser or the desktop): the one click, until it is on. The message says the cause; this is its way out.
  */
-export function WaitToolOffAction({ meta }: { meta: Record<string, unknown> | null | undefined }) {
+export function WaitToolOffAction({ machineId, tools }: { machineId: string; tools: MachineTool[] }) {
   const { org } = useOrg();
-  const off = messageToolOff(meta);
-  const machine = useMachines(org.id, Boolean(off)).data?.find((m) => m.id === off?.machineId);
-  const tools = off && machine ? off.tools.filter((tool) => machine.access?.tools[tool] !== true) : [];
-  if (!machine || tools.length === 0) return null;
+  const machine = useMachines(org.id).data?.find((m) => m.id === machineId);
+  if (!machine) return null;
+  const disabled = tools.filter((tool) => machine.access?.tools[tool] !== true);
+  if (disabled.length === 0) return null;
   return (
     <div className="ac-acts" style={{ marginTop: "var(--space-2)" }}>
-      <MachineToolButtons machine={machine} tools={tools} />
+      <MachineToolButtons machine={machine} tools={disabled} />
     </div>
   );
 }

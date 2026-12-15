@@ -5,13 +5,29 @@
  * straight to the renderers, so the two stay the same shape.
  */
 
-export type WidgetKind = "kpi" | "goal" | "bars" | "line" | "list" | "text";
+export type WidgetKind =
+  | "kpi"
+  | "goal"
+  | "bars"
+  | "line"
+  | "list"
+  | "text"
+  | "stats"
+  | "rank"
+  | "days"
+  | "status"
+  | "funnel"
+  | "share";
 /** What a person asks for: a kind, or `auto` (the agent picks). */
 export type WidgetFormat = "auto" | WidgetKind;
 /** Every 30 min (the floor), every hour, every day at 08:00, every Monday at 08:00, or only when asked. */
 export type WidgetSchedule = "half" | "hour" | "day" | "week" | "manual";
-/** S = 1×1, M = 2×1, L = 2×2. */
-export type WidgetSize = "s" | "m" | "l";
+/** A widget's width in the board's cells (ADR 0135 §23): a quarter of the 8-column board, half of it or all of it. */
+export type WidgetWidth = 2 | 4 | 8;
+/** Its height in the board's rows. */
+export type WidgetHeight = 2 | 3 | 4;
+/** Width × height in cells, "4x3" (`@agenteschat/ui/widgets/spec`'s `WIDGET_SIZES`). */
+export type WidgetSize = `${WidgetWidth}x${WidgetHeight}`;
 /** Its first run, data shown, a refresh running (the last data stays), or it failed. */
 export type WidgetStatus = "building" | "ok" | "updating" | "failed";
 
@@ -56,13 +72,61 @@ export interface TextWidgetSpec {
   kind: "text";
   items: string[];
 }
+export interface StatsWidgetSpec {
+  kind: "stats";
+  items: {
+    label: string;
+    value: number;
+    prefix?: string;
+    suffix?: string;
+    delta?: { text: string; up: boolean };
+    spark?: number[];
+  }[];
+  note?: string;
+}
+export interface RankWidgetSpec {
+  kind: "rank";
+  rows: { label: string; value: number; delta?: { text: string; up: boolean } }[];
+  unit?: string;
+  note?: string;
+}
+export interface DaysWidgetSpec {
+  kind: "days";
+  /** The last day, "YYYY-MM-DD"; `values` one per day, oldest first. */
+  end: string;
+  values: number[];
+  unit?: string;
+  note?: string;
+}
+export interface StatusWidgetSpec {
+  kind: "status";
+  rows: { label: string; state: "ok" | "warn" | "down"; value: string; checks: number[] }[];
+  note?: string;
+}
+export interface FunnelWidgetSpec {
+  kind: "funnel";
+  steps: { label: string; value: number }[];
+  note?: string;
+}
+export interface ShareWidgetSpec {
+  kind: "share";
+  parts: { label: string; value: number }[];
+  unit?: string;
+  note?: string;
+}
 export type WidgetSpec =
   | KpiWidgetSpec
   | GoalWidgetSpec
   | BarsWidgetSpec
   | LineWidgetSpec
   | ListWidgetSpec
-  | TextWidgetSpec;
+  | TextWidgetSpec
+  | StatsWidgetSpec
+  | RankWidgetSpec
+  | DaysWidgetSpec
+  | StatusWidgetSpec
+  | FunnelWidgetSpec
+  | ShareWidgetSpec;
 
 export type DashboardKind = "board" | "home";
 /** Every member, whoever holds one of its roles (ADR 0085), or only its owner. */
@@ -73,8 +137,8 @@ export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export interface HomeTile {
   key: "waiting" | "working";
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
 export interface DashboardOwner {
@@ -111,7 +175,7 @@ export interface DashboardSummary {
   mine: boolean;
   widgetCount: number;
   /** Its first widgets for the thumbnail: whose tones and how wide. */
-  thumbs: { agentId: string; w: 1 | 2 }[];
+  thumbs: { agentId: string; w: WidgetWidth }[];
   viewerCount: number;
   canEdit: boolean;
   /** Share, delete, pin. */
@@ -127,6 +191,10 @@ export interface DashboardList {
   dashboards: DashboardSummary[];
   /** The board Início shows instead of my own home (one of `dashboards`, "Use on Home"); null = my own. */
   homeDashboardId: string | null;
+  /** A board shared with everyone. Older servers have no workspace default. */
+  defaultDashboardId?: string | null;
+  /** False for an explicit choice, including My Home. */
+  followsDefault?: boolean;
 }
 
 export interface WidgetFailure {
@@ -165,7 +233,7 @@ export interface Widget {
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
   sources: string[];
-  layout: { position: number; w: 1 | 2; h: 1 | 2 };
+  layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
@@ -181,6 +249,11 @@ export interface Widget {
   draft: boolean;
   /** What its latest update cost ("This test cost $0.01"); null on a plan, or before it is known. */
   lastCostUsd: number | null;
+  /**
+   * While it is `building` or `updating`: the call its run is in ("reading GitHub", `widgetStepWords`); null between
+   * calls. Absent from an older server.
+   */
+  step?: WidgetStep | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -282,7 +355,7 @@ export interface ShareDashboardInput {
 }
 
 export interface DashboardLayoutInput {
-  widgets: { id: string; position: number; w: 1 | 2; h: 1 | 2 }[];
+  widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
   tiles?: HomeTile[];
 }
 

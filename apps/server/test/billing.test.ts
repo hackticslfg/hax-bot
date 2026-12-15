@@ -35,6 +35,9 @@ describe("the billing link", () => {
     const res = await owner(`/api/app/organizations/${orgId}/billing-link`, { json: { from: "settings" } });
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ error: { code: "billing.off" } });
+    const offer = await owner(`/api/app/organizations/${orgId}/billing-offer`);
+    expect(offer.status).toBe(404);
+    expect(await offer.json()).toMatchObject({ error: { code: "billing.off" } });
   });
 
   test("the plan picked in the app rides along; a malformed one is refused", async () => {
@@ -50,7 +53,7 @@ describe("the billing link", () => {
     expect((await link("Team plan")).status).toBe(400);
   });
 
-  test("owners and admins get a signed link for 5 minutes; members get 403", async () => {
+  test("owners and admins get a signed link for 5 minutes, and the sealed address of the workspace's offer; members get 403", async () => {
     t = await createTestServer({ env: BILLING });
     expect(await (await browser(t)("/api/app/auth-config")).json()).toMatchObject({
       billingUrl: "https://billing.example.com",
@@ -73,6 +76,17 @@ describe("the billing link", () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: "forbidden" } });
     expect((await link(owner, "anywhere")).status).toBe(400);
+
+    const offer = (who: typeof owner) => who(`/api/app/organizations/${orgId}/billing-offer`);
+    const res = await offer(admin);
+    expect(res.status).toBe(200);
+    const { url } = (await res.json()) as { url: string };
+    expect(url).toMatch(/^https:\/\/billing\.example\.com\/offer\.json\?t=v2\.[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(openLinkToken(BILLING.BILLING_LINK_SECRET, new URL(url).searchParams.get("t") ?? "")).toMatchObject({
+      aud: "agentes-billing-offer",
+      orgId,
+    });
+    expect((await offer(member)).status).toBe(403);
   });
 
   test("with the hold on new workspaces: a new one waits for its plan, and its owner makes no other meanwhile, its onboarding getting the same one back", async () => {
@@ -126,6 +140,8 @@ describe("the workspace's limits", () => {
       storage: { usedBytes: 0, limitBytes: null, ownStorage: false },
       uploads: { usedBytes24h: 0, limitBytesPerDay: null },
       connectors: { usedUsd: 0, limitUsd: null },
+      biggerComputer: null,
+      biggerDisk: null,
     });
     const limits = {
       members: 2,
@@ -141,6 +157,8 @@ describe("the workspace's limits", () => {
       storage: { usedBytes: 0, limitBytes: 1000, ownStorage: false },
       uploads: { usedBytes24h: 0, limitBytesPerDay: 500 },
       connectors: { usedUsd: 0, limitUsd: null },
+      biggerComputer: null,
+      biggerDisk: null,
     });
     const stranger = browser(t);
     await signUp(stranger, "eve@example.com");

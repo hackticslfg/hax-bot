@@ -40,6 +40,7 @@ import {
   type RunnerReportParts,
   type RunnerToolchains,
   type RunnerTools,
+  SHARED_LOGIN_SETTLE_MS,
   TASK_LIMIT_BOUNDS,
   type TaskRoomReport,
 } from "@agenteschat/adapters/machine-protocol";
@@ -75,7 +76,13 @@ import {
   writeAgents,
 } from "./access";
 import { AccountBrains } from "./account-brains";
-import { accountSelfCheck, SELF_CHECK_DEFERRED, SELF_CHECK_EVERY_MS, SELF_CHECK_RETRY_MS } from "./account-check";
+import {
+  accountSelfCheck,
+  SELF_CHECK_DEFERRED,
+  SELF_CHECK_EVERY_MS,
+  SELF_CHECK_RETRY_MS,
+  SELF_CHECK_SETTLE_RETRY_MS,
+} from "./account-check";
 import { AccountManager, grokSandboxFails, lchownTree, SYSTEM_ACCOUNTS_ROOT } from "./accounts";
 import { ActivityLog } from "./activity";
 import { agentsCopy, agentsReach, type RunAs } from "./agent-reach";
@@ -155,6 +162,7 @@ import { Holds } from "./holds";
 import { SYSTEM_LAUNCHER, SYSTEM_RUNNER_DIR } from "./install-script";
 import { IphoneSetup, type IphoneSetupOptions } from "./iphone-setup";
 import { currentProcess, isCompiled, selfCommand } from "./launch";
+import { LocalToolsSeen } from "./local-mcp";
 import { tailLines } from "./logfile";
 import { addUsualDirs, adoptLoginPath } from "./login-path";
 import { LoopbackGuard, loopbackEndpoints, runnerEndpoints } from "./loopback-guard";
@@ -180,7 +188,7 @@ import { type DeviceGrant, devicePair, type FetchFn, LINK_CODE, PairingError, un
 import { ackPark, takePark } from "./park";
 import { agentId8, agentWorkspace } from "./paths";
 import { iphonesWifiFileOf, PhoneManager, type PhoneManagerOptions } from "./phones";
-import { agentSecrets, dropStoredSiteSecrets, secretValue } from "./secrets";
+import { agentSecrets, secretValue } from "./secrets";
 import { AGENTS_CGROUP, systemdBooted } from "./service";
 import {
   ensureSingleShared,
@@ -194,7 +202,7 @@ import {
   withShared,
 } from "./shared-folder";
 import { ackStandby, readStandby, refusesStandby, STANDBY_POLL_MS, standbyOn, watchStandby } from "./standby";
-import { prepareSystemStartPage } from "./start-page";
+import { prepareSystemStartPage, type StartPageData } from "./start-page";
 import { DataSockets, RELAYED_FILE, RelayCount } from "./streams";
 import {
   launchWorker,
@@ -599,6 +607,8 @@ export class RunnerDaemon implements RequestObserver {
   private logoSync: Promise<void> | null = null;
   private readonly self: { command: string[]; compiled: boolean };
   private readonly executors: () => NonNullable<RunnerInfo["executors"]>;
+  /** The tools each of the owner's MCP servers was last seen with (`OWN_MCP_TOOLS_PROTOCOL`). */
+  private readonly localTools: LocalToolsSeen;
   /** False until the first look on a new install: `hello` then leaves the CLIs out, so the server keeps "unknown". */
   private readonly executorsKnown: () => boolean;
   private readonly executorsFresh: () => Promise<unknown>;
@@ -615,6 +625,10 @@ export class RunnerDaemon implements RequestObserver {
   private sharedLoginRetry: ReturnType<typeof setTimeout> | null = null;
   /** The check asked again for a turn that made the first agent's user (`recheckSharedLogin`). */
   private sharedLoginRecheck: Promise<void> | null = null;
+  /** The latest check asked: a turn that came before its first answer waits for it (`recheckSharedLogin`). */
+  private sharedLoginChecking: Promise<void> | null = null;
+  /** When this runner or the login's switch started: until `SHARED_LOGIN_SETTLE_MS` after, a check not passed settles. */
+  private sharedLoginSince = 0;
   /** Deleted agents cleared from the sign-ins by this process: each frame lists them all again. */
   private readonly swept = new Set<string>();
   /** The agents' desktops (ADR 0058): they outlive sessions and this process. */
@@ -726,8 +740,11 @@ export class RunnerDaemon implements RequestObserver {
     // Grok Build's, Antigravity's, Cursor's and Devin's models as the accounts signed in here list them: the
     // computer's own `grok models`, `agy models` and `agent models` are signed out, and the computer's own Devin
     // thinks for no agent.
+    this.localTools = new LocalToolsSeen(path.join(opts.home, "local-mcp-tools.json"));
     this.executors = () => {
       const found: NonNullable<RunnerInfo["executors"]> = { ...exec() };
+      const servers = found.claude?.mcpServers;
+      if (found.claude && servers) found.claude = { ...found.claude, mcpServers: this.localTools.add(servers) };
       for (const kind of ["grok", "antigravity", "cursor"] as const) {
         const models = this.accounts?.listedModels(kind);
         const entry = found[kind];
@@ -793,6 +810,7 @@ export class RunnerDaemon implements RequestObserver {
             sharedLogin: {
               ready: () => this.sharedLoginReady,
               turnsReady: () => this.sharedLoginTurnsReady,
+              settling: () => this.sharedLoginSettling,
               launcher: (id: string) => accountUsers.launcher(id),
               remove: (id: string) => accountUsers.remove(id),
             },
@@ -872,6 +890,18 @@ export class RunnerDaemon implements RequestObserver {
     return this.sharedLoginBlocked === null && this.stored?.claudeSharedLogin !== undefined;
   }
 
+  /**
+   * Its switch is on and the check hasn't passed since this runner or the switch started a short while ago (an update's
+   * restart, a busy boot): a turn is told to come back, never that the login is off.
+   */
+  private get sharedLoginSettling() {
+    return (
+      this.stored?.claudeSharedLogin !== undefined &&
+      this.sharedLoginBlocked !== null &&
+      this.now() - this.sharedLoginSince < SHARED_LOGIN_SETTLE_MS
+    );
+  }
+
   /** What `hello` says of Claude's own login for all agents. Waiting for an agent's user is no failure. */
   private loginHello() {
     const blocked = this.sharedLoginBlocked;
@@ -888,6 +918,7 @@ export class RunnerDaemon implements RequestObserver {
    * ask meanwhile, so that turn waits seconds rather than for the next run.
    */
   private recheckSharedLogin(): Promise<void> {
+    if (this.sharedLoginBlocked === undefined) return this.sharedLoginChecking ?? Promise.resolve();
     if (this.sharedLoginBlocked === SELF_CHECK_DEFERRED) {
       this.sharedLoginRecheck ??= this.checkSharedLogin().finally(() => {
         this.sharedLoginRecheck = null;
@@ -907,7 +938,12 @@ export class RunnerDaemon implements RequestObserver {
    * Claude's own login for all agents is offered only while this says so. `hello` carries the answer, so a new one
    * reaches the server with a new connection; with the switch on it changes rarely, and turns resume from there.
    */
-  private async checkSharedLogin() {
+  private checkSharedLogin(): Promise<void> {
+    this.sharedLoginChecking = this.runSharedLoginCheck();
+    return this.sharedLoginChecking;
+  }
+
+  private async runSharedLoginCheck() {
     const users = this.accountUsers;
     const config = this.stored;
     if (!users || !config?.claudeSharedLogin) return;
@@ -923,15 +959,17 @@ export class RunnerDaemon implements RequestObserver {
     this.sharedLoginRetry = null;
     // A failure can be the machine's own moment (a busy boot, a relay starting): waiting for the next 6-hourly run
     // would withhold the method that long. Waiting for an agent is asked again by the turn that makes one.
+    // While it settles, sign-ins and refusals' checks wait for it (`SHARED_LOGIN_WAIT_MS`): sooner then.
     if (verdict && verdict !== SELF_CHECK_DEFERRED && !this.stopped) {
       this.sharedLoginRetry = setTimeout(
         () => void this.checkSharedLogin(),
-        this.opts.selfCheckRetryMs ?? SELF_CHECK_RETRY_MS,
+        this.opts.selfCheckRetryMs ?? (this.sharedLoginSettling ? SELF_CHECK_SETTLE_RETRY_MS : SELF_CHECK_RETRY_MS),
       );
       this.sharedLoginRetry.unref?.();
     }
     if (verdict) this.opts.log(`Claude's own login for all agents: ${verdict}`);
     this.keepHosted(this.agents);
+    if (this.sharedLoginReady) void this.accounts.recheckSignedOut().catch(() => undefined);
     if (verdict !== before) {
       // A look taken before this answer couldn't ask the sign-ins' CLIs (status unknown) and would stand for the
       // list's whole TTL.
@@ -1038,8 +1076,17 @@ export class RunnerDaemon implements RequestObserver {
       this.opts.log(`config.json can't be read: ${err instanceof Error ? err.message : String(err)}`);
     }
     this.applyStored(stored, null, true);
+    void this.accounts.recheckSignedOut().catch(() => undefined);
+    // ChatGPT's and Grok Build's logins, whatever Claude's self-check says (it only gates Claude's part).
+    const recheck = setInterval(
+      () => void this.accounts.recheckSignedOut().catch(() => undefined),
+      SELF_CHECK_EVERY_MS,
+    );
+    recheck.unref?.();
+    this.timers.push(recheck);
     if (this.accountUsers) {
       this.accountUsers.sweep();
+      this.sharedLoginSince = this.now();
       void this.checkSharedLogin();
       const check = setInterval(() => void this.checkSharedLogin(), SELF_CHECK_EVERY_MS);
       check.unref?.();
@@ -1278,6 +1325,7 @@ export class RunnerDaemon implements RequestObserver {
     }
     if (!initial && JSON.stringify(prev?.claudeSharedLogin) !== JSON.stringify(next?.claudeSharedLogin)) {
       this.sharedLoginBlocked = undefined;
+      this.sharedLoginSince = this.now();
       this.keepHosted(this.agents);
       const methods = this.accounts.claudeLoginMethods();
       if (JSON.stringify(methods) !== JSON.stringify(loginMethods)) this.session?.connection.reconnect();
@@ -1531,8 +1579,6 @@ export class RunnerDaemon implements RequestObserver {
     this.measureDisk(true);
     this.shareFiles();
     const secretsDir = path.join(home, "secrets");
-    // Site passwords live in memory now (ADR 0144): one an older runner kept on disk goes.
-    void dropStoredSiteSecrets(secretsDir);
     const socketPath = mcpSocketPath(home);
     const mcpCommand = { socketPath, command: this.self.command };
     const tasks = new TaskManager({
@@ -1570,6 +1616,9 @@ export class RunnerDaemon implements RequestObserver {
       maxProcesses: config.brainMaxProcesses ?? DEFAULT_LIMITS.brainMaxProcesses,
       accounts: this.accounts,
       claudeVersion: () => this.executors().claude?.version ?? null,
+      onLocalTools: (tools) => {
+        if (this.localTools.note(tools)) this.executorsChanged();
+      },
       // Single-user mode only: in system mode each agent is its own user, and the shared bin/ stays off every PATH.
       sharedFolder: () => (this.session?.agentUser != null ? null : this.shared),
       readyRoom,
@@ -1618,11 +1667,12 @@ export class RunnerDaemon implements RequestObserver {
       secret: (agent, name) => secretValue(secretsDir, agent, name),
       onChange: () => queueMicrotask(() => this.browsersChanged()),
       desktops: this.desktops,
-      startPageData: (agent) => ({
-        locale: this.agents.find((a) => a.id === agent.id)?.locale,
-        egress: this.egress.current,
-      }),
+      startPageData: (agent) => this.startPageData(agent.id),
       locale: (agent) => this.agents.find((a) => a.id === agent.id)?.locale,
+      // System mode: the agents' workers serve the browser on the Chrome root installed, never a copy in root's home.
+      ...(config.mode === "system" ? { chromeForTesting: false as const } : {}),
+      // An older server drops it: its next hello carries the same.
+      infoChanged: (info) => this.send({ type: "browser.changed", browser: info }),
     });
     // Browsers a previous run of this runner left open (a crash, a kill) close now.
     void browser.closeAll();
@@ -1710,10 +1760,7 @@ export class RunnerDaemon implements RequestObserver {
         denySchedulers(user.user);
         ensureBrowserBindPolicy({ ...user, ...effective }, this.self.command, policy);
         const known = this.agents.find((agent) => agent.id === user.id);
-        prepareSystemStartPage(user, known ?? { name: user.user, handle: user.user }, {
-          locale: known?.locale,
-          egress: this.egress.current,
-        });
+        prepareSystemStartPage(user, known ?? { name: user.user, handle: user.user }, this.startPageData(user.id));
         prepared.set(user.uid, networkKey(effective));
       };
       // All root children and the worker use one effective UID context, including while a desktop starts.
@@ -1721,11 +1768,7 @@ export class RunnerDaemon implements RequestObserver {
         const user = this.opts.workers?.user(agent) ?? users.ensure(agent);
         const effective = resolveNetwork(user);
         prepare(user, effective);
-        if (!this.opts.workers)
-          prepareSystemStartPage(user, agent, {
-            locale: this.agents.find((a) => a.id === agent.id)?.locale,
-            egress: this.egress.current,
-          });
+        if (!this.opts.workers) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
         return { id: user.id, user: user.user, uid: user.uid, ...effective };
       };
       // Tests inject `workers`; a real guard (nft as root) belongs only to the real supervisor. On the
@@ -2306,13 +2349,18 @@ export class RunnerDaemon implements RequestObserver {
     }
   }
 
+  private startPageData(agentId: string): StartPageData {
+    const { locale, look, accent } = this.agents.find((a) => a.id === agentId) ?? {};
+    return { locale, look, accent, egress: this.egress.current };
+  }
+
   private updateStartPages() {
     if (!this.session) return;
     try {
       if (this.session.agentUser && !this.opts.workers) {
         for (const user of readAgentUsers(this.opts.home)) {
           const agent = this.agents.find((a) => a.id === user.id);
-          if (agent) prepareSystemStartPage(user, agent, { locale: agent.locale, egress: this.egress.current });
+          if (agent) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
         }
       } else this.session.browser.updateStartPages();
     } catch {
@@ -3413,14 +3461,21 @@ export class RunnerDaemon implements RequestObserver {
       case "read":
         return { kind: "read", summary: `read ${p(req.path)}`, said: { key: "read", path: p(req.path) } };
       case "write":
+        // The platform's own file (run_code's script), not the agent's work.
+        if (req.internal) return null;
+        return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
       case "pull":
         return { kind: "write", summary: `wrote ${p(req.path)}`, said: { key: "wrote", path: p(req.path) } };
       case "list":
         return { kind: "list", summary: `looked at ${p(req.path)}`, said: { key: "looked", path: p(req.path) } };
+      case "search":
+        return { kind: "list", summary: `searched ${p(req.path)}`, said: { key: "looked", path: p(req.path) } };
       case "push":
         return { kind: "push", summary: `sent ${p(req.path)}`, said: { key: "sent", path: p(req.path) } };
       case "exec": {
-        const command = String(req.command ?? "");
+        // A label (run_code's language and first line) says what ran better than its script's command line.
+        const command =
+          typeof req.label === "string" && req.label.trim() ? req.label.trim() : String(req.command ?? "");
         return {
           kind: "exec",
           summary: firstLine(command, 80),

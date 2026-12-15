@@ -102,7 +102,19 @@ export type BrowserInputEvent =
   | { kind: "text"; text: string };
 
 /** What the agent's pointer does where it arrives (mirror of `AGENT_POINTER_ACTS` in `@agenteschat/adapters`). */
-export const BROWSER_POINTER_ACTS = ["move", "click", "double", "type"] as const;
+export const BROWSER_POINTER_ACTS = [
+  "move",
+  "click",
+  "double",
+  "type",
+  "scroll-up",
+  "scroll-down",
+  "scroll-left",
+  "scroll-right",
+  "drag",
+  "wait",
+  "open",
+] as const;
 
 /**
  * Where the agent's pointer goes on its page, said as its gesture starts (ADR 0040 §7.2): a point in the pixels of
@@ -142,7 +154,9 @@ export type BrowserLiveMessage =
       byUserId?: string;
       at?: string;
     }
-  | { type: "error"; agentId: string; code: string };
+  | { type: "error"; agentId: string; code: string }
+  /** What was selected on the page when the person's copy or cut keys reached it (`copiesSelection`). */
+  | { type: "browser.copied"; agentId: string; text: string };
 
 /** What the view says for an `error` code about a person's clicks or keys, which otherwise just vanish; else null. */
 export function inputProblem(code: string | null) {
@@ -229,6 +243,8 @@ export function parseBrowserLiveMessage(v: unknown): BrowserLiveMessage | null {
       };
     case "error":
       return typeof v.code === "string" ? { type: "error", agentId: v.agentId, code: v.code } : null;
+    case "browser.copied":
+      return typeof v.text === "string" ? { type: "browser.copied", agentId: v.agentId, text: v.text } : null;
     default:
       return null;
   }
@@ -252,6 +268,8 @@ export interface BrowserLiveOptions {
   onEnded?(reason: "stopped" | "closed" | "error", message?: string, by?: { userId?: string; at?: string }): void;
   /** `forbidden`, `not_found`, `not_in_control`, `input_failed`, `no_field`, `too_many_browsers`, `rate_limited`. */
   onError?(code: string): void;
+  /** The page's selection, after the person's copy or cut keys (empty: nothing was selected). */
+  onCopied?(text: string): void;
   timers?: Pick<Timers, "setTimeout" | "clearTimeout">;
   backoffMs?: number[];
   /**
@@ -265,6 +283,8 @@ export interface BrowserLiveOptions {
    * the stream sends. Views of one agent share the most any of them needs; `setMaxFps` changes it in place.
    */
   maxFps?: number;
+  /** The person opened the agent's computer (or drives it): a closed browser opens for this view (`setOpen`). */
+  open?: boolean;
   /** The clock for hover throttling and the time each mouse event says it was made (tests). */
   now?: () => number;
 }
@@ -286,6 +306,8 @@ export interface BrowserLiveConnection {
   retry(): void;
   /** The frames a second this view needs now (it opened, closed, took control): asked of the server in place. */
   setMaxFps(maxFps?: number): void;
+  /** Whether a closed browser opens for this view, changed in place: watched again when it starts to. */
+  setOpen(open: boolean): void;
   /** Stops watching (`browser.unwatch`) and any pending retry. */
   close(): void;
 }
@@ -306,13 +328,14 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
   let closed = false;
   let release: BrowserWatch | null = null;
   let fps = options.maxFps;
+  let open = options.open === true;
   /** Without a shared watcher: whether this view's own watch is on the server (a rate change is said only then). */
   let watched = false;
   const watch = () => {
     if (watcher) watcher.rewatch(agentId);
     else {
       watched = true;
-      options.send(browserWatchFrame(agentId, browserFps(fps)));
+      options.send(browserWatchFrame(agentId, browserFps(fps), open));
     }
   };
   /** `browser.watch` again after a backoff (a repeated watch restarts the view on the server). */
@@ -388,7 +411,7 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
       closed = false;
       attempt = 0;
       if (!watcher) watch();
-      else if (!release) release = watcher.acquire(agentId, fps);
+      else if (!release) release = watcher.acquire(agentId, fps, open);
     },
     resume() {
       if (closed) return;
@@ -447,6 +470,9 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
           // Too many browsers watched on this socket: in again once another view leaves.
           if (m.code === "too_many_browsers") retryLater();
           return;
+        case "browser.copied":
+          options.onCopied?.(m.text);
+          return;
       }
     },
     sendInput(events) {
@@ -489,6 +515,13 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
       if (release) release.setMaxFps(next);
       else if (!watcher && watched && browserFps(next) !== before)
         options.send({ type: "browser.fps", agentId, maxFps: browserFps(next) });
+    },
+    setOpen(next) {
+      if (next === open) return;
+      open = next;
+      if (closed) return;
+      if (release) release.setOpen(next);
+      else if (!watcher && watched && next) watch();
     },
     close() {
       if (closed) return;

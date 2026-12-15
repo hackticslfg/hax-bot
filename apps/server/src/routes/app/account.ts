@@ -1,10 +1,10 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
+import { productAnalyticsOf, supportChatOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
-  addHostComputer,
   adoptDeviceZone,
   announceMembers,
   announceProfile,
@@ -18,11 +18,11 @@ import {
   cloudNotice,
   countUsers,
   createInvitation,
-  createOrganization,
   type DeletionDeps,
   deriveSecret,
   emailConfirmation,
   getOrganization,
+  githubAppInstallable,
   HOST_LOGO_PATH,
   hasPassword,
   hostLook,
@@ -34,13 +34,14 @@ import {
   isEmailVerified,
   isValidTimeZone,
   joinStatus,
+  linkedGitHub,
+  linkedSignIns,
   listInvitations,
   listMembers,
   listMemberships,
   memberPasswordLink,
   myAccount,
   NotFoundError,
-  needsWorkspaceAllowance,
   noticeInvitationAccepted,
   notificationCountsByOrg,
   ONBOARDING_STEPS,
@@ -64,8 +65,10 @@ import {
   scheduleAccountDeletion,
   scheduleDeletion,
   sendDeletionCode,
+  setAnalyticsAsk,
   setAvatar,
   setMyLocale,
+  setMyProductAnalytics,
   setMyWorkArea,
   setOrgAccent,
   setOrgLogo,
@@ -79,6 +82,7 @@ import {
   undoEmailChange,
   undoneSince,
   unfinishedWorkspaces,
+  unlinkSignIn,
   updateMyProfile,
   updateOrganization,
   updateOrgSettings,
@@ -108,11 +112,15 @@ import {
   workspacePolicy,
 } from "../../auth";
 import { requestLimitIp } from "../../http/client-ip";
+import { asksFirst } from "../../http/consent-region";
 import { apiError, errorResponse } from "../../http/errors";
 import { humanCheckRefusal } from "../../http/human-check";
 import { humanPassesFor } from "../../http/human-pass";
 import { imageFile } from "../../http/image-file";
+import { atLoopbackBesidePublic } from "../../http/native-hosts";
+import { newWorkspace } from "../../new-workspace";
 import { releaseOf } from "../../version";
+import { githubAccess, githubAppOf } from "../github-app";
 import {
   type AppDeps,
   body,
@@ -206,6 +214,14 @@ const Me = z
         description:
           "The person's own area (`PUT /me/work-area`), asked once during the onboarding, or `skipped`; null until asked.",
       }),
+      productAnalytics: z.boolean().openapi({
+        description:
+          "Their apps track product analytics where the server collects it (`auth-config`'s `analytics`): what they chose (`PUT /me/product-analytics`), else on, but off where the law asks first.",
+      }),
+      productAnalyticsAsk: z.boolean().openapi({
+        description:
+          "They didn't choose yet, and the law asks first where this request came from (the EEA, the UK, Switzerland, or a place this server can't tell): the onboarding asks, and nothing is tracked before their yes.",
+      }),
       canCreateWorkspace: z.boolean().openapi({
         description:
           "`POST /organizations` would make a workspace for them. False on agentes.chat Cloud while sign-up is by invitation, unless early access allowed their account and its address is confirmed (ADR 0078). `org.create_refused` and `org.create_unpaid` (ADR 0079) can still refuse it.",
@@ -253,7 +269,10 @@ export function accountRoutes(deps: AppDeps) {
     ownerKey: Boolean(config.OWNER_KEY_SHA256),
   });
   /** `GET /me`'s body; null once the account is deleted. */
-  const meBody = async (user: { id: string; name: string; email: string }): Promise<z.infer<typeof Me> | null> => {
+  const meBody = async (
+    user: { id: string; name: string; email: string },
+    headers: Headers,
+  ): Promise<z.infer<typeof Me> | null> => {
     const [memberships, password, verified, creates, unfinished, account, onThisMac, invited] = await Promise.all([
       listMemberships(db, user.id),
       hasPassword(db, user.id),
@@ -265,6 +284,11 @@ export function accountRoutes(deps: AppDeps) {
       waitingInvitations(db, config.AGENTES_SECRET, user),
     ]);
     if (verified === null) return null;
+    const asks = asksFirst(headers);
+    // What the workspaces' events go by, which no request of theirs may be behind.
+    if (deps.adapters.productAnalytics && account.productAnalyticsAsk !== asks) {
+      await setAnalyticsAsk(db, user.id, asks);
+    }
     const onboardingOf = (orgId: string) => unfinished.find((u) => u.organization.id === orgId);
     const deletions = await workspaceDeletions(
       db,
@@ -289,6 +313,8 @@ export function accountRoutes(deps: AppDeps) {
         locale: account.locale,
         localeAuto: account.localeAuto,
         workArea: isWorkAreaAnswer(account.workArea) ? account.workArea : null,
+        productAnalytics: account.productAnalytics ?? !asks,
+        productAnalyticsAsk: account.productAnalytics === null && asks,
         canCreateWorkspace: creates && !account.deletionDueAt,
         ...(account.deletionDueAt
           ? {
@@ -338,8 +364,8 @@ export function accountRoutes(deps: AppDeps) {
     };
   };
   /** What finishing a workspace's onboarding answers: where it opens (its right hand's DM) and `/me` as it is now. */
-  const opened = async (user: { id: string; name: string; email: string }, orgId: string) => {
-    const me = await meBody(user);
+  const opened = async (user: { id: string; name: string; email: string }, orgId: string, headers: Headers) => {
+    const me = await meBody(user, headers);
     return { rightHandId: await rightHandId(db, orgId), ...(me ? { me } : {}) };
   };
   const app = createAppRouter(deps);
@@ -368,6 +394,9 @@ export function accountRoutes(deps: AppDeps) {
     "/me/unread",
     "/me/password",
     "/me/work-area",
+    "/me/product-analytics",
+    "/me/sign-ins",
+    "/me/sign-ins/*",
     "/phone-sign-in",
     "/account",
     "/account/*",
@@ -391,6 +420,10 @@ export function accountRoutes(deps: AppDeps) {
         200: json(
           z.object({
             socialProviders: z.object({ google: z.boolean(), github: z.boolean(), apple: z.boolean() }),
+            publicUrl: z.string().openapi({
+              description:
+                "The address people open (`PUBLIC_URL`, without a trailing slash): links the apps hand out (to copy, share or open elsewhere) use it, also from a native server's loopback address (ADR 0265 §5).",
+            }),
             signupOpen: z
               .boolean()
               .openapi({ description: "Offer the sign-up form (invited people can always sign up)." }),
@@ -399,6 +432,10 @@ export function accountRoutes(deps: AppDeps) {
               description: "No account yet, and only the owner link (`OWNER_CLAIM_SHA256`) creates the first one.",
             }),
             passwordReset: z.boolean().openapi({ description: 'Offer "forgot password" (e-mail is configured).' }),
+            ownerOnItsComputer: z.boolean().openapi({
+              description:
+                "The server's owner signs in on the computer that runs it, with no password (`OWNER_KEY_SHA256`): elsewhere the sign-in offers the code from Open on another device.",
+            }),
             termsUrl: z
               .string()
               .nullable()
@@ -445,12 +482,40 @@ export function accountRoutes(deps: AppDeps) {
                 description:
                   "Where the app reports its own errors (`SENTRY_WEB_DSN`, a Sentry-compatible server, ADR 0104), and under which environment and release. Null: it reports nothing and loads no reporting code.",
               }),
+            desktopErrorReports: z
+              .object({ dsn: z.string(), environment: z.string(), release: z.string() })
+              .nullable()
+              .openapi({
+                description:
+                  "The same for the site inside the desktop app (`SENTRY_DESKTOP_DSN`, else `SENTRY_WEB_DSN`).",
+              }),
             mobileErrorReports: z
               .object({ dsn: z.string(), environment: z.string(), release: z.string() })
               .nullable()
               .openapi({
                 description:
                   "The same for the phone app (`SENTRY_MOBILE_DSN`, else `SENTRY_WEB_DSN`); `release` is the server's, the app files its reports under its own.",
+              }),
+            supportChat: z.object({ url: z.string(), websiteToken: z.string() }).nullable().openapi({
+              description:
+                "A Chatwoot-compatible support chat (`SUPPORT_CHAT_*`): the apps offer Chat with us, which opens `{url}/widget` signed in through `GET /api/app/support-chat/identity`. Null: no chat, and nothing loads from it.",
+            }),
+            analytics: z
+              .object({
+                cookiePrefix: z.string(),
+                cookieDomain: z.string().nullable(),
+                asks: z.boolean().openapi({
+                  description:
+                    "The law asks first where this request came from (the EEA, the UK, Switzerland, or a place this server can't tell): with nobody signed in, the apps don't track.",
+                }),
+                scriptUrl: z.string().nullable().openapi({
+                  description: "The web app's extra analytics script (`ANALYTICS_WEB_SCRIPT_URL`). Null: none.",
+                }),
+              })
+              .nullable()
+              .openapi({
+                description:
+                  "This server collects product analytics (`ANALYTICS_API_URL`, ADR 0274): the apps run their tracker (`@agenteschat/analytics`, posting to `/t/{call}`) with these cookie names and domain (`ANALYTICS_COOKIE_PREFIX`, `ANALYTICS_COOKIE_DOMAIN`), and show the person's switch (`me`'s `productAnalytics`). Null: nothing is collected, and the apps neither track nor show the switch.",
               }),
             localOnly: z.boolean().openapi({
               description:
@@ -485,21 +550,37 @@ export function accountRoutes(deps: AppDeps) {
       const ownerWaits = users === 0 && signupPolicy(config).ownerByLink;
       const reportsTo = (dsn: string | undefined) =>
         dsn ? { dsn, environment: config.SENTRY_ENVIRONMENT, release: releaseOf(config) } : null;
-      const look = await hostLook(db, c.req.header("host"));
+      const host = c.req.header("host");
+      const look = await hostLook(db, host);
+      const analytics = productAnalyticsOf(config);
+      const chat = supportChatOf(config);
       return c.json(
         {
-          ...authUiConfig(config, Boolean(look)),
+          // Sign-in by email alone where a provider's return can't land: a registered host, or a native server's
+          // loopback address while people use another (ADR 0265 §5).
+          ...authUiConfig(config, Boolean(look) || atLoopbackBesidePublic(config, host)),
+          publicUrl: config.PUBLIC_URL.replace(/\/$/, ""),
           signupOpen: await signupOpen(db, config, users),
           firstRun: users === 0 && !ownerWaits,
           ownerClaim: users === 0 && Boolean(config.OWNER_CLAIM_SHA256),
           passwordReset: deps.adapters.email.delivers === true,
+          ownerOnItsComputer: Boolean(config.OWNER_KEY_SHA256),
           workspaceComputer: config.MACHINE_PROVISIONING === "external",
           billingUrl: config.BILLING_URL ?? null,
           referralsUrl: config.REFERRALS_URL ?? null,
           cloud: isAgentesCloud(config.PUBLIC_URL),
           turnstileSiteKey: look ? null : (deps.adapters.humanCheck?.siteKey ?? null),
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
+          desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
           mobileErrorReports: reportsTo(config.SENTRY_MOBILE_DSN ?? config.SENTRY_WEB_DSN),
+          supportChat: chat && { url: chat.url, websiteToken: chat.websiteToken },
+          // Whether it is on and the cookies' names, never where it goes nor its key: the apps send to this server alone.
+          analytics: analytics && {
+            cookiePrefix: analytics.cookiePrefix,
+            cookieDomain: analytics.cookieDomain,
+            asks: asksFirst(c.req.raw.headers),
+            scriptUrl: analytics.webScriptUrl,
+          },
           surface: surfaceOn() !== null,
           localOnly: localOnly(config),
           host: look && {
@@ -813,7 +894,7 @@ export function accountRoutes(deps: AppDeps) {
       const listed = await Promise.all(
         accounts.map(async (a) => {
           const [me, unread] = await Promise.all([
-            meBody(a.user),
+            meBody(a.user, c.req.raw.headers),
             notificationCountsByOrg({ db, pubsub: deps.adapters.pubsub }, a.user.id),
           ]);
           if (!me) return null;
@@ -876,7 +957,7 @@ export function accountRoutes(deps: AppDeps) {
       responses: { 200: json(Me), 401: errors[401] },
     }),
     async (c) => {
-      const me = await meBody(c.get("user"));
+      const me = await meBody(c.get("user"), c.req.raw.headers);
       if (!me) return apiError(c, 401, "unauthorized", "Sign in to continue");
       return c.json(me, 200);
     },
@@ -950,6 +1031,24 @@ export function accountRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "put",
+      path: "/me/product-analytics",
+      tags,
+      security,
+      summary: "Turn product analytics off or on",
+      description:
+        "Whether this server collects product analytics about you where it has it (`auth-config`'s `analytics`): the screens you open and a few things you do in the apps and the workspaces, under your account's id, with its e-mail and language. Until you choose, it is on, but off where the law asks first; the choice follows the account on every device.",
+      request: { body: body(z.object({ on: z.boolean() })) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      await setMyProductAnalytics(db, c.get("user").id, c.req.valid("json").on);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/me/password",
       tags,
@@ -983,19 +1082,83 @@ export function accountRoutes(deps: AppDeps) {
     },
   );
 
+  const SignInId = z.enum(["google", "github", "apple"]);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/me/sign-ins",
+      tags,
+      security,
+      summary: "The ways you sign in besides a password, and the ones you can link",
+      description:
+        "Each provider the account is linked to, or that this server lets it link. `link`: how to link it, `social` (Better Auth's `/api/auth/link-social`, the same email only) or `app` (GitHub through this server's GitHub App, `POST /github-app/link`, any GitHub account); null: it can't be linked here. `login`: the linked GitHub account's, null when GitHub didn't say. A linked GitHub account is what lets your comments on GitHub wake agents.",
+      responses: {
+        200: json(
+          z.object({
+            providers: z.array(
+              z.object({
+                id: SignInId,
+                linked: z.boolean(),
+                login: z.string().nullable(),
+                link: z.enum(["social", "app"]).nullable(),
+              }),
+            ),
+          }),
+        ),
+        401: errors[401],
+      },
+    }),
+    async (c) => {
+      const userId = c.get("user").id;
+      const linked = new Set(await linkedSignIns(db, userId));
+      const social = authUiConfig(config).socialProviders;
+      const viaApp = githubAppInstallable(githubAppOf(deps));
+      const github = linked.has("github") ? await linkedGitHub(db, githubAccess(deps).http, userId) : null;
+      const providers = SignInId.options
+        .map((id) => ({
+          id,
+          linked: linked.has(id),
+          login: id === "github" ? (github?.login ?? null) : null,
+          link: id === "github" && viaApp ? ("app" as const) : social[id] ? ("social" as const) : null,
+        }))
+        .filter((p) => p.linked || p.link);
+      return c.json({ providers }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/me/sign-ins/{provider}",
+      tags,
+      security,
+      summary: "Unlink a way you sign in",
+      description:
+        "409 `sign_in.last` when nothing else would sign you in: a password, or another provider this server signs in with. 404 `sign_in.not_linked`.",
+      request: { params: z.object({ provider: SignInId }) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      const social = authUiConfig(config).socialProviders;
+      await unlinkSignIn(db, c.get("user").id, c.req.valid("param").provider, (p) => social[p]);
+      return c.body(null, 204);
+    },
+  );
+
   app.openapi(
     createRoute({
       method: "post",
       path: "/phone-sign-in",
       tags,
       security,
-      summary: "A one-time sign-in for the phone app",
+      summary: "A one-time sign-in for another device of yours",
       description:
-        "For the QR code of “Abrir no celular”: `agenteschat://connect?server=…&token=…`. The phone trades the token at `POST /api/auth/sign-in/one-time-token` for a session of its own: once, within a few minutes, and only while this session lasts. Refused with 409 `phone.local_only` while a computer's own install (`INSTALL_MODE` desktop or native) has this computer's address (the desktop app's server with access from other devices off): no phone could reach it.",
+        "For “Open on another device”: the phone's QR code (`agenteschat://connect?server=…&token=…`), the link to another computer (`<server>/desktop/handover#token=…`, the token in the fragment only) and `code`, the same sign-in to type there (`ABCD-EFGH`). The other device trades the token at `POST /api/auth/sign-in/one-time-token`, or the code at `POST /api/auth/sign-in/code`, for a session of its own: once (either spends both), within a few minutes, and only while this session lasts. Each trade goes in the audit log and the person's inbox. Refused with 409 `phone.local_only` while a computer's own install (`INSTALL_MODE` desktop or native) has this computer's address (the desktop app's server with access from other devices off): no phone could reach it.",
       responses: {
         201: json(
           z.object({
             token: z.string(),
+            code: z.string().openapi({ description: "The same sign-in to type on another device: `ABCD-EFGH`." }),
             server: z.string(),
             expiresIn: z.number().int().openapi({ description: "Seconds the token lasts, from this answer." }),
           }),
@@ -1017,9 +1180,12 @@ export function accountRoutes(deps: AppDeps) {
         limit: 30,
         windowMs: 3600_000,
       });
-      if (!limit.allowed) return apiError(c, 429, "rate_limited", "Too many codes. Try again later.");
-      const { token, expiresIn } = await mintPhoneSignIn(deps.auth, current.session.token);
-      return c.json({ token, server, expiresIn }, 201);
+      if (!limit.allowed) {
+        c.header("Retry-After", String(retryInSeconds(limit.resetAt)));
+        return apiError(c, 429, "rate_limited", "Too many codes. Try again later.");
+      }
+      const { token, code, expiresIn } = await mintPhoneSignIn(deps.auth, current.session.token);
+      return c.json({ token, code, server, expiresIn }, 201);
     },
   );
 
@@ -1582,17 +1748,12 @@ export function accountRoutes(deps: AppDeps) {
       }
       // Only a workspace made counts against the day's: a refusal (one already waiting for its plan, no allowance) or
       // the one being set up answered again gives its take back.
-      const made = await createOrganization(db, userId, input, {
-        holdForPayment: config.BILLING_HOLD_NEW_WORKSPACES,
-        needsAllowance: await needsWorkspaceAllowance(db, userId, workspacePolicy(config)),
-        onboarding: true,
-      }).catch(async (error: unknown) => {
+      const made = await newWorkspace(db, config, userId, input).catch(async (error: unknown) => {
         await deps.adapters.rateLimiter.release(limitKey);
         throw error;
       });
       const { organization, general, existing } = made;
       if (existing) await deps.adapters.rateLimiter.release(limitKey);
-      if (!existing && config.HOST_COMPUTER_TOKEN) await addHostComputer(db, organization.id);
       if (teamSize || (timezone && isValidTimeZone(timezone))) {
         await updateOrgSettings(db, userId, organization.id, {
           ...(teamSize ? { teamSize } : {}),
@@ -1613,7 +1774,7 @@ export function accountRoutes(deps: AppDeps) {
           mode: existing ? await workspaceMode(db, organization.id) : (input.mode ?? "team"),
         },
         generalChannelId: general.id,
-        ...(await opened(user, organization.id)),
+        ...(await opened(user, organization.id, c.req.raw.headers)),
       };
       return existing ? c.json(answer, 200) : c.json(answer, 201);
     },
@@ -1649,7 +1810,7 @@ export function accountRoutes(deps: AppDeps) {
       const { orgId } = c.req.valid("param");
       const input = c.req.valid("json");
       const saved = await saveOnboarding(db, user.id, orgId, input);
-      return c.json({ ...saved, ...(input.finished ? await opened(user, orgId) : {}) }, 200);
+      return c.json({ ...saved, ...(input.finished ? await opened(user, orgId, c.req.raw.headers) : {}) }, 200);
     },
   );
 

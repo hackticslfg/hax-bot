@@ -1,3 +1,4 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import {
   ApiError,
   type BrowserFrame,
@@ -16,7 +17,8 @@ import {
   pasteEvents,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { openRefusalKey } from "@agenteschat/client/lib/sites";
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
+import { openRefusalKey, refusalGetsChrome } from "@agenteschat/client/lib/sites";
 import { type AgentColorName, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -28,6 +30,7 @@ import { useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { fieldText, Icon, Locked, PictureEdge, PressScale, Text } from "@/ui";
 import { withAlpha } from "@/ui/palette";
+import { openPage } from "../ai/parts";
 import { AgentPointer } from "../computer/AgentPointer";
 import { useColors, useConnection } from "../shared/hooks";
 import { tapHaptic, useSurface } from "../shared/parts";
@@ -161,11 +164,14 @@ const KEYCAP: Record<LiveKey, string> = { Tab: "⇥", Enter: "↵", Backspace: "
 export function TypeBar({
   onText,
   onKey,
+  onCopy,
   autoFocus,
   secret: startSecret = false,
 }: {
   onText: (text: string) => void;
   onKey: (key: LiveKey) => void;
+  /** Copiar: what the page has selected, into the person's clipboard. */
+  onCopy?: () => void;
   autoFocus?: boolean;
   /** Opens in its password mode. */
   secret?: boolean;
@@ -233,6 +239,22 @@ export function TypeBar({
               {t("mobile.browser.live.paste")}
             </Text>
           </PressScale>
+          {onCopy ? (
+            <PressScale
+              to={0.92}
+              fill={false}
+              onPress={onCopy}
+              accessibilityRole="button"
+              accessibilityLabel={t("desktop.clipboard.copy")}
+              hitSlop={KEY_SLOP}
+              style={cap}
+              contentStyle={styles.keyCapIn}
+            >
+              <Text variant="footnote" tone="ink2" style={styles.medium}>
+                {t("desktop.clipboard.copy")}
+              </Text>
+            </PressScale>
+          ) : null}
         </View>
       ) : null}
       <View style={[styles.field, { backgroundColor: c.raised, borderColor: c.line }]}>
@@ -309,16 +331,19 @@ export const browserTyping = (send: (events: BrowserInputEvent[]) => void, tooLo
 /**
  * The address of the agent's browser while a person is in control of its page full screen: the site
  * opens there (a closed browser starts, to sign in ahead of time); a refusal (outside the agent's sites,
- * not an address, a page that didn't load) is said under the field, as on the web.
+ * not an address, a page that didn't load, a computer without Google Chrome) is said under the field, as on the web.
  */
 export function AddressBar({
   name,
   cloud,
+  computer,
   onOpen,
 }: {
   name: string;
   /** The workspace's own computer: its refusals never say it is off. */
   cloud: boolean;
+  /** The computer the browser runs on, as people call it: a refusal about its Chrome names it. */
+  computer: string;
   /** Opens the typed address; rejects with the server's refusal. */
   onOpen: (url: string) => Promise<unknown>;
 }) {
@@ -327,6 +352,7 @@ export function AddressBar({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [getChrome, setGetChrome] = useState(false);
   const go = async () => {
     const typed = url.trim();
     if (!typed || busy) return;
@@ -336,7 +362,9 @@ export function AddressBar({
       await onOpen(typed);
       setUrl("");
     } catch (e) {
-      setError(t(openRefusalKey(e instanceof ApiError ? e.code : undefined, cloud), agentGrammar(name)));
+      const code = e instanceof ApiError ? e.code : undefined;
+      setError(t(openRefusalKey(code, cloud), { ...agentGrammar(name), computer }));
+      setGetChrome(refusalGetsChrome(code));
     } finally {
       setBusy(false);
     }
@@ -381,6 +409,20 @@ export function AddressBar({
       {error ? (
         <Text variant="caption" tone="danger" accessibilityRole="alert">
           {error}
+          {getChrome ? (
+            <>
+              {" "}
+              <Text
+                variant="caption"
+                tone="ink"
+                accessibilityRole="link"
+                style={styles.link}
+                onPress={() => openPage(CHROME_DOWNLOAD_URL)}
+              >
+                {t("browser.chrome.get")}
+              </Text>
+            </>
+          ) : null}
         </Text>
       ) : null}
     </View>
@@ -427,6 +469,8 @@ export interface LiveState {
   /** Someone else is in control: no page reaches this view until they hand it back. */
   hidden: boolean;
   sendInput: (events: BrowserInputEvent[]) => void;
+  /** The page's selection the next copy keys sent bring back (rejects when nothing is selected). */
+  nextCopied: () => Promise<string>;
   /** Watches again now (Try again for someone who only watches). */
   retry: () => void;
   /** The app's own socket is open: only then can a page come (its "reconnecting" isn't the computer's). */
@@ -444,9 +488,10 @@ export interface LiveState {
  * web's `useBrowserLive`: frames, who is in control, why it can't be shown. Watches again after the
  * socket reconnects; the shared connection retries on its own while the computer is "reconnecting".
  * `maxFps`: the frames a second this view needs (`BROWSER_FPS.preview` for a small picture; none for the
- * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1).
+ * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1). `open`: a closed browser opens
+ * for this view.
  */
-export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number): LiveState {
+export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number, open = false): LiveState {
   const connection = useConnection();
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [unavailable, setUnavailable] = useState<Unavailable>(null);
@@ -459,9 +504,12 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const [pointer, setPointer] = useState<CountedPointer | null>(null);
   const [endedBy, setEndedBy] = useState<LiveState["endedBy"]>(null);
   const liveRef = useRef<ReturnType<typeof createBrowserLiveConnection> | null>(null);
+  const copies = useRef<CopySlot["current"]>(null);
   // The rate when the watch starts; a change later goes through `setMaxFps` (never a new watch).
   const fps = useRef(maxFps);
   fps.current = maxFps;
+  const opens = useRef(open);
+  opens.current = open;
 
   useEffect(() => {
     if (!connection || !enabled) return;
@@ -472,6 +520,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       watcher: connection.browserWatcher,
       agentId,
       maxFps: fps.current,
+      open: opens.current,
       onFrame: (f) => {
         setUnavailable(null);
         setEndedBy(null);
@@ -504,6 +553,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
           if (words) setLost({ words });
         }
       },
+      onCopied: (text) => copies.current?.(text),
     });
     liveRef.current = live;
     const offFrames = connection.onBrowserFrame((m) => live.handleMessage(m));
@@ -536,11 +586,15 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   useEffect(() => {
     liveRef.current?.setMaxFps(maxFps);
   }, [maxFps]);
+  useEffect(() => {
+    liveRef.current?.setOpen(open);
+  }, [open]);
 
   const sendInput = useCallback((events: BrowserInputEvent[]) => {
     liveRef.current?.sendInput(events);
   }, []);
   const retry = useCallback(() => liveRef.current?.retry(), []);
+  const nextCopied = useCallback(() => nextCopy(copies), []);
   return {
     frame,
     unavailable,
@@ -549,6 +603,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
     handoff,
     hidden,
     sendInput,
+    nextCopied,
     retry,
     online,
     lost,
@@ -565,6 +620,7 @@ const KEY_SLOP = { top: 5, bottom: 5 };
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
+  link: { textDecorationLine: "underline" },
   hintRow: { position: "absolute", top: 8, left: 8, right: 8, alignItems: "center" },
   hint: { maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   medium: { fontWeight: "500" },

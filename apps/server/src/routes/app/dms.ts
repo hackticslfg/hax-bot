@@ -1,4 +1,4 @@
-import { dmReads, listDms, markChannelRead, openDm, setChannelMuted } from "@agenteschat/engine";
+import { dmReads, listDms, markChannelRead, markChannelUnread, openDm, setChannelMuted } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AppDeps,
@@ -92,7 +92,7 @@ export function dmRoutes(deps: AppDeps) {
       security,
       summary: "Open (or create) a direct conversation with a person or an agent",
       description:
-        "`dm`: the conversation as `GET …/dms` lists it, so an app shows it there without asking again; none while it isn't in that list yet (an empty one the other person opened). While the workspace is being deleted, a conversation it has opens as it is and a new one is refused (`org.deleting`).",
+        "`dm`: the conversation as `GET …/dms` lists it, so an app shows it there without asking again; none while it isn't in that list yet (an empty one the other person opened). While the workspace is being deleted, a conversation it has opens as it is and a new one is refused (`org.deleting`). A new one with an agent is refused with `audience.no_dm` (403) when the person's roles lack `dm_agents` (their right hand aside); one already there opens to read, and writing in it is refused the same way.",
       request: {
         params: OrgParams,
         body: body(z.union([z.object({ userId: z.string() }), z.object({ agentId: z.uuid() })])),
@@ -121,6 +121,25 @@ export function dmRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, channelId } = c.req.valid("param");
       await markChannelRead(db, c.get("user").id, orgId, channelId, new Date(), adapters.pubsub);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/channels/{channelId}/read",
+      tags,
+      security,
+      summary: "Mark a channel or DM unread from its newest message by someone else",
+      description:
+        "Members only. With nothing someone else wrote there, nothing changes. Your other devices hear `channel.read` with the new mark on your own topic.",
+      request: { params: OrgParams.extend({ channelId: z.uuid() }) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      await markChannelUnread(db, c.get("user").id, orgId, channelId, adapters.pubsub);
       return c.body(null, 204);
     },
   );

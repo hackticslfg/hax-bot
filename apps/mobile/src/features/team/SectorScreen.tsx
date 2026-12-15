@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
+  GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedHeader,
@@ -120,7 +121,7 @@ export function SectorScreen({ id }: { id: string }) {
             </GroupedList>
           </>
         ) : (
-          <LoadFailed onRetry={() => void groups.refetch()} />
+          <LoadFailed onRetry={() => void groups.refetch()} size="page" />
         )}
       </SettingsPage>
     );
@@ -163,7 +164,6 @@ export function SectorScreen({ id }: { id: string }) {
   return (
     <SettingsPage
       title={group.name}
-      subtitle={t("team.agents", { count: agents.length })}
       // A change on its way: the bar's spinner where Save was, the page locked under it.
       busy={action.isPending}
       locked={remove.pending}
@@ -171,15 +171,18 @@ export function SectorScreen({ id }: { id: string }) {
         ? { action: { label: t("common.save"), onPress: rename } }
         : {})}
     >
-      <GroupedHeader>{t("agentGroups.group")}</GroupedHeader>
+      <Gap />
       <GroupedList>
         {manages ? (
           <GroupedField label={t("agentGroups.nameLabel")}>
+            {/* The whole name in sight, wrapped: on one line a long one showed only its end. */}
             <TextInput
               value={name ?? group.name}
               onChangeText={setName}
               maxLength={NAME_MAX}
               autoCapitalize="words"
+              multiline
+              submitBehavior="blurAndSubmit"
               returnKeyType="done"
               onSubmitEditing={rename}
               accessibilityLabel={t("agentGroups.nameLabel")}
@@ -209,8 +212,9 @@ export function SectorScreen({ id }: { id: string }) {
           return (
             <GroupedRow
               key={a.id}
-              leading={<AgentFace agentId={a.id} size={36} live={false} />}
+              leading={<AgentFace agentId={a.id} size={GROUPED_ROW.lead} live={false} />}
               label={a.name}
+              labelLines={2}
               {...(does ? { sub: does } : {})}
               chevron
               onPress={() => router.push(`/agent/${a.id}`)}

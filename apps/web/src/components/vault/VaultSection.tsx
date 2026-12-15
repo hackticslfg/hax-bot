@@ -3,14 +3,14 @@ import { useVault } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
+  BulkBar,
   Button,
   Checkbox,
   EmptyState,
   Icon,
   List,
-  Menu,
   MenuItem,
-  PageHeader,
+  MoreMenu,
   SearchField,
   Segmented,
   Select,
@@ -19,11 +19,13 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingList } from "@/components/Loading";
+import { PersonalLock } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
-import { SelectionBar } from "@/components/SelectionBar";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useToast } from "@/lib/toast";
+import { workArea } from "@/lib/work-area";
 import { hostOf, matchesQuery, sortItems } from "./lib";
 import { AgentFaces } from "./VaultAccess";
 import { VaultBulkAccessDialog, VaultBulkDeleteDialog } from "./VaultBulk";
@@ -96,28 +98,33 @@ function VaultRow({ item, onOpen, picked }: { item: VaultItem; onOpen: () => voi
   const id = useId();
   const body = (
     <>
-      <VaultTile kind={item.kind} />
+      <VaultTile kind={item.kind} website={item.website} />
       <span className="vlt-row__text">
         <span className="vlt-row__name">
-          <span className="vlt-row__title">{item.title}</span>
+          <span className="vlt-row__title" title={item.title}>
+            {item.title}
+          </span>
           <ItemChips item={item} />
         </span>
         <Subtitle item={item} />
       </span>
-      <span className="vlt-row__who">
-        {agents ? (
-          <>
-            <AgentFaces access={item.access} />
-            <span>{agents}</span>
-          </>
-        ) : (
-          <span className="vlt-row__none">{t("vault.access.noAgents")}</span>
-        )}
-      </span>
-      <span className="vlt-row__used">
-        {item.lastUsedAt
-          ? t("vault.row.used", { when: relativeTime(t, i18n.language, item.lastUsedAt) })
-          : t("vault.row.never")}
+      {/* Who may use it and when it was last used: two columns of the list, or one line under the name when narrow. */}
+      <span className="vlt-row__meta">
+        <span className="vlt-row__who">
+          {agents ? (
+            <>
+              <AgentFaces access={item.access} />
+              <span>{agents}</span>
+            </>
+          ) : (
+            <span className="vlt-row__none">{t("vault.access.noAgents")}</span>
+          )}
+        </span>
+        <span className="vlt-row__used">
+          {item.lastUsedAt
+            ? t("vault.row.used", { when: relativeTime(t, i18n.language, item.lastUsedAt) })
+            : t("vault.row.never")}
+        </span>
       </span>
     </>
   );
@@ -250,61 +257,47 @@ export function VaultSection() {
   };
 
   return (
-    <div className="vlt">
-      <PageHeader
-        level={2}
-        title={t("settings.section.vault")}
-        meta={t("settings.sectionText.vault")}
-        actions={
-          <>
-            {/* Two things come from a file: a passwords export (logins) and a .env (keys). */}
-            <Menu
-              align="end"
-              label={t("vault.import.open")}
-              trigger={<Button icon="upload">{t("vault.import.open")}</Button>}
-            >
-              <MenuItem icon="globe" onSelect={open("import")}>
-                {t("vault.import.title")}
-              </MenuItem>
-              <MenuItem icon="key" onSelect={open("env")}>
-                {t("vault.env.open")}
-              </MenuItem>
-            </Menu>
-            {/* The empty list takes over this button: one way in, in the middle of the page. */}
-            {!addsInList && (
-              <Button variant="primary" icon="plus" onClick={open("new")}>
-                {t("vault.new.open")}
-              </Button>
-            )}
-          </>
-        }
-      />
+    <div className="vlt ac-bulkbar-room">
+      <SettingsHeadActions>
+        {/* Two things come from a file: a passwords export (logins) and a .env (keys). */}
+        <MoreMenu plain>
+          <MenuItem icon="globe" onSelect={open("import")}>
+            {t("vault.import.title")}
+          </MenuItem>
+          <MenuItem icon="key" onSelect={open("env")}>
+            {t("vault.env.open")}
+          </MenuItem>
+        </MoreMenu>
+        {/* The empty list takes over this button: one way in, in the middle of the page. */}
+        {!addsInList && (
+          <Button variant="primary" icon="plus" onClick={open("new")}>
+            {t("vault.new.open")}
+          </Button>
+        )}
+      </SettingsHeadActions>
       {vault.isPending ? (
         <LoadingList count={4} trailing />
       ) : vault.isError || !data ? (
         <ErrorState error={vault.error} onRetry={() => void vault.refetch()} />
       ) : (
         <div className="vlt-body">
-          <Segmented<Tab>
-            label={t("vault.tab.label")}
-            value={current}
-            onValueChange={pickTab}
-            options={[
-              { value: "team", label: teamTab, count: team.length },
-              { value: "personal", label: t("vault.tab.personal"), count: personal.length },
-              { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
-            ]}
-          />
+          <div className="owner-tabs">
+            <Segmented<Tab>
+              label={t("vault.tab.label")}
+              value={current}
+              onValueChange={pickTab}
+              options={[
+                { value: "team", label: teamTab, count: team.length },
+                { value: "personal", label: t("vault.tab.personal"), count: personal.length },
+                { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
+              ]}
+            />
+            {current === "personal" && personal.length > 0 && <PersonalLock text={t("vault.list.personalNote")} />}
+          </div>
           {current === "connections" ? (
             <VaultConnections overview={data} />
           ) : (
             <>
-              {current === "personal" && personal.length > 0 && (
-                <p className="vlt-tabnote ac-iconline">
-                  <Icon name="lock" size={14} />
-                  <span>{t("vault.list.personalNote")}</span>
-                </p>
-              )}
               {inTab.length > 0 && (
                 <Toolbar
                   search={
@@ -350,18 +343,17 @@ export function VaultSection() {
               )}
               {list()}
               {picked && (
-                <SelectionBar label={t("vault.bulk.selection")}>
-                  <span className="drive-selbar__count">{t("vault.bulk.selected", { count: chosen.length })}</span>
-                  {chosen.length < shown.length && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon="checks"
-                      onClick={() => setPicked(new Set(shown.map((i) => i.id)))}
-                    >
-                      <span className="drive-selbar__label">{t("vault.bulk.selectAll", { count: shown.length })}</span>
-                    </Button>
-                  )}
+                <BulkBar
+                  label={t("vault.bulk.selection")}
+                  count={t("vault.bulk.selected", { count: chosen.length })}
+                  selectAll={{
+                    label: t("vault.bulk.selectAll", { count: shown.length }),
+                    checked: chosen.length === 0 ? false : chosen.length < shown.length ? "indeterminate" : true,
+                    onToggle: () => setPicked(new Set(chosen.length < shown.length ? shown.map((i) => i.id) : [])),
+                  }}
+                  clear={{ label: t("vault.bulk.clear"), onClear: () => setPicked(null) }}
+                  container={workArea()}
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -369,29 +361,19 @@ export function VaultSection() {
                     disabled={chosen.length === 0}
                     onClick={() => setBulk("access")}
                   >
-                    <span className="drive-selbar__label">{t("vault.bulk.access")}</span>
+                    {t("vault.bulk.access")}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     icon="trash"
-                    className="drive-selbar__danger"
+                    className="ac-btn--danger"
                     disabled={chosen.length === 0}
                     onClick={() => setBulk("delete")}
                   >
-                    <span className="drive-selbar__label">{t("vault.bulk.delete")}</span>
+                    {t("vault.bulk.delete")}
                   </Button>
-                  <span className="drive-selbar__sep" aria-hidden="true" />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="close"
-                    aria-label={t("vault.bulk.clear")}
-                    title={t("vault.bulk.clear")}
-                    onClick={() => setPicked(null)}
-                  />
-                </SelectionBar>
+                </BulkBar>
               )}
             </>
           )}

@@ -47,6 +47,14 @@ describe("the engine's tools and the words for them", () => {
     expect([...kinds].filter((k) => !(k in activity) || !(k in work.step))).toEqual([]);
   });
 
+  test("board and wiki lookups read locally, and a public link asks for approval", () => {
+    for (const prefix of ["", "mcp__agentes__"]) {
+      expect(toolActivity(`${prefix}list_issue_columns`)).toEqual({ kind: "readingIssues" });
+      expect(toolActivity(`${prefix}list_wiki_pages`)).toEqual({ kind: "readingWiki" });
+      expect(toolActivity(`${prefix}request_public_link`)).toEqual({ kind: "requestingApproval" });
+    }
+  });
+
   test("the line before slow work (`say_now`, ADR 0207) is found and reads as posting a message", () => {
     expect(tools).toContain("say_now");
     expect(toolActivity("say_now")).toEqual({ kind: "postingMessage" });

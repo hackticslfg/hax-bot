@@ -1,4 +1,4 @@
-import { type LiveConsult, type RunConsultation, typingIn } from "@agenteschat/client";
+import { type LiveConsult, type RunConsultation, TYPING_LINGER_MS, typingIn } from "@agenteschat/client";
 import { consultDetails, lineStep } from "@agenteschat/client/lib/activity";
 import { handoffAsk } from "@agenteschat/client/lib/agent-work";
 import { type ComponentProps, createContext, memo, useContext, useMemo, useSyncExternalStore } from "react";
@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { LivePause } from "@/agent/live";
 import { usePresenceOf } from "../../status/hooks";
 import { AskBar } from "../asks";
-import { WorkingLine } from "../LiveRows";
+import { TypingLine, WorkingLine } from "../LiveRows";
 import { type LiveTyping, useLiveTyping } from "../live";
 import { ReturnLine, useReturnsHere } from "../Returns";
 import type { ValueStore } from "./hooks";
@@ -48,37 +48,47 @@ export const LineAskBar = memo(function LineAskBar({
 });
 
 /**
- * Who works and who types here (`WorkingLine`): the conversation's last line, or above the composer while there is no
- * conversation yet. On its own: someone typing and the workspace's presence redraw this line, never the conversation.
+ * Who works here (`WorkingLine`): the conversation's last line, or above the composer while there is no conversation
+ * yet. On its own: the workspace's presence redraws this line, never the conversation.
  */
 export const LiveWorkingLine = memo(function LiveWorkingLine({
   consults,
   consultData,
-  typing,
-  meId,
-  threadId,
   ...line
-}: Omit<ComponentProps<typeof WorkingLine>, "consults" | "typing"> & {
+}: Omit<ComponentProps<typeof WorkingLine>, "consults"> & {
   consults: LiveConsult[];
   consultData: RunConsultation[] | undefined;
-  typing: LiveTyping;
-  meId: string | null;
-  threadId: string | null;
 }) {
   const lineConsults = useLineConsults(consults, consultData);
-  // Who is typing here, in this conversation or this thread (never me), as on the web; who stopped leaves on time.
-  const typingNow = useLiveTyping(typing);
-  const typers = useMemo(
-    () => typingIn(typingNow, typing.channelId, Date.now(), meId ?? undefined, threadId),
-    [typingNow, typing.channelId, meId, threadId],
-  );
   // At the list's end, out of sight while the person reads more than a screen above it: its faces and rings hold still.
   const away = useFooterAway();
   return (
     <LivePause paused={away}>
-      <WorkingLine {...line} consults={lineConsults} typing={typers} />
+      <WorkingLine {...line} consults={lineConsults} />
     </LivePause>
   );
+});
+
+/**
+ * Who types or records here, in this conversation or this thread (never me), as on the web: the line above the
+ * composer (`TypingLine`), apart from the agents' working line. On its own: someone typing redraws this line alone.
+ * Someone stays `TYPING_LINGER_MS` past their last frame, so a pause doesn't make it blink; their message ends it.
+ */
+export const LiveTypingLine = memo(function LiveTypingLine({
+  typing,
+  meId,
+  threadId,
+}: {
+  typing: LiveTyping;
+  meId: string | null;
+  threadId: string | null;
+}) {
+  const typingNow = useLiveTyping(typing);
+  const typers = useMemo(
+    () => typingIn(typingNow, typing.channelId, Date.now() - TYPING_LINGER_MS, meId ?? undefined, threadId),
+    [typingNow, typing.channelId, meId, threadId],
+  );
+  return <TypingLine typing={typers} />;
 });
 
 export type WorkLine = ComponentProps<typeof LiveWorkingLine>;

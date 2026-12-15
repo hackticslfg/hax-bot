@@ -3,16 +3,17 @@ import { ICONS } from "./icons.data";
 import { MATERIAL_VIEWBOX, materialTabPathOf } from "./icons.material";
 
 /**
- * The tab bar's own glyphs (Conversas, Threads, Agentes, Atividade, Buscar) as SVG documents, in two states:
+ * The tab bar's own glyphs (Conversas, Drive, Agentes, Caixa, Buscar) as SVG documents, in two states:
  * outline (unselected) and filled (selected). They are template images: one opaque color, and the
  * native tab bar tints them by state. 24×24 viewBox, stroke 1.7 with round caps, the line icons'
- * geometry; Threads is a message with a reply branching off it; Agentes is our agent (the engine's body with
- * the cut bottom-left corner and two pill eyes); Buscar is the line icons' magnifier, bolder when selected
- * (a filled lens reads as a dot, so it never fills, like the system's search tab).
+ * geometry; Drive is the line icons' folder (`drive`), solid when selected; Agentes is our agent (the engine's body
+ * with the cut bottom-left corner and two pill eyes); Buscar is the line icons' magnifier, bolder when selected
+ * (a filled lens reads as a dot, so it never fills, like the system's search tab). Android draws Google's symbol
+ * where it has one (`TAB_MATERIAL`), iOS the system's (`TABS[].sf`); these stay for Agentes and wherever neither is.
  * Pure: `tabIcons.ts` rasterizes them with Skia.
  */
 
-export const TAB_GLYPHS = ["chats", "threads", "agents", "activity", "search"] as const;
+export const TAB_GLYPHS = ["chats", "drive", "agents", "activity", "search"] as const;
 export type TabGlyph = (typeof TAB_GLYPHS)[number];
 
 /** A glyph and its state, as one name (the icon "family" of the tab bar takes a single name). */
@@ -31,32 +32,17 @@ export function parseTabGlyphKey(key: string): { glyph: TabGlyph; selected: bool
 const STROKE = 1.7;
 const f = (n: number) => Number(n.toFixed(3));
 
-function pathD(name: "chat" | "bell", index = 0): string {
+function pathD(name: "chat" | "bell" | "drive", index = 0): string {
   const shape = ICONS[name][index];
   if (shape?.t !== "path") throw new Error(`icon ${name} has no path ${index}`);
   return shape.d;
 }
 
-const line = (d: string, color: string) =>
-  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const line = (d: string, color: string, width = STROKE) =>
+  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
 /** Filled and stroked with the same color: the solid shape keeps the outline's outer edge. */
 const solid = (d: string, color: string) =>
   `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
-
-/**
- * Threads: a message (top left), a line branching down from it, and the reply it leads to (bottom right).
- * The two bubbles fill when selected; the branch stays a line.
- */
-const THREAD_MESSAGE =
-  "M6 3.5h7A2.5 2.5 0 0 1 15.5 6v2A2.5 2.5 0 0 1 13 10.5H6A2.5 2.5 0 0 1 3.5 8V6A2.5 2.5 0 0 1 6 3.5Z";
-const THREAD_BRANCH = "M7 10.5v4.25a2.5 2.5 0 0 0 2.5 2.5";
-const THREAD_REPLY =
-  "M12 14h6a2.5 2.5 0 0 1 2.5 2.5V18a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 9.5 18v-1.5A2.5 2.5 0 0 1 12 14Z";
-
-function threadsGlyph(selected: boolean, color: string): string {
-  const bubble = selected ? solid : line;
-  return `${bubble(THREAD_MESSAGE, color)}${line(THREAD_BRANCH, color)}${bubble(THREAD_REPLY, color)}`;
-}
 
 /** A vertical pill (an eye) as a closed path. */
 function pill(cx: number, cy: number, w: number, h: number): string {
@@ -73,9 +59,15 @@ function pill(cx: number, cy: number, w: number, h: number): string {
   ].join("");
 }
 
-/** Body side and origin of the agent glyph in the 24 grid (the stroke's center line). */
-const AGENT_SIDE = 15.4;
-const AGENT_AT = (24 - AGENT_SIDE) / 2;
+/**
+ * The agent glyph in the 24 grid: its stroke, its body's side (the stroke's center line) and its eyes' least widths
+ * (outline, filled), legible at 24. Ours beside our line icons (1.7). Beside Google's symbols on Android it takes their
+ * weight: a 2dp stroke and an 18dp body, inside the symbols' 20dp live area (Material's system icons).
+ */
+const AGENT = {
+  ours: { stroke: STROKE, side: 15.4, eyes: [1.8, 2.1] },
+  material: { stroke: 2, side: 16, eyes: [2.1, 2.4] },
+} as const;
 
 /** The agent's two eyes for a body at `at` with side `side`; never thinner than `minW` (legible at 24pt). */
 function agentEyes(at: number, side: number, minW: number): string {
@@ -86,16 +78,18 @@ function agentEyes(at: number, side: number, minW: number): string {
   return EYE_X.map((x) => pill(at + x * side, cy, w, h)).join("");
 }
 
-function agentGlyph(selected: boolean, color: string): string {
+function agentGlyph(selected: boolean, color: string, material: boolean): string {
+  const { stroke, side, eyes } = material ? AGENT.material : AGENT.ours;
+  const at = (24 - side) / 2;
   if (!selected) {
     // The outline body, the eyes filled.
-    return `${line(bodyPath(AGENT_AT, AGENT_AT, AGENT_SIDE), color)}<path d="${agentEyes(AGENT_AT, AGENT_SIDE, 1.8)}" fill="${color}"/>`;
+    return `${line(bodyPath(at, at, side), color, stroke)}<path d="${agentEyes(at, side, eyes[0])}" fill="${color}"/>`;
   }
   // The solid body out to the outline's outer edge, the eyes cut out (even-odd), so the bar's tint
   // shows a filled agent with see-through eyes.
-  const at = AGENT_AT - STROKE / 2;
-  const side = AGENT_SIDE + STROKE;
-  return `<path d="${bodyPath(at, at, side)}${agentEyes(at, side, 2.1)}" fill="${color}" fill-rule="evenodd"/>`;
+  const outer = at - stroke / 2;
+  const whole = side + stroke;
+  return `<path d="${bodyPath(outer, outer, whole)}${agentEyes(outer, whole, eyes[1])}" fill="${color}" fill-rule="evenodd"/>`;
 }
 
 /** Buscar: the magnifier of the line icons (`search`), with a heavier stroke when selected. */
@@ -108,7 +102,8 @@ const SEARCH_SELECTED_STROKE = 2.3;
 
 /**
  * The SVG document of a tab glyph in a state, drawn in `color` (any opaque color: it is a template). With `material`
- * (Android), Google's symbol where it has one (`TAB_MATERIAL`): outline, filled when selected; Agentes keeps ours.
+ * (Android), Google's symbol where it has one (`TAB_MATERIAL`: Caixa is the inbox): outline, filled when selected;
+ * Agentes keeps ours, at the symbols' weight.
  */
 export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000", material = false): string {
   const symbol = material ? materialTabPathOf(glyph, selected) : null;
@@ -122,11 +117,12 @@ export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000
     case "activity":
       body = `${selected ? solid(pathD("bell"), color) : line(pathD("bell"), color)}${line(pathD("bell", 1), color)}`;
       break;
-    case "threads":
-      body = threadsGlyph(selected, color);
+    case "drive":
+      // The line icons' folder, its tab on the back: solid out to the outline's edge when selected.
+      body = selected ? solid(pathD("drive"), color) : line(pathD("drive"), color);
       break;
     case "agents":
-      body = agentGlyph(selected, color);
+      body = agentGlyph(selected, color, material);
       break;
     case "search":
       body = searchGlyph(selected, color);

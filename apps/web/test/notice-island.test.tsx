@@ -11,8 +11,8 @@ import { notification } from "./fakes/notifications";
 import { renderApp, settle } from "./render";
 
 afterEach(() => {
-  island.putAway();
   cleanup();
+  island.clear();
 });
 
 const reply = notification({
@@ -103,7 +103,7 @@ test("the island is centered on the window, not the work area beside the sidebar
   expect(last(".ni-wrap", "justify-content")).toBe("center");
 });
 
-test("in a conversation the island sits under its header, never over the header's tabs", async () => {
+test("a fresh overlay starts at the window's top, a lasting reminder leaves the header available", async () => {
   const rect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     return this.classList.contains("channel__header")
@@ -115,11 +115,141 @@ test("in a conversation the island sits under its header, never over the header'
     await act(async () => island.arrive(reply));
     await settle(3);
     const wrap = document.querySelector(".ni-wrap") as HTMLElement;
+    expect(wrap.style.getPropertyValue("--ni-head")).toBe("");
+    await act(async () => {
+      island.arrive(question);
+      island.putAway();
+    });
+    await settle();
     expect(wrap.style.getPropertyValue("--ni-head")).toBe("65px");
   } finally {
     HTMLElement.prototype.getBoundingClientRect = rect;
   }
-  const css = topLevel(await builtCss("src/styles.css", "src/components/notice-island.css"));
-  const tops = declarations(css, ".ni-wrap").filter(([p]) => p === "top");
-  expect(tops.at(-1)?.[1]).toBe("calc(var(--ni-head,2px) + var(--space-2))");
+});
+
+async function showNotice(api = createFakeApi(seedState()), notice = reply) {
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await act(async () => island.arrive(notice));
+  await settle();
+  return within(document.querySelector(".ni") as HTMLElement);
+}
+
+test("keyboard users can cancel a reply, return to their draft and close the overlay with Escape", async () => {
+  const overlay = await showNotice();
+  const summary = overlay.getByRole("button", { name: "Ver notificações" });
+  act(() => summary.focus());
+  fireEvent.click(summary, { detail: 0 });
+  expect(document.activeElement).toBe(overlay.getByRole("region"));
+  fireEvent.click(overlay.getByRole("button", { name: "Responder" }));
+  const input = overlay.getByRole("textbox");
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: "Vou conferir." } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(overlay.queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(overlay.getByRole("button", { name: "Responder" }));
+  fireEvent.click(overlay.getByRole("button", { name: "Responder" }));
+  expect((overlay.getByRole("textbox") as HTMLInputElement).value).toBe("Vou conferir.");
+  fireEvent.click(overlay.getByRole("button", { name: "Cancelar" }));
+  const respond = overlay.getByRole("button", { name: "Responder" });
+  expect(document.activeElement).toBe(respond);
+  fireEvent.keyDown(respond, { key: "Escape" });
+  expect(document.activeElement).toBe(overlay.getByRole("button", { name: "Ver notificações" }));
+  expect(overlay.queryByRole("region")).toBeNull();
+});
+
+test("a reply in flight keeps its words, prevents a second send and restores editing on failure", async () => {
+  const api = createFakeApi(seedState());
+  let fail = () => {};
+  let posts = 0;
+  api.chat.post = () => {
+    posts++;
+    return new Promise((_, reject) => {
+      fail = () => reject(new Error("Offline"));
+    });
+  };
+  const overlay = await showNotice(api);
+  fireEvent.click(overlay.getByRole("button", { name: "Ver notificações" }));
+  fireEvent.click(overlay.getByRole("button", { name: "Responder" }));
+  const field = overlay.getByRole("textbox") as HTMLInputElement;
+  const send = overlay.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  fireEvent.change(field, { target: { value: "Vou conferir." } });
+  fireEvent.click(send);
+  await settle();
+  expect(field.closest("fieldset[disabled]")).toBeTruthy();
+  expect(send.disabled).toBe(true);
+  expect(send.getAttribute("aria-busy")).toBe("true");
+  fireEvent.submit(field.form as HTMLFormElement);
+  await settle();
+  expect(posts).toBe(1);
+  await act(async () => fail());
+  await settle();
+  expect(overlay.getByRole("alert").textContent).toBe("Não foi. Tente de novo.");
+  expect(field.value).toBe("Vou conferir.");
+  expect(field.closest("fieldset[disabled]")).toBeNull();
+  expect(send.disabled).toBe(false);
+});
+
+const question = notification({
+  ...reply,
+  kind: "agent_question",
+  waiting: true,
+  source: { ...reply.source, questionId: "q1" },
+  latest: { text: "Posso publicar?", suggestions: ["Sim", "Depois"] },
+});
+
+test("a question shows one answer per row, including a free answer, and accepts its number key", async () => {
+  const api = createFakeApi(seedState());
+  const picks: unknown[] = [];
+  api.questions.answer = async (_orgId, _id, answer) => {
+    picks.push(answer);
+    throw new Error("Offline");
+  };
+  const overlay = await showNotice(api, question);
+  fireEvent.click(overlay.getByRole("button", { name: "Ver notificações" }));
+  const other = overlay.getByRole("button", { name: "Outra resposta" });
+  const list = within(other.closest("ul") as HTMLElement);
+  expect(list.getAllByRole("listitem")).toHaveLength(3);
+  expect(list.getByRole("button", { name: "Sim" })).toBeTruthy();
+  expect(list.getByRole("button", { name: "Depois" })).toBeTruthy();
+  expect(overlay.queryByRole("link", { name: "Ver todas" })).toBeNull();
+  fireEvent.click(other);
+  const field = overlay.getByRole("textbox");
+  fireEvent.keyDown(field, { key: "2" });
+  expect(picks).toEqual([]);
+  fireEvent.keyDown(field, { key: "Escape" });
+  const back = overlay.getByRole("button", { name: "Outra resposta" });
+  expect(document.activeElement).toBe(back);
+  fireEvent.keyDown(back, { key: "2" });
+  await settle();
+  expect(picks).toEqual([{ choice: "Depois" }]);
+  expect(overlay.getByRole("alert")).toBeTruthy();
+});
+
+test("the first dismissal of a question leaves a reminder and the second puts it away", async () => {
+  const overlay = await showNotice(undefined, question);
+  const expand = () => fireEvent.click(overlay.getByRole("button", { name: "Ver notificações" }));
+  const dismiss = () => fireEvent.click(overlay.getByRole("button", { name: "Dispensar" }));
+  expand();
+  expect(overlay.getByRole("button", { name: "Depois" })).toBeTruthy();
+  dismiss();
+  expect(overlay.queryByRole("region")).toBeNull();
+  expect(island.get().items[0]?.small).toBe(true);
+  expand();
+  dismiss();
+  expect(island.get().items).toHaveLength(0);
+});
+
+test("tabbing past the expanded overlay returns to the conversation", async () => {
+  const overlay = await showNotice();
+  const outside = document.querySelector<HTMLButtonElement>(".channel__header button");
+  if (!outside) throw new Error("Missing conversation header");
+  const summary = overlay.getByRole("button", { name: "Ver notificações", description: /Ada respondeu/ });
+  fireEvent.click(summary, { detail: 0 });
+  const action = overlay.getByRole("button", { name: "Responder" });
+  act(() => action.focus());
+  act(() => outside.focus());
+  expect(document.activeElement).toBe(outside);
+  expect(overlay.queryByRole("region")).toBeNull();
+  expect(overlay.getByRole("button", { name: "Ver notificações" })).toBeTruthy();
 });

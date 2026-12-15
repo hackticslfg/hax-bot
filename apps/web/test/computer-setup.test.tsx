@@ -347,10 +347,6 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(screen().queryByRole("region", { name: "Computador da Acme" })).toBeNull();
     const first = document.querySelector(".dv-row") as HTMLElement;
     expect(first.querySelector(".dv-row__name")?.textContent).toBe("Computador da Acme");
-    const words = document.body.textContent ?? "";
-    expect(words).toContain(
-      "Onde seus agentes trabalham: o computador do workspace e os dispositivos que as pessoas conectam.",
-    );
     expect(screen().queryByRole("region", { name: "Qual computador cada agente usa" })).toBeNull();
 
     // Its page: its name, size and agents, Open beside each; no system, folder, Remove or "Para liberar mais".
@@ -608,7 +604,9 @@ describe("a computer connected in system mode (each agent its own user)", () => 
 
     // A Mac keeps the app first, the terminal as the way without it.
     const onMac = await page(mac.id);
-    expect(onMac).toContain("abra o app do agentes.chat nele (Preferências → Pastas).");
+    expect(onMac).toContain(
+      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas).",
+    );
     expect(onMac).toContain("Sem o app lá? Use o Terminal");
   });
 });
@@ -647,16 +645,9 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     for (const line of led) expect((line.firstElementChild as HTMLElement).style.width).toBe("14px");
   });
 
-  test("the steps' bar ends as far from the right as it starts from the left: setup's well and Settings' card", async () => {
+  test("the steps' bar ends as far from the right as it starts from the left: the AI panel's well and Settings' card", async () => {
     const layout = await sheet("../src/layout.css");
-    // Setup's well: its icons hang in its 14 px, the bar and the words start 22 px further in, and end as far from its
-    // right edge; the AI panel's well is as far in on both sides.
-    const well = layout
-      .split("\n.onb__wait {")
-      .slice(1)
-      .map((block) => block.split("}")[0] ?? "")
-      .find((block) => block.includes("padding"));
-    expect(well).toContain("padding: 12px 36px 12px 14px");
+    // The AI panel's well is as far in on both sides.
     expect(rule(layout, ".ai-panel__wait")).toContain("padding: 12px 14px");
     // Settings' card: its padding on both sides, and the 22 px after the wait's lines too.
     expect(rule(layout, ".setup-card > :is(.setup-progress, .setup-eta, .setup-line)")).toContain("margin-right: 22px");

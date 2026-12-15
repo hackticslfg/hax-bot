@@ -18,6 +18,7 @@ import {
   createOrganization,
   deleteAccount,
   drainOutbox,
+  enableProductEvents,
   ForbiddenError,
   getMembership,
   inviteLink,
@@ -25,6 +26,8 @@ import {
   listMemberships,
   type MachineHub,
   OrgPausedError,
+  PRODUCT_EVENT_JOB,
+  type ProductEventPayload,
   postPersonMessage,
   type RouterStrategy,
   removeMember,
@@ -635,6 +638,34 @@ describe("billing hold", () => {
       { statusTo: "hold" },
       { statusTo: "active" },
     ]);
+  });
+
+  test("plan_started goes under the member who paid, else the first owner; never under someone not in it", async () => {
+    f = await setup();
+    enableProductEvents();
+    try {
+      const started = async () => {
+        const rows = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, PRODUCT_EVENT_JOB));
+        return rows.flatMap((r) => {
+          const payload = r.payload as unknown as ProductEventPayload;
+          return payload.items.filter((i) => i.event === "plan_started").map(() => payload.userId);
+        });
+      };
+      const admin = await addMember(f.db, f.org.id, "admin");
+      await billing("payment");
+      await setBillingHold({ db: f.db, pubsub: f.pubsub }, f.org.id, null, { payer: admin.id });
+      expect(await started()).toEqual([admin.id]);
+
+      // Another workspace, paid by an account that isn't one of its members: its first owner.
+      const other = await createOrganization(f.db, f.owner.id, { name: "Other" });
+      const otherHold = (hold: BillingHold | null, payer?: string) =>
+        setBillingHold({ db: f.db, pubsub: f.pubsub }, other.organization.id, hold, { payer });
+      await otherHold("payment");
+      await otherHold(null, admin.id);
+      expect(await started()).toEqual([admin.id, f.owner.id]);
+    } finally {
+      enableProductEvents(false);
+    }
   });
 
   test("never replaces nor lifts a hold set through the standing, shown or silent, or a suspension", async () => {

@@ -5,7 +5,20 @@ import { artifactPlace } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, relativeTime, whenAt } from "@agenteschat/client/lib/format";
 import type { Peer } from "@agenteschat/live/awareness";
-import { Button, cx, Icon, Menu, MenuItem, MenuSeparator, MenuSub, Skeleton, useDelayed } from "@agenteschat/ui";
+import {
+  Button,
+  CloseButton,
+  cx,
+  Icon,
+  MenuItem,
+  MenuSeparator,
+  MenuSub,
+  MoreMenu,
+  Skeleton,
+  TOUCH,
+  useDelayed,
+  useMatchMedia,
+} from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,6 +39,12 @@ const SAVING_AFTER_MS = 400;
 
 /** Kinds whose page carries its own title and meta row, Wiki style (a document, ADR 0200): only the top row here. */
 const TITLED_ON_THE_PAGE: ReadonlySet<string> = new Set(["document"]);
+
+/** The ways out of a file in the panel beside a conversation: open it on its own page (↗), or close it (×). */
+export interface LivePanelControls {
+  onClose: () => void;
+  onExpand: () => void;
+}
 
 /**
  * The live file's header (ADR 0196 §9, ADR 0199), the Wiki's top over a task's title: where the file lives
@@ -52,6 +71,7 @@ export function LiveHeader({
   onShortcuts,
   onDelete,
   onRequestEdit,
+  panel,
 }: {
   artifact: Artifact | null;
   kind: LiveKind | null;
@@ -72,6 +92,8 @@ export function LiveHeader({
   onDelete: () => void;
   /** Only viewing it (ADR 0202): Pedir para editar, beside Só leitura. */
   onRequestEdit?: () => void;
+  /** In the panel beside a conversation: ↗ and × after ⋯. */
+  panel?: LivePanelControls;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -97,6 +119,8 @@ export function LiveHeader({
   };
   const formats = kind ? downloads.formats(kind) : [];
   const shares = artifact?.inDrive !== false;
+  // A finger has no keys to press: the shortcuts aren't offered on a touch screen.
+  const keys = !useMatchMedia(TOUCH);
   // The header's right click (the desktop app's own menu when the person chose it): the file's actions, as ⋯ has them.
   const menu = (): MenuEntry[] =>
     artifact
@@ -105,7 +129,7 @@ export function LiveHeader({
           ...(shares
             ? ([
                 { kind: "item", id: "share", label: t("share.button"), icon: "personAdd", run: onShare },
-                { kind: "item", id: "link", label: t("live.shell.menu.copyLink"), icon: "link", run: onCopyLink },
+                { kind: "item", id: "link", label: t("publicLink.workspace"), icon: "link", run: onCopyLink },
               ] as const)
             : []),
           { kind: "item", id: "versions", label: t("live.shell.menu.versions"), icon: "clock", run: onVersions },
@@ -119,7 +143,17 @@ export function LiveHeader({
           },
           { kind: "item", id: "duplicate", label: t("live.shell.menu.duplicate"), icon: "copy", run: copy },
           { kind: "item", id: "drive", label: t("live.shell.menu.showInDrive"), icon: "drive", run: toDrive },
-          { kind: "item", id: "shortcuts", label: t("live.shell.menu.shortcuts"), icon: "keyboard", run: onShortcuts },
+          ...(keys
+            ? ([
+                {
+                  kind: "item",
+                  id: "shortcuts",
+                  label: t("live.shell.menu.shortcuts"),
+                  icon: "keyboard",
+                  run: onShortcuts,
+                },
+              ] as MenuEntry[])
+            : []),
           ...(artifact.canDelete
             ? ([
                 { kind: "separator" },
@@ -177,20 +211,7 @@ export function LiveHeader({
                   </Button>
                 ))}
               {talk}
-              <Menu
-                align="end"
-                label={t("live.shell.more")}
-                trigger={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="more"
-                    aria-label={t("live.shell.more")}
-                    title={t("live.shell.more")}
-                  />
-                }
-              >
+              <MoreMenu label={t("live.shell.more")}>
                 {compact && shares && (
                   <>
                     <MenuItem icon="personAdd" onSelect={onShare}>
@@ -216,7 +237,7 @@ export function LiveHeader({
                 </MenuItem>
                 {shares && (
                   <MenuItem icon="link" onSelect={onCopyLink}>
-                    {t("live.shell.menu.copyLink")}
+                    {t("publicLink.workspace")}
                   </MenuItem>
                 )}
                 <MenuItem icon="copy" disabled={duplicate.isPending} onSelect={copy}>
@@ -225,9 +246,11 @@ export function LiveHeader({
                 <MenuItem icon="drive" onSelect={toDrive}>
                   {t("live.shell.menu.showInDrive")}
                 </MenuItem>
-                <MenuItem icon="keyboard" onSelect={onShortcuts}>
-                  {t("live.shell.menu.shortcuts")}
-                </MenuItem>
+                {keys && (
+                  <MenuItem icon="keyboard" onSelect={onShortcuts}>
+                    {t("live.shell.menu.shortcuts")}
+                  </MenuItem>
+                )}
                 {artifact.canDelete && (
                   <>
                     <MenuSeparator />
@@ -236,7 +259,21 @@ export function LiveHeader({
                     </MenuItem>
                   </>
                 )}
-              </Menu>
+              </MoreMenu>
+            </>
+          )}
+          {panel && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                iconOnly
+                icon="external"
+                aria-label={t("contextMenu.openPage")}
+                title={t("contextMenu.openPage")}
+                onClick={panel.onExpand}
+              />
+              <CloseButton onClick={panel.onClose} />
             </>
           )}
         </div>

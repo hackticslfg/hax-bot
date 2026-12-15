@@ -38,8 +38,7 @@ export function ApprovalsLevelRow({ agent }: { agent: Agent }) {
   const title = t("approvalsLevel.title");
   const choose = async () => {
     const picked = await pickOne({
-      title,
-      note: t("approvalsLevel.lead", { name: agent.name }),
+      title: `${title} · ${agent.name}`,
       value: level,
       options,
     });
@@ -76,7 +75,7 @@ export function WorkspaceApprovalsRow() {
   const choose = async () => {
     const picked = await pickOne({
       title,
-      note: own > 0 ? t("approvalsLevel.ownAgents", { count: own }) : t("approvalsLevel.workspaceLead"),
+      ...(own > 0 ? { note: t("approvalsLevel.ownAgents", { count: own }) } : {}),
       value: level,
       options,
     });

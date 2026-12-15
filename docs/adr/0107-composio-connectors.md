@@ -21,7 +21,7 @@
 Each service appears once in the connectors store (Browse connectors), through the first way that works on this server (`connectorListing`, `presetWay`):
 
 1. Our own connector, when this server is set up for it (GitHub, and Sentry or Linear with their OAuth apps).
-2. The vendor's MCP server, when it connects today (a preset not marked `soon`).
+2. The vendor's MCP server, when it connects today (a preset not marked `soon`). One that takes only an app the workspace made there (`ownAppOnly`: Meta Ads) comes after Composio.
 3. Composio, when this server has `COMPOSIO_API_KEY`.
 4. "Em breve", for a `soon` preset that Composio doesn't serve here.
 5. Otherwise the service is listed as unavailable: `find_tools` says this server can't connect it, and the apps hide it (§9).
@@ -50,12 +50,13 @@ Google Drive first, then Composio's own popularity order (composio.dev/toolkits,
 | 14 | Dropbox (`dropbox`) | `dropbox` | Composio's Dropbox app | The `soon` preset's Composio way |
 | 15 | Square (`square`) | `square` | Composio's Square app | The `soon` preset's Composio way |
 
-- **Stay "Em breve":** RevenueCat and Mercado Pago, which Composio has no toolkit for, and Vercel, Meta Ads, Semrush and Gamma, which it connects only with a key the person pastes.
+- **Stay "Em breve":** RevenueCat and Mercado Pago, which Composio has no toolkit for, and Vercel, Semrush and Gamma, which it connects only with a key the person pastes (Meta Ads too until 2026-12-04, below).
 - **Left out:** X. Composio dropped its own X app, so X would take an X developer app of ours.
 - **Unchanged:** GitHub, the Gmail and Outlook mailboxes, IMAP mailboxes, and the presets that connect today. Composio has toolkits for many of them, and they stay on the vendor's MCP server.
 - **Google, one toolkit per app,** not Composio's Google Super: a smaller consent per service, and an admin can give an agent Calendar without Drive.
 - **Next, not now:** Zoom, Box, Trello, Excel, SharePoint, Google Slides and Tasks, and Outlook Calendar, each only if Composio's own app signs in to it. Pipedrive, Shopify and LinkedIn Ads need apps of our own, so they stay out.
 - **Social networks, added 2026-11-10** in a `social` category: Instagram, Facebook (Pages), LinkedIn, YouTube, Pinterest, Reddit and WhatsApp (Business), each on Composio's own app (its docs said "Composio-managed OAuth available" for each that day; WhatsApp also takes a key, never offered). Each lists only what that app can do: Instagram leaves out comments (the app lacks Meta's comment-management permission), LinkedIn posts as the signed-in member only (company pages need `r_organization_admin`, which LinkedIn refuses beside `w_member_social`), YouTube keeps to actions of 1 or 50 quota units on Composio's shared Google project, Reddit leaves out the inbox, wiki, moderation and votes (the app asks for none of them, and Reddit allows only votes a person casts), and WhatsApp sends but reads no incoming message (the Cloud API delivers those by webhook only). Uploads that take a file Composio holds stay out everywhere: the actions that fetch a public URL do it. Discord stays out: its actions are the app's own (commands, entitlements), and a person's sign-in can't post to channels.
+- **Meta Ads, added 2026-12-04:** Composio now signs in to it with its own Meta app (the `metaads` toolkit's `composio_managed_auth_schemes` is `["OAUTH2"]` that day, scopes `ads_read`, `ads_management` and `business_management`), so it meets §3. Meta's own server takes only an app the workspace made in Meta for Developers (ADR 0016's own client), which isn't one click, so the preset is `ownAppOnly`: with Composio here its Composio way goes first, and without Composio Meta's server with the admin's own app stays the way. This server's own Meta app (ADR 0170's native connector, `CONNECTOR_META_ADS_*`) still goes before both, and connections already made on Meta's server keep working. 20 actions: ad accounts, campaigns, ad sets, ads, creatives, results, leads, custom audiences, the Pages that can advertise and targeting search to read; an image upload from the Drive, creatives, new campaigns, ad sets and ads, campaign edits, an ad set's targeting, renames, turning one on or off, and deletes. Composio's create and edit actions take a `status` and a budget, where the native connector creates paused, so creating campaigns, ad sets and ads, editing a campaign and setting a status are in `ask`; deleting asks by its words.
 - **Canva, added 2026-11-22:** its preset connected on Canva's own MCP server until then, but that server registers any client and then refuses the sign-in of one whose redirect URI Canva hasn't listed ("Invalid redirect URI." at `/authorize`). The preset is `soon` with a Composio way on Composio's own Canva app (toolkit `canva`): designs, pages, folders and brand templates to read, new designs, exports, resizes, autofill from a brand template, images uploaded by their address, and comments. Deleting assets and folders stays out, as do uploads from a file.
 
 ### 3. A Composio way on a preset
@@ -90,7 +91,7 @@ A Composio connection is a server connected by address: a `connector_connections
 6. **Several accounts.** "Adicionar outra conta" runs the same flow and ADR 0099 decides: a new row "Google Drive (ana@acme.com)" or "Google Drive 2", tools `google_drive_2_…`, starting with no agent. The same account again only swaps in the new Composio account (`same_account`), and the one it replaces is deleted there.
 7. **Reconectar** runs the same flow with `connectionId`: the row keeps its name, tools and grants and gets the new Composio account. Another account is refused (409 `connector.other_account`) when the entry can tell, and that sign-in is deleted at Composio. The replaced account is deleted at Composio without revoking (§8).
 
-`connected.ts` shows no host for a Composio account (`viaComposio`: `backend.composio.dev` means nothing to people), the phone's account screen says "Pela Composio" where it showed a server's address, and both catalogs say "Pela Composio" in how a service connects.
+`connected.ts` shows no host for a Composio account (`viaComposio`: `backend.composio.dev` means nothing to people), the phone's account screen shows the service's category where it showed a server's address, and both catalogs say a Composio service connects in one click. Composio's name shows only where its page is about to open (step 2 above): no label, subtitle or "how it connects" line names it, since it tells the person nothing they act on.
 
 ### 5. Tools
 
@@ -175,6 +176,6 @@ Composio bills each tool call to our project, and its limits are per project, sh
 - Composio sees what agents read and write in those services. The privacy policy, SELF_HOSTING.md and README.md say which services go through it. Consent screens say "Composio". Microsoft tenants may need an admin's consent, and a Slack workspace that allows only Marketplace apps shows a warning.
 - Provider quotas on Composio's own apps are shared by all of Composio's customers.
 - Composio's prices changed at least twice since July 2026: check them before setting ours.
-- An action Composio renames in a new version arrives, after the version moves, as a new tool waiting in "Precisam da sua decisão", like a preset's new tool.
+- An action Composio renames in a new version arrives, after the version moves, as a new tool at its classified level, like a preset's new tool (ADR 0016 addendum of 2026-12-09).
 - A sign-in finished at Composio whose return never reached us stays there as an unused account; it is never stored here.
 - Tests run on PGlite with the fake Composio client (`mail-fake.ts` gains `listTools`, `executeTool` and `fetchFile`): `packages/engine/test/composio-connectors.test.ts`, the connector routes in `apps/server/test/connectors.test.ts`, the purge, the client's and the apps' pieces.

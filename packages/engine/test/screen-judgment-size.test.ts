@@ -1,16 +1,13 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   checkCondition,
   createFakeJudge,
   diffObservations,
   findInPage,
-  type Judge,
   type JudgeRequest,
   observeSnapshot,
   runPlan,
-  type ScreenJudgmentShadow,
   type ScreenSurface,
-  setScreenJudgments,
 } from "../src";
 
 /**
@@ -20,10 +17,6 @@ import {
  */
 
 const ids = { orgId: "o", agentId: "a", runId: "r" };
-
-// The smaller judgments are what most of this file is about; `SCREEN_JUDGMENTS` at the end covers the others.
-beforeEach(() => setScreenJudgments("small"));
-afterAll(() => setScreenJudgments("full"));
 
 /** A long order history: a header, 600 rows of past orders, then the checkout panel at the bottom. */
 function ordersPage(extra: { status?: string; total?: string } = {}) {
@@ -299,115 +292,175 @@ describe("finding in a page sends each line once", () => {
   });
 });
 
-describe("SCREEN_JUDGMENTS", () => {
-  const page = look(ordersPage());
-  /** Far enough down to be in a full check's 60k characters, and too far for a small one's 16k. */
-  const deep = "Order #10300 ";
+describe("a long page in more windows than are asked", () => {
+  /** 2,000 lines: 10 windows of 200. Seven hold some of the question's words, window 1 the fewest. */
+  const lines = Array.from({ length: 2000 }, (_, i) => `- paragraph: row ${i + 1} of the archive`);
+  const plant = (window: number, words: string) => {
+    lines[window * 200 + 17] = `- paragraph: ${words}`;
+  };
+  plant(1, "invoice");
+  plant(2, "invoice refund");
+  plant(4, "invoice refund amount");
+  plant(5, "invoice refund amount customer");
+  plant(7, "invoice refund amount customer march");
+  plant(8, "invoice refund amount customer march approved");
+  plant(9, "invoice refund amount customer");
+  const page = look(lines.join("\n"));
 
-  test("by default a check sends the page as it always did, and quoted words still go to the judge", async () => {
-    setScreenJudgments("full");
-    const judge = readingJudge(deep);
-    expect(await checkCondition({ judge, ...ids, condition: "the order history is shown", observation: page })).toEqual(
-      { met: true, p: 0.95 },
+  test("at most 6 windows go, the ones with the most of the question's words, and the answer says how much was searched", async () => {
+    const judge = createFakeJudge((kind, id) =>
+      kind !== "screen_find" ? undefined : id === "answers" ? 0.02 : "none",
     );
-    const text = sentText(judge.calls[0] as JudgeRequest);
-    expect(text.length).toBeGreaterThan(55_000);
-    expect((judge.calls[0] as JudgeRequest).state.screen).not.toHaveProperty("left_out");
-    await checkCondition({ judge, ...ids, condition: '"Cart total"', observation: page });
-    expect(judge.calls).toHaveLength(2);
-  });
-
-  test("by default a find's options are the lines themselves", async () => {
-    setScreenJudgments("full");
-    const judge = createFakeJudge(() => undefined);
-    await findInPage({ judge, ...ids, question: '"Cart total"', observation: page });
-    expect(judge.calls.length).toBeGreaterThan(0);
-    const criteria = ((judge.calls[0] as JudgeRequest).questions.where as { criteria: Record<string, string> })
-      .criteria;
-    expect(criteria.L2).toBe('- link "Northwind Supply" [ref=e1]');
-  });
-
-  test("small applies to the listed workspaces only", async () => {
-    setScreenJudgments("small", ["o"]);
-    const judge = readingJudge(deep);
-    expect(
-      (await checkCondition({ judge, ...ids, condition: "the order history is shown", observation: page })).met,
-    ).toBe(false);
-    expect(sentText(judge.calls[0] as JudgeRequest).length).toBeLessThanOrEqual(16_000);
-    const other = { ...ids, orgId: "another" };
-    expect(
-      (await checkCondition({ judge, ...other, condition: "the order history is shown", observation: page })).met,
-    ).toBe(true);
-    expect(sentText(judge.calls[1] as JudgeRequest).length).toBeGreaterThan(55_000);
-  });
-
-  test("shadow: the full check decides, both are recorded and logged, the page's text never is", async () => {
-    const lines: { level: string; message: string; data?: Record<string, unknown> }[] = [];
-    setScreenJudgments("shadow", ["o"], {
-      info: (message, data) => lines.push({ level: "info", message, data }),
-      warn: (message, data) => lines.push({ level: "warn", message, data }),
-    });
-    const reading = readingJudge(deep);
-    // A judge that reports tokens, as Jev and the small model do.
-    const judge: Judge = {
-      name: "counting",
-      ask: (r) => {
-        r.onUsage?.({ inputTokens: Math.ceil(size(r) / 4), outputTokens: 1 });
-        return reading.ask(r);
-      },
-    };
-    const shadow: ScreenJudgmentShadow[] = [];
-    const r = await checkCondition({
+    const found = await findInPage({
       judge,
       ...ids,
-      shadow,
-      condition: "the order history is shown",
+      question: "the approved March refund amount on the customer invoice",
       observation: page,
     });
-    expect(r).toEqual({ met: true, p: 0.95 });
-    expect(shadow).toHaveLength(1);
-    const [s] = shadow as [ScreenJudgmentShadow];
-    expect(s).toMatchObject({
-      kind: "screen_check",
-      agree: false,
-      full: { decision: true, p: 0.95, calls: 1 },
-      small: { decision: false, p: 0.05, calls: 1 },
+    expect(judge.calls).toHaveLength(6);
+    const first = judge.calls.map((c) => {
+      const criteria = (c.questions.where as { criteria: Record<string, string> }).criteria;
+      return Object.keys(criteria)[0];
     });
-    expect(s.small.chars).toBeLessThan(s.full.chars / 3);
-    expect(s.small.inputTokens).toBeLessThan(s.full.inputTokens as number);
-    expect(lines).toEqual([
-      { level: "warn", message: "screen judgment shadow", data: expect.objectContaining({ ...s, runId: "r" }) },
+    // Windows 2, 4, 5, 7, 8 and 9: window 1 (one word) and those with none stay out.
+    expect(first.sort((a, b) => Number(a?.slice(1)) - Number(b?.slice(1)))).toEqual([
+      "L401",
+      "L801",
+      "L1001",
+      "L1401",
+      "L1601",
+      "L1801",
     ]);
-    expect(JSON.stringify(lines)).not.toContain("Northwind");
-
-    // Words already on the screen: the small path needs no judgment, and the two agree.
-    await checkCondition({ judge, ...ids, shadow, condition: '"Cart total"', observation: page });
-    expect(shadow[1]).toMatchObject({ agree: true, small: { decision: true, calls: 0, chars: 0, inputTokens: null } });
-    expect(lines[1]?.level).toBe("info");
+    expect(found).toMatchObject({ answered: "no", searched: { lines: 1200, of: 2000 } });
   });
+});
 
-  test("shadow on a find and in a plan: the full answer is returned, every judgment recorded", async () => {
-    setScreenJudgments("shadow");
-    const judge = createFakeJudge((kind, id, state) => {
-      if (kind === "screen_check") return 0.95;
+describe("which windows of a long page are asked", () => {
+  /** 2,000 lines in 10 windows; the last one holds the answer. */
+  const pageWith = (row: (i: number) => string, filler: string, answer: string) => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `- paragraph: ${row(i)}`);
+    for (let w = 0; w < 9; w++) lines[w * 200 + 50] = `- paragraph: ${filler}`;
+    lines[1900] = `- paragraph: ${answer}`;
+    return look(lines.join("\n"));
+  };
+  const findingJudge = (answer: string) =>
+    createFakeJudge((kind, id, state) => {
       if (kind !== "screen_find") return undefined;
-      const hit = /^(L\d+): - paragraph: Cart total/m.exec((state.page as { lines: string }).lines)?.[1];
+      const hit = new RegExp(`^(L\\d+): - paragraph: ${answer}`, "m").exec(
+        (state.page as { lines: string }).lines,
+      )?.[1];
       if (id === "answers") return hit ? 0.95 : 0.02;
       return hit ? { choice: hit, probabilities: { [hit]: 0.9 } } : "none";
     });
-    const shadow: ScreenJudgmentShadow[] = [];
-    const found = await findInPage({ judge, ...ids, shadow, question: "the cart total", observation: page });
+
+  test("words on every window count for little: the one window with the rare words is asked", async () => {
+    const answer = "Order total 84.20 USD";
+    const page = pageWith((i) => `row ${i + 1} of the archive`, "what is this for? the guide says", answer);
+    const found = await findInPage({
+      judge: findingJudge(answer),
+      ...ids,
+      question: "what is the total for this order",
+      observation: page,
+    });
+    expect(found).toMatchObject({ answered: "yes", searched: { lines: 1200, of: 2000 } });
+    expect(found.text).toContain(answer);
+  });
+
+  test("a question in another script finds its window too", async () => {
+    const answer = "Итого к оплате 84,20 ₽";
+    const page = pageWith((i) => `строка ${i + 1} архива`, "раздел справки", answer);
+    const found = await findInPage({
+      judge: findingJudge(answer),
+      ...ids,
+      question: "итого к оплате",
+      observation: page,
+    });
     expect(found.answered).toBe("yes");
-    expect(shadow[0]).toMatchObject({ kind: "screen_find", agree: true, full: { decision: "yes" } });
+    expect(found.text).toContain(answer);
+  });
+});
+
+describe("a wait on a long page", () => {
+  test("what changed since the wait began reaches the judge, far from the condition's words", async () => {
+    const ready = ordersPage().replace(
+      '    - button "Place order"',
+      '    - paragraph: Your file is ready to download\n    - button "Place order"',
+    );
+    let n = 0;
     const surface: ScreenSurface = {
-      observe: async () => page,
+      observe: async () => look(n++ > 0 ? ready : ordersPage()),
       perform: async () => ({ ok: true, observation: null }),
     };
-    const report = await runPlan({ judge, ...ids, scope: "s", surface, shadow, now: fakeClock() }, [
-      { do: "wait", until: "the cart shows a total", seconds: 5 },
+    const judge = readingJudge("ready to download");
+    const report = await runPlan({ judge, ...ids, scope: "s", surface, now: fakeClock() }, [
+      { do: "wait", until: "the export finished", seconds: 30 },
     ]);
     expect(report.steps[0]?.status).toBe("done");
-    expect(shadow[1]).toMatchObject({ kind: "screen_check", agree: true });
+    expect(judge.calls).toHaveLength(2);
+  });
+
+  /** The orders page with `n` lines of a log filling in under it, and the export's status line once it's done. */
+  const logPage = (n: number, done: boolean) =>
+    [
+      ordersPage(),
+      ...Array.from(
+        { length: n },
+        (_, i) => `    - listitem: Sync log ${1000 + i}: shard ${i % 40} copied to cold storage`,
+      ),
+      ...(done ? ["    - status: Export finished, 4,812 rows"] : []),
+    ].join("\n");
+
+  test("on a busy page each look sends what changed since the judge's last one, so the answer isn't crowded out", async () => {
+    let n = 0;
+    const surface: ScreenSurface = {
+      observe: async () => {
+        const k = n++;
+        return look(logPage(k * 120, k >= 5));
+      },
+      perform: async () => ({ ok: true, observation: null }),
+    };
+    const judge = readingJudge("Export finished");
+    const report = await runPlan({ judge, ...ids, scope: "s", surface, now: fakeClock() }, [
+      { do: "wait", until: "the export finished", seconds: 30 },
+    ]);
+    expect(report.steps[0]?.status).toBe("done");
+    const last = (judge.calls.at(-1) as JudgeRequest).state.screen as { what_just_changed?: string };
+    expect(last.what_just_changed).not.toContain("Sync log 1000:");
+  });
+
+  test("many lines added leave room for the lines with the condition's words", async () => {
+    const before = look(ordersPage());
+    const after = look(logPage(400, true));
+    const judge = readingJudge("Export finished");
+    const r = await checkCondition({
+      judge,
+      ...ids,
+      condition: "the export finished",
+      observation: after,
+      changes: diffObservations(before, after),
+    });
+    expect(sentText(judge.calls[0] as JudgeRequest)).toContain("status: Export finished");
+    expect(r.met).toBe(true);
+  });
+
+  test("an added line past the halfway point still reaches the judge when the words match only one line", async () => {
+    const header = ["- main", ...Array.from({ length: 39 }, (_, i) => `  - link "Section ${i}" [ref=e${i}]`)];
+    const rows = Array.from({ length: 280 }, (_, i) =>
+      i === 220
+        ? `    - listitem: Row ${1000 + i} failed: duplicate email address`
+        : `    - listitem: Row ${1000 + i} copied to customers, 12 fields`,
+    );
+    const before = look(header.join("\n"));
+    const after = look([...header, ...rows, "    - status: Import finished"].join("\n"));
+    const judge = createFakeJudge(() => 0.95);
+    await checkCondition({
+      judge,
+      ...ids,
+      condition: "the import finished",
+      observation: after,
+      changes: diffObservations(before, after),
+    });
+    expect(sentText(judge.calls[0] as JudgeRequest)).toContain("Row 1220 failed");
   });
 });
 

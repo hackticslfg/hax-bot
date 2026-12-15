@@ -8,12 +8,12 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useDeleteArtifact } from "@/components/artifacts/ArtifactActions";
+import { itemIcon } from "@/components/artifacts/kind-mark";
 import { useAuthorName } from "@/components/artifacts/viewer-context";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useToast } from "@/lib/toast";
-import { itemIcon } from "./DriveItems";
 
 /** Few days left: the chip turns to attention. */
 const SOON_DAYS = 3;
@@ -58,12 +58,6 @@ export function DriveTrash() {
   }
   return (
     <>
-      <p className="drive-note ac-iconline">
-        <Icon name="clock" size={16} />
-        <span>
-          {t("drive.trashNote")} {t("drive.trashStorage")}
-        </span>
-      </p>
       <ul className="drive-list drive-trash">
         {list.map((a) => {
           const left = daysLeft(a.purgeAt);
@@ -124,7 +118,7 @@ export function DriveTrash() {
         title={t("drive.purgeTitle", { title: doomed?.title ?? "" })}
         description={t("drive.purgeBody")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDoomed(null)}>{t("common.cancel")}</Button>

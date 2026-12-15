@@ -18,7 +18,10 @@ describe("long messages on the phone", () => {
     expect(clip).not.toMatch(/setTapped\((false|!)/);
     expect(src("features/chat/sheets.tsx")).toContain('label: t("mobile.chat.copy")');
     // The screen keeps which are open (its list unmounts rows off screen), and opening one stops it following the end.
-    expect(clip).toContain("const open = fullMessages || tapped || Boolean(screen?.has(id)) || shownWhole.has(id);");
+    // Its words open to select ("Select text") show whole too.
+    expect(clip).toContain(
+      "const open = fullMessages || tapped || selecting || Boolean(screen?.has(id)) || shownWhole.has(id);",
+    );
     expect(clip).toContain("screen?.open(id);");
     const screen = chatScreenSource();
     expect(screen).toContain("<OpenedMessagesContext.Provider value={openedMessages}>");
@@ -57,7 +60,7 @@ describe("long messages on the phone", () => {
 
   test("an agent's long message to another agent opens in place too: no push to its thread", () => {
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("lead={talk ? saying(talk.lead) : undefined}");
+    expect(row).toContain("lead={talk && !selecting ? saying(talk.lead) : undefined}");
     expect(row).not.toContain("chat.talk");
     expect(row).not.toContain("chatHref(m.channelId, m.threadId ?? m.id)");
   });

@@ -1,10 +1,8 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
 import type { AgentBrowserSettings, BrowserHandoff, DesktopStatus, PageTarget, ScreenKind } from "../api/types";
-import { timeLeft } from "../lib/format";
 import { edit, optimistic } from "../lib/optimistic";
 import { can } from "../lib/permissions";
 import { screenId } from "../lib/seat";
@@ -52,14 +50,17 @@ export const isOpenHandoff = (h: Pick<BrowserHandoff, "status">) => h.status ===
 export const handoffScreen = (h: Pick<BrowserHandoff, "screen">): ScreenKind => h.screen ?? "browser";
 
 /**
- * The agent's request asks the person something, or to tell it something: handing back opens with the note. A question
- * mark in any script, or "tell me", "let me know" and their like.
- * ponytail: a few cue phrases in the most used languages, a server-side flag on the request if this misses too often.
+ * A hand-back note that reads like a one-time code or a password: 4 to 8 digits (spaces or dashes between them), or
+ * one word of letters and digits. A note is never typed into the page, and it goes to the agent's conversation, so
+ * the apps ask before sending it and offer the page's field instead.
+ * ponytail: by shape only, so a password of letters alone passes; a check against the request's own secrets if needed.
  */
-const ASKS_WORDS =
-  /[?？؟]|\b(tell|let) me\b|\bme (diga|diz|fala|conta|avise|informe|passe|mande)\b|\b(dime|cu[eé]ntame|av[ií]same|dis-moi|sag mir)\b/i;
-export const handoffWantsWords = (h: Pick<BrowserHandoff, "kind" | "instructions"> | null | undefined): boolean =>
-  h?.kind === "ask" && ASKS_WORDS.test(h.instructions);
+export function noteLooksSecret(note: string): boolean {
+  const word = note.trim();
+  if (/^\d(?:[\s-]?\d){3,7}$/.test(word)) return true;
+  if (/\s/.test(word) || word.length < 6 || word.length > 64 || /^(https?:\/\/|www\.)|@.+\./i.test(word)) return false;
+  return /\p{L}/u.test(word) && /\d/.test(word);
+}
 
 /** Waiting for someone to open it, not yet expired. */
 export function isWaitingHandoff(h: Pick<BrowserHandoff, "status" | "expiresAt">, now = Date.now()): boolean {
@@ -87,20 +88,6 @@ export function handoffIsMine(
   return h.requestedForUserId
     ? h.requestedForUserId === meId
     : can(org, full ? "control_computers" : "control_browsers");
-}
-
-/** The time a waiting request has left ("24 h", "45 min"); null without a deadline or once it passed. */
-export function handoffTimeLeft(t: TFunction, h: Pick<BrowserHandoff, "expiresAt">, now = Date.now()): string | null {
-  return h.expiresAt ? timeLeft(t, h.expiresAt, new Date(now)) : null;
-}
-
-/** How much of a waiting request's time is left, 0–1 (the card's fuse). */
-export function handoffFuse(h: Pick<BrowserHandoff, "createdAt" | "expiresAt">, now = Date.now()): number {
-  if (!h.expiresAt) return 0;
-  const start = new Date(h.createdAt).getTime();
-  const end = new Date(h.expiresAt).getTime();
-  if (end <= start) return 0;
-  return Math.min(1, Math.max(0, (end - now) / (end - start)));
 }
 
 /** A tool of one of the agent's screens: its browser (`browser_open`, …) or its desktop (`desktop_do`, …). */
@@ -164,6 +151,31 @@ export function browserSteps(work: LiveWork[] | undefined): BrowserStep[] {
         ]
       : [],
   );
+}
+
+/** When a run's browser card showed: its first browser step, by this device's clock. */
+export const browserShownAt = (work: LiveWork[] | undefined) =>
+  browserSteps(work).find((s) => s.since !== undefined)?.since;
+
+/**
+ * Where a run's browser card goes among a conversation's rows (oldest first): before the first message posted after
+ * the card showed (`browserShownAt`), so what people send while the agent browses reads under it. Never above the
+ * message that started the run: that time is the server's clock. The end (`rows.length`) when no step says when it
+ * showed, or nothing came after.
+ */
+export function browserCardAt<T>(
+  rows: readonly T[],
+  run: { shownAt: number | undefined; triggerMessageId?: string | null },
+  messageOf: (row: T) => { id: string; createdAt: string } | null | undefined,
+): number {
+  if (run.shownAt === undefined) return rows.length;
+  const trigger = run.triggerMessageId ? rows.findIndex((r) => messageOf(r)?.id === run.triggerMessageId) : -1;
+  for (let i = trigger + 1; i < rows.length; i++) {
+    const row = rows[i];
+    const m = row === undefined ? null : messageOf(row);
+    if (m && Date.parse(m.createdAt) > run.shownAt) return i;
+  }
+  return rows.length;
 }
 
 /** A step on either screen, with the screen it was on (the computer's step strip). */

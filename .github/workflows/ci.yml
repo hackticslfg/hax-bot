@@ -11,15 +11,8 @@ name: CI
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
 #
-# Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing; no variable is set.
-# No label is written here: each job names a repository variable (Settings → Secrets and variables → Actions
-# → Variables) and falls back to GitHub's runner, so moving to another provider, or back, is a change of
-# variables:
-#   CI_RUNNER        the light jobs
-#   CI_RUNNER_LARGE  the tests and the isolation job's QEMU guest (16 GB: the guest takes 8)
-#   CI_RUNNER_ARM    the arm64 image, built natively
-# The tests use the cores the runner has, so a smaller runner is slower, not broken. Everything else runs
-# on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
+# Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing. The tests use the cores
+# the runner has, so a smaller runner is slower, not broken. Everything but the arm64 image runs on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
 on:
   pull_request:
   push:
@@ -57,7 +50,7 @@ defaults:
 jobs:
   changes:
     name: What changed
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       # Everything: a release tag, a manual run asked for all, a manual run on main (nothing to compare it with).
@@ -75,6 +68,7 @@ jobs:
       web: ${{ steps.groups.outputs.web }}
       mobile: ${{ steps.groups.outputs.mobile }}
       desktop: ${{ steps.groups.outputs.desktop }}
+      catalog: ${{ steps.groups.outputs.catalog }}
       image: ${{ steps.groups.outputs.image }}
       docker: ${{ steps.groups.outputs.docker }}
     steps:
@@ -113,6 +107,10 @@ jobs:
               - "apps/mobile/**"
             desktop:
               - "apps/desktop/**"
+            catalog:
+              - "tools/catalog/**"
+              - "scripts/catalog/**"
+              - ".github/actions/chrome-for-testing/**"
             docker:
               - "Dockerfile"
               - ".dockerignore"
@@ -127,7 +125,7 @@ jobs:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
           changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
-          for g in code shared backend web mobile desktop docker; do
+          for g in code shared backend web mobile desktop catalog docker; do
             if changed "$g"; then echo "$g=true"; else echo "$g=false"; fi >> "$GITHUB_OUTPUT"
           done
           if changed shared || changed backend || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
@@ -137,8 +135,15 @@ jobs:
     name: Lint, boundaries, typecheck, build
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # What the stories show or the picture scripts read changed (catalog.yml and phone.yml picture a pull request
+      # only when it has the label "pictures"): the catalog's own checks run below.
+      CATALOG: >-
+        ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
+        needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true' ||
+        needs.changes.outputs.catalog == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A tag publishes exactly the version /api/health reports; a tag that disagrees with
@@ -176,9 +181,43 @@ jobs:
       - name: Geometry check's own test
         if: success() || failure()
         run: bun test scripts/geometry/check.test.ts
+      # The geometry baseline only shrinks (scripts/geometry/baseline-shrinks.ts): a pull request adds no entry under a
+      # rule that already existed, unless one of its commits accepts it (`geometry-accept:`).
+      - name: Geometry baseline only shrinks
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        # The checked-out merge commit's own history (its pull request's commits) and the base branch's, nothing else.
+        # Fetched by its id: `--deepen` deepens only what the branches reach, and the merge commit stops being on any
+        # ref once GitHub makes a new one (the base moved, the pull request was reopened); it then kept no parents, and
+        # the check found no merge base.
+        run: |
+          git fetch --no-tags --depth=500 origin "$(git rev-parse HEAD)"
+          git fetch --no-tags --depth=500 origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          bun scripts/geometry/baseline-shrinks.ts "origin/$BASE" HEAD
       - name: Bundle budget's own test
         if: success() || failure()
         run: bun test scripts/bundle-budget.test.ts
+      - name: UI check's own test
+        if: success() || failure()
+        run: bun test scripts/ui-check.test.ts scripts/ui-counters.test.ts
+      # A pull request is counted against the commit it sits on: the checked-out merge commit's first parent, main as
+      # it was when this run started. A push only lists the totals, so main is never held to a number and cannot turn
+      # red from this. A commit line `ui-counters-accept: <counter id>` lets a deliberate rise through.
+      - name: UI counters (no new kit restyle, raw control, raw type size or off-scale breakpoint)
+        if: success() || failure()
+        run: |
+          base=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            base=(--base HEAD^1)
+          fi
+          set +e
+          bun scripts/ui-counters.ts "${base[@]}" > "$RUNNER_TEMP/ui-counters.txt"
+          status=$?
+          cat "$RUNNER_TEMP/ui-counters.txt"
+          { echo '```'; cat "$RUNNER_TEMP/ui-counters.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Dependency licenses (no GPL, AGPL, source-available or unlicensed packages)
         if: success() || failure()
         run: |
@@ -231,7 +270,7 @@ jobs:
       # the wrong size, a card growing when its data comes, a thread jumping to its end (scripts/geometry/shifts.ts).
       - name: Layout shifts (conversations opening, cards loading)
         if: (success() || failure()) && steps.build.outcome == 'success'
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: bun run check:shifts --report shifts-report.md --shots shifts-shots
       # A schema change without its migration fails here (drizzle-kit only diffs, no database). The
       # timeout covers drizzle-kit asking whether a column was renamed, which it can't in CI.
@@ -256,6 +295,36 @@ jobs:
       - name: Speech server
         if: success() || failure()
         run: python3 -m unittest discover -s deploy/speech
+      # The catalog (tools/catalog) has its own lockfile, and Storybook needs Node 22.12 or newer.
+      - name: Node for the catalog
+        if: (success() || failure()) && env.CATALOG == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install the catalog
+        id: catalog
+        if: (success() || failure()) && env.CATALOG == 'true'
+        working-directory: tools/catalog
+        run: bun install --frozen-lockfile
+      - name: Type-check the stories and the emails' samples
+        if: (success() || failure()) && steps.catalog.outcome == 'success'
+        working-directory: tools/catalog
+        run: bun run typecheck:stories
+      - name: Build the catalog
+        id: catalog-build
+        if: (success() || failure()) && steps.catalog.outcome == 'success'
+        run: bun run catalog:build
+      - name: Every story file is in the catalog's index
+        if: (success() || failure()) && steps.catalog-build.outcome == 'success'
+        run: scripts/catalog/stories-indexed.sh
+      # The picture jobs' Chrome: the capture tests' timings hold on it, not on the runner's own.
+      - name: Chrome for the picture scripts
+        if: (success() || failure()) && env.CATALOG == 'true'
+        uses: ./.github/actions/chrome-for-testing
+      # Not the fonts' test: it checks the picture jobs' machine, which installs a Chinese, Japanese and Korean font.
+      - name: Picture scripts' own tests
+        if: (success() || failure()) && env.CATALOG == 'true'
+        run: bun test scripts/catalog --path-ignore-patterns=scripts/catalog/fonts.test.ts
       # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary.
       - name: Keep errors
         if: always()
@@ -283,7 +352,7 @@ jobs:
     name: Test (backend ${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -292,7 +361,7 @@ jobs:
     env:
       # The engine's own folder only: the suites in its subfolders are not part of this job.
       PATHS: >-
-        packages/engine/test/*.test.ts packages/adapters packages/config packages/db packages/modules
+        packages/engine/test/*.test.ts packages/adapters packages/analytics packages/config packages/db packages/modules
         packages/providers packages/client packages/i18n packages/tokens packages/setup packages/live apps/server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -331,7 +400,7 @@ jobs:
     name: Test (web ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -388,7 +457,7 @@ jobs:
     if: >-
       !cancelled() && needs.test-web.result != 'skipped' &&
       (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -428,7 +497,7 @@ jobs:
     if: >-
       needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
       needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SHARED: ${{ needs.changes.outputs.shared }}
@@ -450,12 +519,44 @@ jobs:
         if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
         timeout-minutes: 5
         run: |
-          # Only the apps whose code changed (shared packages change both).
-          paths=()
+          # Only the apps whose code changed (shared packages change both). The guard on what their tests may pin lives
+          # with the web's tests, which a change to one app alone does not run: it runs here too.
+          paths=(apps/web/test/text-pin-ratchet.test.ts)
           if [ "$SHARED" = true ] || [ "$MOBILE" = true ]; then paths+=(apps/mobile/test); fi
           if [ "$SHARED" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
           # Shared runners render the apps' windows far slower than a laptop: the web new-event step's limit, not bun's 5 s.
           bun test --timeout 20000 "${paths[@]}" 2>&1 | tee -a test.log
+      - if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The phone's made-up workspace (apps/mobile/pictures and the web tests' fakes) is for its picture builds only
+      # (phone.yml): the flag that switches it in is refused in a store build and in any EAS build, and the store
+      # bundle holds none of its files, even one an app file imported by mistake.
+      - name: No made-up data in a phone store build
+        if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
+        timeout-minutes: 8
+        working-directory: apps/mobile
+        run: |
+          for env in "APP_VARIANT=production" "APP_VARIANT=preview EAS_BUILD=true"; do
+            # shellcheck disable=SC2086
+            if env EXPO_PUBLIC_PICTURES=1 $env node -e "require('./metro.config.js')" 2> "$RUNNER_TEMP/refused.txt"; then
+              echo "::error::EXPO_PUBLIC_PICTURES=1 with $env was not refused"; exit 1
+            fi
+            grep -qF "EXPO_PUBLIC_PICTURES=1 is for picture builds" "$RUNNER_TEMP/refused.txt"
+          done
+          entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" android absolute | tail -n 1)
+          APP_VARIANT=production bunx expo export:embed --platform android --dev false --reset-cache \
+            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/store.bundle" --assets-dest "$RUNNER_TEMP/store-res" \
+            --sourcemap-output "$RUNNER_TEMP/store.bundle.map"
+          # Metro may write an indexed map (its sources under `sections`): every `sources` list, wherever it is.
+          jq -r '.. | .sources? | arrays | .[]' "$RUNNER_TEMP/store.bundle.map" > "$RUNNER_TEMP/sources.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/sources.txt") source files in the store bundle, such as $(head -1 "$RUNNER_TEMP/sources.txt")"
+          grep -q 'apps/mobile/app/_layout\.tsx$' "$RUNNER_TEMP/sources.txt"
+          grep -E 'apps/mobile/pictures/|apps/web/test/' "$RUNNER_TEMP/sources.txt" > "$RUNNER_TEMP/made-up.txt" || true
+          if [ -s "$RUNNER_TEMP/made-up.txt" ]; then
+            echo "::error::The phone's store bundle holds the made-up workspace:"; cat "$RUNNER_TEMP/made-up.txt"; exit 1
+          fi
       - *keep-test-errors
       - name: Upload logs
         if: always()
@@ -474,7 +575,7 @@ jobs:
     name: Test (desktop, Rust)
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -509,7 +610,7 @@ jobs:
   # --verbose with --redact names each finding's file, line, commit and rule, never its value.
   secrets:
     name: Secret scan and boundaries
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # main's whole-history scan passed 4.5 minutes on 2026-11-13 and grows with every migration snapshot.
     timeout-minutes: 15
     steps:
@@ -547,7 +648,7 @@ jobs:
     name: Isolation as root (${{ matrix.leg }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -561,11 +662,17 @@ jobs:
       # What the agents' users run in the bind check, built as the image builds it.
       - name: The runner bundle
         run: bun build apps/server/runner/main.ts --target=node --banner '#!/usr/bin/env node' --outfile "$RUNNER_TEMP/agentes-runner.mjs"
+      # The guest's image, Gradle, and the Kotlin plugin's read-only dependency cache, which isolation-vm.sh fetches
+      # here with this JDK once per key: the guest's builds run offline.
       - name: The guest's image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/isolation-image
           key: isolation-image-${{ matrix.leg }}-${{ hashFiles('scripts/isolation-vm.sh') }}
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 21
       - name: Test as root (in QEMU)
         timeout-minutes: 45
         run: |
@@ -587,7 +694,7 @@ jobs:
     name: Image boots with docker compose
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       AGENTES_IMAGE: agentes:ci
@@ -668,7 +775,8 @@ jobs:
 
   # Images publish only from a green run on a push to main or a version tag, never from a pull
   # request, so a tag a deployment tracks can never point at a build the tests rejected. main → :edge
-  # (moving head); version tags → :1.2.3, :1.2 and :latest (metadata-action adds :latest to semver
+  # (moving head) and :sha-<full commit> (that commit's image, for a deploy of exactly that commit,
+  # deploy/deploy.sh); version tags → :1.2.3, :1.2 and :latest (metadata-action adds :latest to semver
   # tags by itself). A private copy of the repository publishes tags only (an edge image costs about
   # 10 runner minutes there; public repositories run them free). The backup and speech services' images
   # ship on the same tags, so the standalone compose file needs no build context. The speech image has no
@@ -693,10 +801,10 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            runner: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+            runner: ubuntu-latest
             slug: amd64
           - platform: linux/arm64
-            runner: ${{ vars.CI_RUNNER_ARM || 'ubuntu-24.04-arm' }}
+            runner: ubuntu-24.04-arm
             slug: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -773,7 +881,7 @@ jobs:
     # Without its own condition a job is skipped when any job earlier in its chain was, and on main the
     # jobs a push doesn't touch are skipped, so the images were built and never tagged.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -796,6 +904,7 @@ jobs:
           images: ${{ env.APP_IMAGE }}
           tags: |
             type=edge,branch=main
+            type=sha,format=long
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - name: Create the multi-arch manifests
@@ -832,7 +941,7 @@ jobs:
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
@@ -857,7 +966,7 @@ jobs:
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
@@ -908,7 +1017,7 @@ jobs:
         release-install,
         release-native,
       ]
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

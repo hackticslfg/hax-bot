@@ -216,7 +216,6 @@ export function ConnectedHero({ portrait, title, line }: { portrait: ReactNode; 
  */
 export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "name" | "mayManage"> }) {
   const { t } = useTranslation();
-  const c = useColors();
   const toast = useToast();
   const [name, setName] = useState(phone.name);
   const rename = useDeviceMutation((api, orgId, v: string) => api.devices.updatePhone(orgId, phone.id, { name: v }));
@@ -227,7 +226,7 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
       return;
     }
     rename.mutate(clean, {
-      onSuccess: () => toast({ title: t("mobile.devices.page.renamed", { name: clean }), icon: "check" }),
+      onSuccess: successHaptic,
       onError: (err) => {
         setName(phone.name);
         toast({ title: errorText(t, err), icon: "x" });
@@ -243,13 +242,33 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
         </Text>
       </GroupedField>
     );
+  return <DeviceNameField name={name} onChange={setName} onEnd={save} disabled={rename.isPending} />;
+}
+
+export function DeviceNameField({
+  name,
+  onChange,
+  onEnd,
+  disabled,
+  maxLength,
+}: {
+  name: string;
+  onChange: (value: string) => void;
+  onEnd?: () => void;
+  disabled: boolean;
+  maxLength?: number;
+}) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const label = t("mobile.devices.page.name");
   return (
     <GroupedField label={label}>
       <TextInput
         value={name}
-        onChangeText={setName}
-        onEndEditing={save}
-        editable={!rename.isPending}
+        onChangeText={onChange}
+        onEndEditing={onEnd}
+        maxLength={maxLength}
+        editable={!disabled}
         returnKeyType="done"
         autoCorrect={false}
         accessibilityLabel={label}

@@ -5,6 +5,7 @@ import {
   CODEX_WINDOWS_PROTOCOL,
   CONTEXT_LIMIT_PROTOCOL,
   createMemoryPubSub,
+  FRESH_PROMPT_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   HELD_TURN_PROTOCOL,
   MACHINE_PROTOCOL_VERSION,
@@ -169,7 +170,7 @@ test("a first turn sends the context and the conversation; events pass through; 
       { type: "tool_call", id: "i1", name: "shell", input: { command: "npm test" }, executed: { content: "ok" } },
       { type: "usage", input: 100, output: 5, source: "plan" },
       { type: "text_delta", text: "Tests pass." },
-      { type: "done", text: "Tests pass.", session: { id: "whatever" } },
+      { type: "done", text: "Tests pass.", session: { id: "whatever" }, timings: { warm: true, firstEventMs: 420 } },
     ],
   });
   const brain = new CodexBrain({
@@ -180,7 +181,13 @@ test("a first turn sends the context and the conversation; events pass through; 
   expect(brain.kind).toBe("codex");
   const events = await collect(brain.run(turn({ model: "gpt-5.5" }), io()));
   expect(events.map((e) => e.type)).toEqual(["tool_call", "usage", "text_delta", "done"]);
-  expect(events[3]).toEqual({ type: "done", text: "Tests pass.", session: { id: SESSION } });
+  // The runner's timings stay on it, for the run's profile.
+  expect(events[3]).toEqual({
+    type: "done",
+    text: "Tests pass.",
+    session: { id: SESSION },
+    timings: { warm: true, firstEventMs: 420 },
+  });
   expect(l.sent[0]).toMatchObject({
     kind: "codex",
     session: { id: SESSION, resume: false },
@@ -246,6 +253,20 @@ test("a resumed turn sends only what came after the brain's last reply", () => {
   expect(computerPrompt({ ...t, messages: t.messages.filter((m) => m.content !== "also check lint") })).toBe(
     "run the tests",
   );
+});
+
+test("a resumed turn also sends the whole conversation (promptFresh) to a runner that reads it; never a fresh turn's", async () => {
+  const resumed = turn({ session: { id: SESSION, resume: true, machineId: "m1", cwd: "app" } });
+  const whole = "The conversation so far:\n\nUser: hi\n\nYou: hello\n\nNow answer this:\n\nrun the tests";
+  const current = link({ protocol: FRESH_PROMPT_PROTOCOL, events: [{ type: "done", text: "ok" }] });
+  await collect(new CodexBrain({ link: current, mcp: async () => ({ token: "t" }) }).run(resumed, io()));
+  expect(current.sent[0]).toMatchObject({ prompt: "run the tests", promptFresh: whole });
+  await collect(new CodexBrain({ link: current, mcp: async () => ({ token: "t" }) }).run(turn(), io()));
+  expect(current.sent[1]?.prompt).toBe(whole);
+  expect(current.sent[1]?.promptFresh).toBeUndefined();
+  const older = link({ protocol: FRESH_PROMPT_PROTOCOL - 1, events: [{ type: "done", text: "ok" }] });
+  await collect(new CodexBrain({ link: older, mcp: async () => ({ token: "t" }) }).run(resumed, io()));
+  expect(older.sent[0]?.promptFresh).toBeUndefined();
 });
 
 test("a model the ChatGPT sign-in refused stays out of that sign-in's later turns; other brains and sign-ins keep it", async () => {

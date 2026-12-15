@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
-import { formatClock, formatTime } from "../src/lib/format";
+import { formatClock, formatTime, numberFormat, usdSign } from "../src/lib/format";
 
 const AT = "2026-11-14T23:43:00Z";
 
@@ -25,4 +25,26 @@ test("a time made after the device changes time zone is in the new zone", () => 
   } finally {
     process.env.TZ = was;
   }
+});
+
+describe("usdSign", () => {
+  test("the dollar's sign as the language writes amounts: $ in English, US$ in Portuguese", () => {
+    expect(usdSign("en")).toBe("$");
+    expect(usdSign("pt-BR")).toBe("US$");
+  });
+
+  test.each([
+    ["en", "$"],
+    ["pt-BR", "US$"],
+    ["fr-FR", "$US"],
+    ["ar-EG", "US$"],
+  ])("a phone without NumberFormat.formatToParts can open a budget field in %s", (locale, sign) => {
+    const formatter = numberFormat(locale, { style: "currency", currency: "USD" });
+    Object.defineProperty(formatter, "formatToParts", { configurable: true, value: undefined });
+    try {
+      expect(usdSign(locale)).toBe(sign);
+    } finally {
+      Reflect.deleteProperty(formatter, "formatToParts");
+    }
+  });
 });

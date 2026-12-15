@@ -217,7 +217,7 @@
 .thread-panel.lf-talk {
   position: absolute;
   z-index: var(--z-raised);
-  top: var(--space-2);
+  top: var(--sheet-top);
   right: var(--space-2);
   bottom: var(--space-2);
   width: var(--lf-talk-w);
@@ -236,6 +236,126 @@
   }
 }
 /* The handle that sizes it: talk-grip.css (`TalkGrip`, shared with the viewer's comments). */
+
+/* ── A file opened from a conversation (`FilePanel`): centered over it in the viewer's frame ───────────────────────── */
+
+/*
+ * The frame a picture or a PDF opens in (layout.css `.ac-details.artifact-sheet--image`, the kit's `.ac-details`): 16
+ * from the window's edges under its bar, the dialog's corners and shadow, the dialog's scrim under it and its entrance.
+ * It is a SidePanel underneath (useModalSheet, not a Radix dialog), so what the editor hangs from the page stays in
+ * reach. A phone gets the whole screen, as the viewer does.
+ */
+.thread-panel.lf-sheet {
+  top: calc(var(--window-top) + var(--space-4));
+  right: var(--space-4);
+  bottom: var(--space-4);
+  left: var(--space-4);
+  width: auto;
+  border-radius: var(--radius-section);
+  box-shadow: var(--e3), var(--top);
+}
+@media (max-width: 860px) {
+  .thread-panel__scrim:has(+ .lf-sheet) {
+    display: block;
+  }
+}
+@media (max-width: 640px) {
+  .thread-panel.lf-sheet {
+    inset: var(--window-top) 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thread-panel.lf-sheet {
+    animation: lf-sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .thread-panel.lf-sheet[data-leaving] {
+    animation: lf-sheet-out var(--dur-fast) var(--out) forwards;
+  }
+}
+@keyframes lf-sheet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes lf-sheet-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+.lf-side__in {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/*
+ * The file's own conversation, opened inside it: the viewer's column beside a picture (media.css `.viewer-talk`), under
+ * the file's header. The same card, the same width the person left a file's conversation at (`--lf-talk-w`, set by its
+ * handle in the 12 between), 16 from the frame's right and bottom. Narrow, it takes the file's room, as the viewer's
+ * comments do.
+ */
+.lf-body:has(> .lf-talk-inline) {
+  --lf-inline-w: var(--lf-talk-w, clamp(340px, 30vw, 440px));
+  position: relative;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4) 0;
+}
+.lf-talk-inline {
+  container: thread-dock / inline-size;
+  flex: none;
+  width: var(--lf-inline-w);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--line);
+  --bg: var(--pane);
+  --surface: var(--pane);
+  background: var(--pane);
+}
+[data-theme="light"] .lf-talk-inline {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 1px 3px rgba(9, 20, 34, 0.05);
+}
+.lf-talk-inline > .thread-panel__chat {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+.lf-talk-grip.lf-talk-grip--inline {
+  top: 0;
+  bottom: var(--space-4);
+  right: calc(var(--lf-inline-w) + var(--space-4));
+}
+@media (hover: none) {
+  .lf-talk-grip.lf-talk-grip--inline {
+    right: calc(var(--lf-inline-w) + var(--space-4) - 6px);
+  }
+}
+@media (max-width: 760px) {
+  .lf-body:has(> .lf-talk-inline) {
+    gap: 0;
+    padding: 0;
+  }
+  .lf-body:has(> .lf-talk-inline) > .lf-stage,
+  .lf-talk-grip.lf-talk-grip--inline {
+    display: none;
+  }
+  .lf-talk-inline {
+    flex: 1 1 auto;
+    width: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
 /* The conversation's toggle on a narrow header: its glyph and count, closer. */
 .ac-btn.lf-talk-toggle--glyph:not(.ac-btn--icon) {
   gap: var(--space-1);
@@ -380,8 +500,10 @@
 
 /* ── Who is here ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/* A face ringed in its person's color, around the surface's own ring: the header's stack. */
+/* A face ringed in its person's color, around the surface's own ring: the header's stack. Its ring is twice the
+   stack's, so each face overlaps the one before by less (`--stack-overlap`): every face keeps three quarters showing. */
 .ac-avatar.lf-face--ring {
+  --stack-overlap: 2px;
   box-shadow:
     0 0 0 2px var(--pane),
     0 0 0 4px var(--peer, var(--line-strong));
@@ -542,11 +664,11 @@ html:not([data-pointer]) .lf-stack:focus-visible {
   white-space: nowrap;
   transition: opacity 0.2s;
 }
-/* An agent: its face and name on a tag of the surface, as its cursor over its browser. */
+/* An agent: its face and name on a tag of the surface beside the arrow's tail, as its cursor over its browser. */
 .lf-cur__who {
   position: absolute;
-  left: 11px;
-  top: 21px;
+  left: 10px;
+  top: 14px;
   display: flex;
   align-items: center;
   height: 24px;

@@ -231,6 +231,8 @@ const VALUE_FLAGS = new Set([
   "link",
   "minutes",
   "org",
+  // `mcp --relay-local <name>`: as a switch the name is lost and `mcp` serves the runner's own tools under that name.
+  "relay-local",
 ]);
 const LIST_FLAGS = new Set(["agent", "rotate"]);
 
@@ -1558,10 +1560,11 @@ async function main(argv: string[]): Promise<number> {
         console.error("Usage: agentes-runner mcp --task <taskId> | --run <runId>");
         return 1;
       }
-      if (p.flags.has("relay")) {
+      const local = flagString(p, "relay-local");
+      if (p.flags.has("relay") || local) {
         const { AGENTES_MCP_SOCKET: socketPath, AGENTES_MCP_TOKEN: token } = process.env;
         if (!socketPath || !token) return 1;
-        return runMcpRelay({ taskId, socketPath, token });
+        return runMcpRelay({ taskId, socketPath, token, ...(local ? { local } : {}) });
       }
       return runMcpServer({
         taskId,

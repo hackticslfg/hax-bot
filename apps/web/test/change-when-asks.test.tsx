@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { renderApp, screen, settle, showIn } from "./render";
+import { moreItems, pickMore, renderApp, screen, settle, showIn } from "./render";
 
 /** "Mudar quando perguntar" on a waiting approval, and Settings → Aprovações (ADR 0173, addendum 2026-11-15). */
 
@@ -26,9 +26,10 @@ const following = (state = seedState()) => {
   return state;
 };
 const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+/** In the ⋯ beside the decision: on a card in the conversation and in the inbox's read alike. */
 const openChoices = async (where: HTMLElement) => {
-  await click(within(where).getByRole("button", { name: "Mudar quando perguntar" }));
-  return screen().getByRole("dialog", { name: "Aprovações" });
+  await pickMore((where.querySelector(".rq__foot") as HTMLElement | null) ?? where, "Mudar quando perguntar");
+  return screen().getByRole("dialog", { name: /^Aprovações/ });
 };
 
 describe("Mudar quando perguntar", () => {
@@ -36,11 +37,14 @@ describe("Mudar quando perguntar", () => {
     const state = following();
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
-    // A quiet link on its own line under the decision.
-    const link = within(card()).getByRole("button", { name: "Mudar quando perguntar" });
-    expect(link.closest(".rq__under")).toBeTruthy();
+    // In the ⋯ after the decision, with the agent's choice now as its hint; never in the details.
+    const foot = card().querySelector(".rq__foot") as HTMLElement;
+    expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
+    expect((await moreItems(foot)).find((e) => e.name === "Mudar quando perguntar")?.hint).toBe("Só o arriscado");
+    await click(within(card()).getByRole("button", { name: "Ver detalhes" }));
+    expect(card().querySelector(".rq__details .ap-more")).toBeNull();
     const dialog = await openChoices(card());
-    expect(dialog.textContent).toContain("Quando Ada pergunta a uma pessoa antes de agir.");
+    expect(dialog.textContent).not.toContain("pergunta a uma pessoa antes de agir");
     expect(
       within(dialog)
         .getAllByRole("radio")
@@ -51,7 +55,7 @@ describe("Mudar quando perguntar", () => {
     expect(calls(state, "agents.update")).toEqual([[ORG_ID, ADA_ID, { approvalsLevel: "never" }]]);
     expect(calls(state, "approvals.approve")).toEqual([]);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
-    expect(screen().queryByRole("dialog", { name: "Aprovações" })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: /^Aprovações/ })).toBeNull();
     const toast = screen().getByRole("status");
     expect(toast.textContent).toContain("Ada agora: Nunca perguntar.");
     // Desfazer at the end of the toast's words: Ada follows the workspace again.
@@ -107,17 +111,16 @@ describe("Mudar quando perguntar", () => {
     expect(box().getAttribute("aria-checked")).toBe("false");
   });
 
-  test("who may decide the request but not set the agent's level sees no link", async () => {
+  test("who may decide the request but not set the agent's level sees no ⋯", async () => {
     const state = following();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     for (const a of state.approvals) a.canDecide = true;
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
-    expect(within(card()).queryByRole("button", { name: "Mudar quando perguntar" })).toBeNull();
-    expect(card().querySelector(".rq__under")).toBeNull();
+    expect(card().querySelector(".ap-more")).toBeNull();
   });
 
-  test("in the inbox: under the open request's decision, as on its card in the conversation", async () => {
+  test("in the inbox: in the open request's ⋯, as on its card in the conversation", async () => {
     const state = following(
       seedState({
         notifications: [
@@ -133,9 +136,10 @@ describe("Mudar quando perguntar", () => {
     );
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
-    const open = document.querySelector(".ib-read .rq") as HTMLElement;
+    // The inbox's own read of the request (ADR 0273): the ⋯ after its decision.
+    const open = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(open.querySelector("[data-approve]")?.getAttribute("data-approve")).toBe("ap-merge");
-    expect(within(open).getByRole("button", { name: "Mudar quando perguntar" }).closest(".rq__under")).toBeTruthy();
+    expect(open.querySelector(".rqp__acts > .ap-more")).toBeTruthy();
     const dialog = await openChoices(open);
     await click(within(dialog).getByRole("radio", { name: /Sempre perguntar/ }));
     expect(calls(state, "agents.update")).toEqual([[ORG_ID, ADA_ID, { approvalsLevel: "always" }]]);
@@ -151,8 +155,14 @@ describe("Mudar quando perguntar", () => {
     const ask = card();
     document.documentElement.style.fontSize = "24px";
     await showIn(services, "de");
-    await click(ask.querySelector(".rq__under button") as HTMLElement);
+    // In German: the ⋯ after the decision holds it.
+    const more = ask.querySelector(".rq__foot .ap-more button") as HTMLElement;
+    more.focus();
+    await act(async () => fireEvent.keyDown(more, { key: "Enter" }));
+    await settle(4);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: /Ändern, wann gefragt wird/ }));
     const dialog = screen().getByRole("dialog");
+    // The title names the agent the choice changes.
     expect(dialog.textContent).toContain(name);
     expect(within(dialog).getAllByRole("radio")).toHaveLength(3);
     document.documentElement.style.fontSize = "";
@@ -160,7 +170,7 @@ describe("Mudar quando perguntar", () => {
 });
 
 describe("Settings → Aprovações", () => {
-  const row = () => screen().getByText("Aprovações", { selector: ".settings-row__label" }).closest(".settings-row");
+  const row = () => screen().getByText("Aprovações", { selector: ".ac-setrow__title" }).closest(".ac-setrow");
 
   test("the workspace's level, its three choices, how many agents keep their own; agents follow it", async () => {
     const state = following();
@@ -170,8 +180,8 @@ describe("Settings → Aprovações", () => {
     expect(line.textContent).toContain("Só o arriscado");
     expect(within(line).getByRole("button", { name: /Sobre Aprovações/ })).toBeTruthy();
     await click(within(line).getByRole("button", { name: "Mudar" }));
-    const dialog = screen().getByRole("dialog", { name: "Aprovações" });
-    expect(dialog.textContent).toContain("Quando os agentes perguntam a uma pessoa antes de agir.");
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
+    expect(dialog.textContent).not.toContain("perguntam a uma pessoa antes de agir");
     expect(dialog.textContent).toContain("1 agente tem a própria escolha e não muda.");
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     await click(within(dialog).getByRole("radio", { name: /Nunca perguntar/ }));
@@ -186,7 +196,7 @@ describe("Settings → Aprovações", () => {
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await renderApp(`/org/${ORG_ID}/settings/general`, { api: createFakeApi(state) });
     await settle(6);
-    expect(screen().queryByText("Aprovações", { selector: ".settings-row__label" })).toBeNull();
+    expect(screen().queryByText("Aprovações", { selector: ".ac-setrow__title" })).toBeNull();
   });
 
   test("an agent's own row says it follows the workspace until someone picks its own choice", async () => {
@@ -199,9 +209,9 @@ describe("Settings → Aprovações", () => {
     );
     // Under the name, never beside it: in a narrow column the longer words would push the chevron to its own line.
     expect(document.getElementById("agent-approvals-level-status")?.textContent).toBe("Só o arriscado · do workspace");
-    expect(section.querySelector(".settings-row__value")).toBeNull();
+    expect(section.querySelector(".ac-setrow__value")).toBeNull();
     await click(within(section).getByRole("button", { name: /Aprovações/ }));
-    await click(within(screen().getByRole("dialog", { name: "Aprovações" })).getByRole("radio", { name: /Nunca/ }));
+    await click(within(screen().getByRole("dialog", { name: /^Aprovações/ })).getByRole("radio", { name: /Nunca/ }));
     expect(within(section).getByRole("button", { name: /Aprovações/ }).textContent).toBe("AprovaçõesNunca perguntar");
   });
 });

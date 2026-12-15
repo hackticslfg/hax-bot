@@ -29,7 +29,7 @@
   background: var(--plate);
 }
 .apk-row[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sunken) 80%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 80%, transparent);
 }
 html:not([data-pointer]) .apk-row:focus-visible {
   outline: none;
@@ -66,7 +66,6 @@ html:not([data-pointer]) .apk-row:focus-visible {
   align-items: center;
   gap: 4px 6px;
 }
-.apk-row__none,
 .apk-row__more {
   font-size: 12.5px;
   color: var(--muted);

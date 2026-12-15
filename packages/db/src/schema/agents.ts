@@ -41,6 +41,22 @@ export interface StoredEndpoint {
   }[];
 }
 
+/**
+ * The chat models a provider's key listed when last asked (`at`, ISO), a failed ask keeping the models before it. A model
+ * the catalog lacks runs at an estimated price (`estimatedModelInfo` in `@agenteschat/providers`).
+ */
+export interface StoredModelList {
+  at: string;
+  models: {
+    id: string;
+    label?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    efforts?: string[];
+    reasoningContent?: true;
+  }[];
+}
+
 export const providerCredentials = pgTable(
   "provider_credentials",
   {
@@ -67,7 +83,7 @@ export const providerCredentials = pgTable(
      * address, API style and models (`custom`, ADR 0146). Not secret.
      */
     options: jsonb()
-      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint }>()
+      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint; listed?: StoredModelList }>()
       .notNull()
       .default({}),
     /** Last 4 characters of the key, so people can tell keys apart. */
@@ -215,12 +231,24 @@ export const agents = pgTable(
       apps?: Record<string, "read" | "write">;
       /** Closed on its page (its ×): the page shows it no more; its chat's stays. */
       closed?: boolean;
+      /** It finished work once: in use, its checklist shows nowhere. */
+      used?: boolean;
     }>(),
     /**
      * Its computer (ADR 0025): the connected machine it works on; null = none yet (the workspace's own computer
      * takes the agents with none once it connects).
      */
     machineId: uuid(),
+    /**
+     * Claude Code also loads its computer's owner's own MCP servers and settings (`agentOwnMcp`), on this computer
+     * only: a move or a lent computer leaves it off. Null = off.
+     */
+    ownMcpMachineId: uuid(),
+    /**
+     * Which of those servers, by name, each with the Vault keys (variable names) it starts with and the tools it hides
+     * from the agent (`agentOwnMcp`); null = every server the computer reports. Read only with `ownMcpMachineId`.
+     */
+    ownMcpServers: jsonb().$type<{ name: string; keys?: string[]; hidden?: string[] }[]>(),
     /**
      * The autonomy its new missions start with (`always | low_risk_auto |
      * never`, validated in code; "Usar como padrão"). Null = `low_risk_auto`.
@@ -346,6 +374,15 @@ export const agents = pgTable(
     statusKind: text(),
     statusSubject: text(),
     statusAt: timestamp({ withTimezone: true }),
+    /** Its voice in calls (ADR 0298), chosen by the voice service when it first joins one. Null: none yet. */
+    voiceId: text(),
+    /**
+     * Who picked `voice_id`: `auto` (the voice service, which may pick again once to match the name's reading) or
+     * `chosen` (a person, never changed). Null with a voice: an older auto pick.
+     */
+    voiceSource: text().$type<"auto" | "chosen">(),
+    /** How lively its face is in calls (ADR 0298): it scales how often it nods and glances. */
+    callLook: text().$type<"calm" | "natural" | "expressive">().notNull().default("calm"),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp({ withTimezone: true }),
@@ -361,6 +398,7 @@ export const agents = pgTable(
     unique().on(t.orgId, t.id),
     uniqueIndex("agents_one_right_hand").on(t.orgId).where(sql`${t.builtin} = 'right_hand'`),
     check("agents_one_owner", sql`${t.ownerUserId} is null or ${t.ownerRoleId} is null`),
+    check("agents_call_look", sql`${t.callLook} in ('calm', 'natural', 'expressive')`),
     // Machines are only soft-deleted (and `deleteMachine` clears this column first).
     foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }),
     // No action (a composite SET NULL would null `org_id` too): code clears it before an account row goes.
@@ -543,8 +581,22 @@ export const rightHandSeats = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     userId: text().notNull(),
+    /**
+     * Where a person's place is (ADR 0175, amendment of 2026-12-02): a computer that person connected, or null for the
+     * workspace's own. Saved at first use, so it never moves by itself. The shared place is always the workspace's.
+     */
+    machineId: uuid().references(() => machines.id, { onDelete: "set null" }),
+    /**
+     * This person's seat works in the right hand's own folder (`<handle>-<first 8 of the agent's id>`) on a computer
+     * that runs every agent as one OS user (ADR 0175, addendum of 2026-12-04). Set once, for the workspace's only
+     * person, and never handed to anyone else: at most one row per workspace, removed ones included.
+     */
+    agentFolder: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     removedAt: timestamp({ withTimezone: true }),
   },
-  (t) => [uniqueIndex("right_hand_seats_one_live").on(t.orgId, t.userId).where(sql`${t.removedAt} is null`)],
+  (t) => [
+    uniqueIndex("right_hand_seats_one_live").on(t.orgId, t.userId).where(sql`${t.removedAt} is null`),
+    uniqueIndex("right_hand_seats_one_agent_folder").on(t.orgId).where(sql`${t.agentFolder}`),
+  ],
 );

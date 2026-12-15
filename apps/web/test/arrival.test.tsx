@@ -78,11 +78,9 @@ describe("the welcome wizard, right after the onboarding", () => {
       "Trabalho que acontece sozinho",
       READY,
     ]);
-    // No Skip on any step; the last has the beta line, and nothing about feedback where the server takes none.
+    // No Skip on any step; nothing about feedback where the server takes none.
     expect(within(wizard()).queryByRole("button", { name: "Pular" })).toBeNull();
-    expect(wizard().querySelector(".wiz-betaline")?.textContent).toBe(
-      "Estamos em beta. Melhora toda semana, e se algo falhar, o problema é nosso.",
-    );
+    expect(wizard().querySelector(".wiz-betaline")).toBeNull();
     // Back, one step at a time.
     await press("Voltar");
     expect(title()).toBe("Trabalho que acontece sozinho");
@@ -165,13 +163,11 @@ describe("the welcome wizard, right after the onboarding", () => {
       { text: "2 pessoas no time", done: true, action: null },
       { text: "GitHub conectado", done: true, action: null },
     ]);
-    // What's left, and where the list waits: the right hand's conversation.
-    expect(wizard().querySelector(".wiz__text")?.textContent).toBe(
-      "Falta só uma coisa. Se deixar para depois, esta lista continua na sua conversa com o Lodi, para você terminar quando quiser.",
-    );
+    // What's left.
+    expect(wizard().querySelector(".wiz__text")?.textContent).toBe("Falta só uma coisa.");
     // Feedback on: where to send it.
     expect(wizard().querySelector(".wiz-betaline")?.textContent).toBe(
-      "Estamos em beta. Melhora toda semana, e se algo falhar, o problema é nosso. Conte o que faltar em Enviar feedback, no fim da barra lateral.",
+      "Conte o que faltar em Enviar feedback, no fim da barra lateral.",
     );
     // A row's way there closes the wizard and opens its own place, never Connect after it.
     await press("Conectar", 8);
@@ -223,9 +219,7 @@ describe("the welcome wizard, right after the onboarding", () => {
     await open(state, "?arrival=beta");
     await toLast();
     expect(wizard().querySelector(".wiz-board")).toBeNull();
-    expect(wizard().querySelector(".wiz__text")?.textContent).toBe(
-      "Está tudo no lugar. Agora é só conversar com o time.",
-    );
+    expect(wizard().querySelector(".wiz__text")).toBeNull();
   });
 
   test("its pictures: work any business has, done by the person's own agent under its role, never one trade's", async () => {

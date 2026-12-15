@@ -90,15 +90,28 @@ function setup(statuses: Record<string, ControlStatus>, others = false) {
 
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
-test("privacy: the page opens the microphone's or Local Network's list in System Settings; another pane, or an app without it, is refused", async () => {
+test("privacy: the page opens the microphone's, the camera's or Local Network's list in System Settings; another pane, or an app without it, is refused", async () => {
   const { deps } = setup({ h1: paired("o1") });
   const opened: string[] = [];
-  const withPanes = { ...deps, openPrivacy: async (pane: "microphone" | "network") => void opened.push(pane) };
+  const withPanes = {
+    ...deps,
+    openPrivacy: async (pane: "microphone" | "camera" | "network") => void opened.push(pane),
+  };
   expect(await answerThisMac(withPanes, { kind: "privacy", pane: "microphone" })).toEqual({});
+  expect(await answerThisMac(withPanes, { kind: "privacy", pane: "camera" })).toEqual({});
   expect(await answerThisMac(withPanes, { kind: "privacy", pane: "network" })).toEqual({});
-  expect(opened).toEqual(["microphone", "network"]);
+  expect(opened).toEqual(["microphone", "camera", "network"]);
   await expect(answerThisMac(withPanes, { kind: "privacy", pane: "disk" as never })).rejects.toThrow("not_here");
   await expect(answerThisMac(deps, { kind: "privacy", pane: "microphone" })).rejects.toThrow("not_here");
+});
+
+test("localNetwork: an Android phone over Wi-Fi asks for Local Network just in time; an app without the ask refuses", async () => {
+  const { deps } = setup({ h1: paired("o1") });
+  let asked = 0;
+  const withAsk = { ...deps, localNetwork: async () => void asked++ };
+  expect(await answerThisMac(withAsk, { kind: "localNetwork" })).toEqual({});
+  expect(asked).toBe(1);
+  await expect(answerThisMac(deps, { kind: "localNetwork" })).rejects.toThrow("not_here");
 });
 
 test("status: only the asking server's organizations, and whether agents may work here for it", async () => {

@@ -1,6 +1,6 @@
 import type { SidebarPins } from "@agenteschat/client";
 import { useAgentGroups, useChannels, useDms, useSetSidebarView, useSidebarView } from "@agenteschat/client";
-import { hiddenAgentIds } from "@agenteschat/client/lib/audience";
+import { dmHoldsMessages, hiddenAgentIds } from "@agenteschat/client/lib/audience";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   dayOnePins,
@@ -44,9 +44,11 @@ export function useSidebarFavorites() {
     lastActive,
     groups,
   );
-  // A favorite of something no longer in these lists holds no place.
+  // A favorite of something no longer in these lists holds no place. An agent whose DM holds something is listed
+  // whoever it answers (ADR 0085 addendum of 2026-11-29), so it may be a favorite too.
+  const wrote = new Set((dms ?? []).filter((d) => d.with.type === "agent" && dmHoldsMessages(d)).map((d) => d.with.id));
   const known = {
-    agent: listed.map((a) => a.id),
+    agent: [...listed.map((a) => a.id), ...[...dir.agentById.keys()].filter((id) => wrote.has(id))],
     channel: channels?.filter((c) => c.isMember || c.visibility === "public").map((c) => c.id),
     person: dir.members.map((m) => m.userId),
   };

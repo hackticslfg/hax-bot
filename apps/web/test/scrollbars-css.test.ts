@@ -58,11 +58,10 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".agp-subnav": "strip",
   ".ac-tabs": "strip",
   ".settings__groups": "strip",
-  ".store-cats": "strip",
-  ".channel-settings__nav": "strip",
+  // A dialog's pages on a phone (`DialogSections`), a row over the page.
+  ".ac-dialog__nav": "strip",
   ".onb__steps": "strip",
   ".newag .onb__steps": "strip",
-  ".newag__tips": "strip",
   // The onboarding's row of assistants (ADR 0264), the most used first.
   ".onb-ask__ais": "strip",
   ".threads-tabs": "strip",
@@ -86,7 +85,6 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".code-card__code": "content",
   ".code-card__preview": "content",
   ".code-tabs": "strip",
-  ".level-matrix": "content",
   ".pu-table-card": "content",
   ".spec-block__table": "content",
   ".machine-command__code": "content",
@@ -319,22 +317,22 @@ describe("the open sidebar", () => {
     const source = await read("apps/web/src/layout.css");
     const layout = topLevel(source);
     const kit = atRule(await read(KIT), POINTER);
-    // Where the kit draws ours and the room is really kept, and only there: elsewhere the scrollbar takes no room, or
-    // room of its own size, and a WebKit without `scrollbar-gutter` (the Mac app's) keeps none while the list doesn't
-    // scroll, so the list keeps its full side padding.
-    const ours = atRule(
-      atRule(source, POINTER),
-      "@supports selector(::-webkit-scrollbar) and (scrollbar-gutter: stable)",
-    );
+    // Where the room can be kept, the same room on both sides; where it can't (the Mac app's WebKit), no scrollbar
+    // here, so the list keeps its full side padding on both sides.
+    const ours = atRule(atRule(source, POINTER), "@supports (scrollbar-gutter: stable)");
+    const none = atRule(atRule(source, POINTER), "@supports not (scrollbar-gutter: stable)");
     const list = '.sidebar:not([data-rail="true"]) .sidebar__scroll';
     const sidebar = sides(value(layout, ".sidebar", "padding"));
-    const padding = px(value(ours, list, "padding-right"));
-    // The list reaches the sidebar's edge, where its scrollbar sits…
+    const padding = px(value(ours, list, "padding-inline"));
+    // The list reaches the sidebar's edges, where its scrollbar sits…
     expect(sides(value(layout, ".sidebar__scroll", "margin")).right).toBe(-sidebar.right);
-    // …in room kept whether it scrolls or not…
-    expect(value(ours, list, "scrollbar-gutter")).toBe("stable");
-    // …taken from the list's side padding, so its rows end as far from the edge as everything else in the sidebar…
+    expect(sides(value(layout, ".sidebar__scroll", "margin")).left).toBe(-sidebar.left);
+    // …in room kept on both sides whether it scrolls or not…
+    expect(value(ours, list, "scrollbar-gutter")).toBe("stable both-edges");
+    // …taken from the list's side padding, so its rows end as far from each edge as everything else in the sidebar…
     expect(padding + px(value(kit, "::-webkit-scrollbar", "width"))).toBe(sidebar.right);
+    expect(sidebar.left).toBe(sidebar.right);
+    expect(value(none, `${list}::-webkit-scrollbar`, "display")).toBe("none");
     // …with what is left of it holding a row's focus ring, which the list would clip.
     expect(padding).toBeGreaterThanOrEqual(await focusRing());
   });
@@ -347,8 +345,7 @@ describe("columns that scroll on their own", () => {
     ".shell__main",
     ".shell__main .page-split>*",
     ".issues-col>.issues-col__cards",
-    ".members-side",
-    ".dm-side__scroll",
+    ".side-col__scroll",
     ".thread-panel__page",
     ".wiki-nav",
     ".wiki__center",

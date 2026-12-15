@@ -74,7 +74,7 @@ const rightClick = async (el: Element) => {
 };
 const appMenu = () => screen().getByRole("menu", { name: "Ações" });
 const channelRow = (name: string) => {
-  const link = nav().querySelector(`a.sidebar__item[title="#${name}"]`);
+  const link = nav().querySelector(`a.sidebar__item [data-tip-whole="#${name}"]`)?.closest("a");
   if (!link) throw new Error(`no #${name}`);
   return link.parentElement as HTMLElement;
 };
@@ -113,10 +113,11 @@ describe("the parts' headers", () => {
     const ada = within(dms).getByRole("link", { name: /^Ada/ });
     expect(ada.querySelector(".sidebar__kind")?.textContent).toBe("Dev");
     expect(within(dms).getByRole("link", { name: /João/ }).querySelector(".sidebar__kind")).toBeNull();
-    // A DM's unread count is the red one.
+    // A DM's unread count is the red one, on the face's corner.
     const joao = within(dms).getByRole("link", { name: /João/ });
     expect(joao.getAttribute("data-unread")).toBe("true");
-    expect(within(joao).getByRole("img", { name: "2 mensagens não lidas" }).textContent).toBe("2");
+    expect(within(joao).getByText("2 mensagens não lidas")).toBeTruthy();
+    expect(joao.querySelector(".ac-avatar .sidebar__face-count.ac-count")?.textContent).toBe("2");
     // Closed, the part keeps its unread total on its header.
     await click(within(nav()).getByRole("button", { name: "Mensagens diretas" }));
     expect(within(head("Mensagens diretas")).getByRole("img", { name: "2 mensagens não lidas" })).toBeTruthy();
@@ -131,8 +132,9 @@ describe("the parts' headers", () => {
     const tag = within(dms)
       .getByRole("link", { name: /^Atlas/ })
       .querySelector(".sidebar__kind");
+    // "IA" says itself: no tip on it.
     expect(tag?.textContent).toBe("IA");
-    expect(tag?.getAttribute("title")).toBe("Agente de IA");
+    expect(tag?.hasAttribute("title")).toBe(false);
   });
 
   test("a DM opened with a person is listed before any message", async () => {
@@ -165,7 +167,9 @@ describe("the parts' headers", () => {
     await go(seedState(), `c/${ENG_ID}`);
     await click(within(nav()).getByRole("button", { name: "Canais" }));
     expect(shown(channelRow("eng"))).toBe(true);
-    expect(shown(nav().querySelector('a.sidebar__item[title="#general"]') as Element)).toBe(false);
+    expect(shown(nav().querySelector('a.sidebar__item [data-tip-whole="#general"]')?.closest("a") as Element)).toBe(
+      false,
+    );
   });
 
   test("Convidar pessoas and Novo agente close Mensagens diretas for who may; a member who may neither has neither", async () => {
@@ -173,7 +177,7 @@ describe("the parts' headers", () => {
     const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
     expect(within(dms).getByRole("button", { name: "Convidar pessoas" })).toBeTruthy();
     await click(within(dms).getByRole("button", { name: "Novo agente" }));
-    expect(screen().getByRole("dialog", { name: "Novo agente" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Criar agente" })).toBeTruthy();
     cleanup();
     await go(asMember());
     const theirs = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
@@ -201,7 +205,7 @@ describe("one + per part", () => {
     ).toBeTruthy();
   });
 
-  test("Mensagens diretas' + is Nova mensagem, opening Ir para…", async () => {
+  test("Mensagens diretas' + is Nova mensagem, opening Ir para", async () => {
     await go(asMember());
     let asked = 0;
     const count = () => asked++;
@@ -310,7 +314,7 @@ describe("a row's buttons on hover or focus", () => {
       c.mentionCount = c.id === ENG_ID ? 2 : 0;
     }
     await go(state);
-    const link = nav().querySelector('a.sidebar__item[title="#eng"]') as HTMLElement;
+    const link = nav().querySelector('a.sidebar__item [data-tip-whole="#eng"]')?.closest("a") as HTMLElement;
     expect(link.parentElement?.classList.contains("sidebar__row")).toBe(false);
     expect(within(nav()).queryByRole("button", { name: "Configurações do canal" })).toBeNull();
     expect(link.querySelector(".sidebar__unread")?.textContent).toBe("2");
@@ -360,7 +364,8 @@ describe("unread marks: bold, red counts for mentions alone", () => {
       if (c.id === RANDOM) Object.assign(c, { unreadCount: 3, mentionCount: 2 });
     }
     await go(state);
-    const link = (name: string) => nav().querySelector(`a.sidebar__item[title="#${name}"]`) as HTMLElement;
+    const link = (name: string) =>
+      nav().querySelector(`a.sidebar__item [data-tip-whole="#${name}"]`)?.closest("a") as HTMLElement;
     expect(link("eng").dataset.kind).toBe("channel");
     expect(link("eng").dataset.unread).toBe("true");
     // No count for a channel's messages (ADR 0260 §7): a count is red, for mentions and DMs only.

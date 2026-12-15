@@ -1,13 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import type { Message, RunConsultation, WorkView } from "@agenteschat/client";
+import { clockAt } from "@agenteschat/client/lib/format";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import * as ConsultGroup from "@/components/ConsultGroup";
 import { askOf, type PendingAsk } from "@/components/RequestCard";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, screen, settle, talkState, talkWords as words } from "./render";
 
 afterEach(() => cleanup());
 
@@ -167,8 +169,8 @@ const asked = () =>
   screen()
     .getAllByRole("article")
     .find((a) => a.textContent?.includes("Pedi a parte de juros")) as HTMLElement;
-/** The pair row ("Ada ⇄ Atlas · 2 min"), right before the reply that asked. */
-const row = () => document.querySelector(".consult-pair") as HTMLElement | null;
+/** The talk line ("Ada ⇄ Atlas"), right before the reply that asked. */
+const row = () => document.querySelector(".talk-line") as HTMLElement | null;
 const rowButton = () => row()?.querySelector("button") as HTMLElement;
 const typingBar = () => document.querySelector(".ac-typing") as HTMLElement;
 const bar = () => typingBar().querySelector(".ac-typing__text")?.textContent ?? "";
@@ -179,74 +181,209 @@ const push = (socket: { push: (f: unknown) => void }, event: Record<string, unkn
 /** Ada's question going out, live: "Ada está perguntando para Atlas…" on the working line. */
 const asking = { type: "agent.consulting", runId: RUN, agentId: ADA_ID, consultedAgentId: ATLAS_ID };
 
-describe("the pair row before the reply that asked (ConsultPairRow)", () => {
-  test("still out: the two faces, ⇄ and 'perguntando' with its clock, right before the reply, its subject, never the answer", async () => {
+describe("the talk line before the reply that asked (ConsultPairRow)", () => {
+  test("still out: the two faces, 'Ada ⇄ Atlas' and 'perguntando', right before the reply; no subject, clock or answer", async () => {
     await open(withAsk([consultation({})]));
     const r = row() as HTMLElement;
     expect(r).not.toBeNull();
     expect(asked().previousElementSibling).toBe(r);
-    expect([...r.querySelectorAll(".consult-pair__name")].map((n) => n.textContent)).toEqual(["Ada", "Atlas"]);
+    expect(words(r)).toBe("Ada ⇄ Atlas");
+    // The arrows are the kit's icon, never a character, and say the whole line to a screen reader.
+    expect(r.textContent).not.toContain("⇄");
+    const arrows = r.querySelector("svg.talk-line__arrows");
+    expect(arrows?.getAttribute("role")).toBe("img");
+    expect(arrows?.getAttribute("aria-label")).toBe("Ada conversando com Atlas, perguntando");
     expect(r.querySelectorAll(".ac-avatar")).toHaveLength(2);
-    expect(r.querySelector(".consult-pair__word")?.textContent).toBe("perguntando");
-    expect(r.querySelector(".consult-pair__time")?.textContent).toMatch(/^\d+ s$/);
-    expect(r.querySelector(".consult-pair__row--live")).not.toBeNull();
-    // A one-sentence question is its own subject.
-    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(QUESTION);
+    expect(talkState(r)?.words).toBe("perguntando");
+    expect(talkState(r)?.tone).toBe("working");
+    expect(r.textContent).not.toContain(QUESTION);
     expect(r.textContent).not.toContain(ANSWER);
+    expect(r.textContent).not.toMatch(/\d+ s/);
     // The reply under it shows its face and name again (not grouped under the message above).
     expect(asked().classList.contains("ac-msg--grouped")).toBe(false);
   });
 
-  test("its subject sits between the names and how it went; the dialog's header leaves it to the first message", async () => {
+  test("no subject on the line and no '·'; the dialog's header leaves the question to the first message", async () => {
     const c = consultation({ question: "Investigue as notificações duplicadas. Depois diga quem as recebe." });
     await open(withTalk(withAsk([c]), c));
     const r = row() as HTMLElement;
     const subject = "Investigue as notificações duplicadas.";
-    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(subject);
-    // Names first, then the subject, the word and the time, apart by space alone.
-    const parts = [...r.querySelectorAll(".consult-pair__name, .consult-pair__subject, .consult-pair__word")].map(
-      (n) => n.textContent,
-    );
-    expect(parts).toEqual(["Ada", "Atlas", subject, "perguntando"]);
+    expect(r.textContent).not.toContain(subject);
     expect(r.textContent).not.toContain("·");
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
     const side = panel() as HTMLElement;
-    // The question is the conversation's first message: the header doesn't say its first sentence again.
     expect(side.querySelector(".thread-head__subject")).toBeNull();
     expect(side.querySelector(".ac-dialog__sub, .thread-head__meta")?.textContent).not.toContain(subject);
-    // One "·" between the meta line's parts, and the place's own "·" drawn as one too (`MetaLine`), at the same gap.
     const where = side.querySelector(".thread-head__meta > .thread-head__where");
     expect(where?.querySelector(".thread-head__dot")?.textContent).toBe("·");
     expect([...(where?.childNodes ?? [])].map((n) => n.textContent)).toEqual(["#eng", "·", "conversa entre agentes"]);
-    expect(where?.nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
-    expect(where?.nextElementSibling?.nextElementSibling?.textContent).toMatch(/mensage/);
-    // The participants and the kind stay, after it.
     expect(side.querySelector(".consult-title")?.textContent).toContain("Ada");
-    expect(side.textContent).toContain("entre agentes");
     expect(panelLabel()).toBe("Conversa entre Ada e Atlas");
   });
 
-  test("several agents fold into one row: stacked faces, 'Atlas e mais 1', the count while out", async () => {
+  test("several agents asked fold into one line: their faces, 'Ada ⇄ Atlas e Iris', the count while out", async () => {
     const state = withAsk([consultation({}), consultation({ id: "q2", consultedAgentId: "agent-iris" })]);
     const atlas = state.agents.find((a) => a.id === ATLAS_ID);
     if (atlas) state.agents.push({ ...atlas, id: "agent-iris", name: "Iris", handle: "iris" });
     await open(state);
-    expect(document.querySelectorAll(".consult-pair")).toHaveLength(1);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
     const r = row() as HTMLElement;
-    expect(r.querySelectorAll(".consult-pair__faces .ac-avatar")).toHaveLength(2);
-    expect(r.textContent).toContain("Atlas e mais 1");
-    expect(r.querySelector(".consult-pair__word")?.textContent).toBe("0 de 2");
-    // Its tip names them all, then the whole question; no browser title doubles it.
+    expect(r.querySelectorAll(".ac-who .ac-avatar")).toHaveLength(3);
+    expect(words(r)).toBe("Ada ⇄ Atlas e Iris");
+    expect(talkState(r)?.words).toBe("0 de 2 responderam");
+    // No preview anywhere: not in a title, not read out.
     expect(rowButton().getAttribute("title")).toBeNull();
-    expect(rowButton().getAttribute("aria-description")).toBe(QUESTION);
-    await act(async () => {
-      fireEvent.keyDown(document.body, { key: "Tab" });
-      rowButton().focus();
+    expect(rowButton().getAttribute("aria-description")).toBeNull();
+    expect(rowButton().getAttribute("aria-label")).toBe("Ada conversando com Atlas e Iris, 0 de 2 responderam");
+  });
+
+  test("a second ask to one agent after the first was answered folds into its line; the dialog offers each exchange", async () => {
+    const said = (id: string, from: string, body: string, at: string): Message => ({
+      id,
+      channelId: "dm-ada-atlas",
+      threadId: null,
+      author: { type: "agent", id: from },
+      body,
+      mentionedAgentIds: [],
+      agentRunId: from === ADA_ID ? RUN : "atlas-run",
+      meta: {},
+      createdAt: at,
     });
-    const tip = document.querySelector(".ac-tip.tm-tip") as HTMLElement;
-    expect(tip?.querySelector("b")?.textContent).toBe("Conversas de Ada com Atlas e Iris");
-    expect(tip?.textContent).toContain(QUESTION);
+    const q1 = consultation({ status: "answered", answer: "Subiu 6 pb.", answeredAt: ago(60), createdAt: ago(90) });
+    const q2 = consultation({ id: "q2", question: "E o câmbio?", consultedRunId: "atlas-run-2" });
+    const one = [said("m1", ADA_ID, "Como fechou a curva?", ago(90)), said("m2", ATLAS_ID, "Subiu 6 pb.", ago(60))];
+    const two = [said("m3", ADA_ID, "E o câmbio?", ago(40))];
+    const state = withAsk([q2, q1]);
+    state.consultationConversations = {
+      q1: { consultation: q1, messages: one, others: 1 },
+      q2: { consultation: q2, messages: two, others: 1 },
+    };
+    state.wholeConversations = { q2: { consultation: q2, messages: [...one, ...two], others: 1 } };
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    // One line, saying the newest exchange's state.
+    expect(lines.map((l) => [words(l), talkState(l)?.words])).toEqual([["Ada ⇄ Atlas", "perguntando"]]);
+    const meta = () => panel()?.querySelector(".thread-head__meta")?.textContent;
+    await act(async () => fireEvent.click(lines[0]?.querySelector("button") as HTMLElement));
+    await settle(3);
+    // It opens on the newest, named as one exchange is, with each exchange one tap away.
+    expect(panel()?.querySelector(".consult-title")?.textContent).toBe("AdaAtlas");
+    expect(panel()?.textContent).toContain("E o câmbio?");
+    expect(panel()?.textContent).not.toContain("Subiu 6 pb.");
+    // The header says where, never a count or a time.
+    expect(meta()).not.toContain("mensage");
+    const choices = within(panel() as HTMLElement).getAllByRole("radio");
+    expect(choices.map((c) => c.textContent)).toEqual([
+      `Pergunta ${clockAt("pt-BR", q1.createdAt)}respondeu`,
+      `Pergunta ${clockAt("pt-BR", q2.createdAt)}trabalhando`,
+    ]);
+    expect(choices[1]?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.click(choices[0] as HTMLElement));
+    await settle(3);
+    expect(panel()?.textContent).toContain("Subiu 6 pb.");
+    expect(panel()?.textContent).not.toContain("E o câmbio?");
+    await act(async () => fireEvent.click(choices[1] as HTMLElement));
+    await settle(3);
+    expect(panel()?.textContent).toContain("E o câmbio?");
+    const landed: Element[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () {
+      landed.push(this);
+    };
+    await act(async () =>
+      fireEvent.click(within(panel() as HTMLElement).getByRole("button", { name: "Ver a conversa inteira" })),
+    );
+    await settle(3);
+    Element.prototype.scrollIntoView = scrollIntoView;
+    expect(panel()?.textContent).toContain("Subiu 6 pb.");
+    expect(landed.at(-1)?.nextElementSibling?.textContent).toContain("E o câmbio?");
+    expect(within(panel() as HTMLElement).queryByRole("button", { name: "Ver a conversa inteira" })).toBeNull();
+  });
+
+  test("asked, answered, then handed work in its reply: one line under the reply, the dialog offering both", async () => {
+    const q1 = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(42), createdAt: ago(44) });
+    const q2 = consultation({ id: "q2", kind: "note", question: "Monte o relatório", createdAt: ago(41) });
+    const state = withTalk(withAsk([q2, q1], true), q2);
+    (state.messages.find((m) => m.id === "msg-asked") as Message).handedWorks = [handedWork("q2")];
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    // The question's own line above the reply is gone: the hand-off's line under it says the newest.
+    expect(lines.map((l) => [words(l), talkState(l)?.words, l.hasAttribute("data-handoff")])).toEqual([
+      ["Ada ⇄ Atlas", "trabalhando", true],
+    ]);
+    await act(async () => fireEvent.click(lines[0]?.querySelector(".talk-line__open") as HTMLElement));
+    await settle(3);
+    const choices = within(panel() as HTMLElement).getAllByRole("radio");
+    expect(choices.map((c) => c.textContent)).toEqual([
+      `Pergunta ${clockAt("pt-BR", q1.createdAt)}respondeu`,
+      `Tarefa ${clockAt("pt-BR", q2.createdAt)}trabalhando`,
+    ]);
+    expect(choices[1]?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("a person's message between the answered question and the hand-off keeps the two lines", async () => {
+    const q1 = consultation({
+      runId: "r-before",
+      status: "answered",
+      answer: ANSWER,
+      answeredAt: ago(80),
+      createdAt: ago(90),
+    });
+    const q2 = consultation({ id: "q2", kind: "note", question: "Monte o relatório", createdAt: ago(41) });
+    const state = withAsk([q2, q1]);
+    (state.messages.find((m) => m.id === "msg-asked") as Message).handedWorks = [handedWork("q2")];
+    state.messages.push(
+      {
+        id: "msg-before",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ADA_ID },
+        body: "Atlas confirmou a curva.",
+        mentionedAgentIds: [],
+        agentRunId: "r-before",
+        meta: {},
+        createdAt: ago(70),
+      },
+      {
+        id: "msg-person",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: "u-joao" },
+        body: "Agora monte o relatório.",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: ago(60),
+      },
+    );
+    state.messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    expect(lines.map((l) => [words(l), l.hasAttribute("data-handoff")])).toEqual([
+      ["Ada ⇄ Atlas", false],
+      ["Ada ⇄ Atlas", true],
+    ]);
+  });
+
+  test("a question its helper moved to the background is one line, with the work's state", async () => {
+    const c = consultation({});
+    const state = withTalk(withAsk([c]), c);
+    const ask = state.messages.find((m) => m.id === "msg-asked");
+    if (ask) ask.handedWorks = [handedWork("q1")];
+    state.messages.push({
+      id: "msg-atlas-update",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ATLAS_ID },
+      body: "Comecei pela curva de 2 anos.",
+      mentionedAgentIds: [],
+      agentRunId: "atlas-run",
+      meta: {},
+      createdAt: ago(5),
+    });
+    await open(state);
+    const lines = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    expect(lines.map((l) => [words(l), talkState(l)?.words])).toEqual([["Ada ⇄ Atlas", "trabalhando"]]);
   });
 
   test("the row of several opens them all: named as the row, one choice per agent saying where it stands", async () => {
@@ -262,7 +399,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
     const side = panel() as HTMLElement;
-    // The row said "Ada ⇄ Atlas e mais 1": so does the dialog, and both agents are in it.
+    // The dialog names the asker and the agents asked, and both agents are in it.
     expect(side.querySelector(".consult-title")?.textContent).toBe("AdaAtlas e mais 1");
     const choices = within(side).getAllByRole("radio");
     expect(choices.map((c) => c.textContent)).toEqual(["Atlasrespondeu", "Iristrabalhando"]);
@@ -279,29 +416,16 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(within(side).getByRole("button", { name: "Falar com a Ada" })).toBeTruthy();
   });
 
-  test("a long question stays on the row's one line, cut by the row, whole in its tip", async () => {
+  test("a long question never reaches the line, nor its tip: the two agents' conversation holds it", async () => {
     const long = `${"Revise o relatório de cobranças recorrentes do último trimestre e diga quais clientes ".repeat(2)}foram cobrados duas vezes`;
     const c = consultation({ question: long });
     await open(withTalk(withAsk([c]), c));
     const r = row() as HTMLElement;
-    // The question stays whole: the row shows its subject (`consultSubject`) and the line's CSS cuts that.
-    const subject = r.querySelector(".consult-pair__subject")?.textContent ?? "";
-    expect(long.startsWith(subject.replace(/…$/g, ""))).toBe(true);
-    expect(rowButton().getAttribute("aria-description")).toBe(long);
-    // Names, the count and the time are their own pieces beside it, never inside what gives way.
-    const pieces = [...rowButton().children].map((e) => e.className.split(" ")[0]);
-    expect(pieces.slice(0, 3)).toEqual(["consult-pair__lead", "consult-pair__subject", "consult-pair__word"]);
-    expect(
-      r.querySelector(".consult-pair__subject .consult-pair__word, .consult-pair__subject .consult-pair__time"),
-    ).toBeNull();
-    await act(async () => {
-      fireEvent.pointerEnter(rowButton(), { pointerType: "mouse" });
-      await Bun.sleep(300);
-    });
-    expect(document.querySelector(".ac-tip.tm-tip")?.textContent).toBe(`Conversa entre Ada e Atlas${long}`);
+    expect(r.textContent).not.toContain("Revise");
+    expect(rowButton().getAttribute("aria-description")).toBeNull();
   });
 
-  test("long names stay whole on the row's one line, each face beside its name", async () => {
+  test("long names stay whole: the line wraps, never cuts them", async () => {
     const state = withAsk([consultation({}), consultation({ id: "q2", consultedAgentId: "agent-iris" })]);
     const ada = state.agents.find((a) => a.id === ADA_ID);
     const atlas = state.agents.find((a) => a.id === ATLAS_ID);
@@ -310,37 +434,26 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     atlas.name = "Especialista em Faturamento Recorrente";
     state.agents.push({ ...atlas, id: "agent-iris", name: "Iris", handle: "iris" });
     await open(state);
-    const r = row() as HTMLElement;
-    expect([...r.querySelectorAll(".consult-pair__name")].map((n) => n.textContent)).toEqual([
-      "Assistente de Atendimento ao Cliente",
-      "Especialista em Faturamento Recorrente e mais 1",
-    ]);
-    // The names, faces and ⇄ in one piece (`__lead`), which gives way only once the subject has none left.
-    const who = [...r.querySelectorAll(".consult-pair__row > .consult-pair__lead > .consult-pair__who")];
-    expect(who).toHaveLength(2);
-    expect(who[0]?.firstElementChild?.matches(".ac-avatar")).toBe(true);
-    expect(who[1]?.firstElementChild?.matches(".consult-pair__faces")).toBe(true);
-    expect(r.querySelector(".consult-pair__lead + .consult-pair__subject")).not.toBeNull();
+    expect(words(row())).toBe("Assistente de Atendimento ao Cliente ⇄ Especialista em Faturamento Recorrente e Iris");
   });
 
-  test("waiting on a person, for its computer, on what it handed on: a short word in the same slot, quiet", async () => {
+  test("waiting on a person, for its computer, on what it handed on: a short word in the same slot, never amber", async () => {
     await open(withAsk([consultation({ waiting: "approval" })]));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("esperando aprovação");
+    expect(talkState(row())?.words).toBe("esperando aprovação");
     cleanup();
     await open(withAsk([consultation({ waiting: "computer" })]));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("esperando o computador");
-    // It waits on no one here: the words quiet, the arrows still, no halo (ADR 0095 addendum).
-    expect(row()?.querySelector(".consult-pair__row--wait")).not.toBeNull();
-    expect(row()?.querySelector(".consult-pair__row--live")).toBeNull();
+    expect(talkState(row())?.words).toBe("esperando o computador");
+    // It waits on no one here: never the amber of what waits on the reader (ADR 0095 addendum).
+    expect(talkState(row())?.tone).not.toBe("waiting");
     cleanup();
     await open(withAsk([consultation({ waiting: "queued" })]));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("na fila");
+    expect(talkState(row())?.words).toBe("na fila");
   });
 
   test("work handed off, its part done: 'esperando outros agentes', and the dialog opens it as a request", async () => {
     const c = consultation({ kind: "note", waiting: "agents" });
     await open(withTalk(withAsk([c]), c));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("esperando outros agentes");
+    expect(talkState(row())?.words).toBe("esperando outros agentes");
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
     const side = panel() as HTMLElement;
@@ -349,7 +462,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(side.textContent).toContain("O Atlas passou uma parte adiante e espera o retorno");
   });
 
-  test("some never answered: '1 de 2 responderam' in the warning tone, the one that didn't dimmed", async () => {
+  test("some never answered: '1 de 2 responderam' in red", async () => {
     const state = withAsk([
       consultation({ status: "answered", answer: ANSWER, answeredAt: ago(5) }),
       consultation({
@@ -365,19 +478,74 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     if (atlas) state.agents.push({ ...atlas, id: "agent-iris", name: "Iris", handle: "iris" });
     await open(state);
     const r = row() as HTMLElement;
-    expect(r.querySelector(".consult-pair__row--bad .consult-pair__word")?.textContent).toBe("1 de 2 responderam");
-    expect(r.querySelectorAll(".consult-pair__off")).toHaveLength(1);
-    expect(r.querySelector(".consult-pair__time")).toBeNull();
+    expect(talkState(r)).toEqual({ tone: "failed", words: "1 de 2 responderam" });
   });
 
-  test("answered: how long it took, no answer in the channel; a click opens the conversation in the dialog", async () => {
+  test("a note of news delivered with nothing to answer: done, so no word; never 'não terminou'", async () => {
+    await open(
+      withAsk([
+        consultation({ kind: "note", status: "answered", answer: null, closeReason: "delivered", answeredAt: ago(30) }),
+      ]),
+    );
+    const r = row() as HTMLElement;
+    expect(talkState(r)).toBeNull();
+    expect(r.textContent).not.toContain("não terminou");
+  });
+
+  test("a hand-off whose run failed: 'não terminou' on the row, and the dialog says why and the way out", async () => {
+    const c = consultation({
+      kind: "note",
+      status: "failed",
+      answer: "no_ai",
+      closeReason: "run_failed",
+      failure: { errorCode: "run.no_ai" },
+      answeredAt: ago(30),
+    });
+    await open(withTalk(withAsk([c]), c));
+    expect(talkState(row())).toEqual({ tone: "failed", words: "não terminou" });
+    await act(async () => fireEvent.click(rowButton()));
+    await settle(3);
+    const side = panel() as HTMLElement;
+    expect(side.textContent).toContain("não conseguiu terminar");
+    expect(side.textContent).toContain("Para tentar de novo, fale com Ada.");
+  });
+
+  test("a hand-off its colleague ended without replying to: its own word, never 'entregue' or 'não terminou'", async () => {
+    const c = consultation({
+      kind: "note",
+      status: "failed",
+      answer: "no reply",
+      closeReason: "no_reply",
+      answeredAt: ago(30),
+    });
+    await open(withTalk(withAsk([c]), c));
+    const r = row() as HTMLElement;
+    expect(talkState(r)).toEqual({ tone: "failed", words: "terminou sem responder" });
+    await act(async () => fireEvent.click(rowButton()));
+    await settle(3);
+    const side = panel() as HTMLElement;
+    expect(side.textContent).toContain("O Atlas terminou sem responder");
+    expect(side.textContent).not.toContain("não conseguiu terminar");
+    expect(side.textContent).not.toContain("recebeu");
+  });
+
+  test("an answer kept with the agents: no word on the row, and the dialog says it came", async () => {
+    const c = consultation({ status: "answered", answer: null, answeredAt: ago(30) });
+    await open(withTalk(withAsk([c]), c));
+    expect(talkState(row())).toBeNull();
+    await act(async () => fireEvent.click(rowButton()));
+    await settle(3);
+    expect(panel()?.querySelector(".cn-line")?.textContent).toContain("Atlas respondeu");
+  });
+
+  test("answered: no word, no time, no answer in the channel; a click opens the conversation in the dialog", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(5) });
     await open(withTalk(withAsk([c], true), c));
     const r = row() as HTMLElement;
-    expect(r.querySelector(".consult-pair__word")).toBeNull();
-    expect(r.querySelector(".consult-pair__time")?.textContent).toBe("levou 35 s");
+    expect(talkState(r)).toBeNull();
+    expect(r.textContent).not.toContain("levou");
     // The answer shows nowhere in the channel: the `consult_reply` notice folds away (no second row, no line).
-    expect(document.querySelectorAll(".consult-pair")).toHaveLength(1);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
     expect(document.querySelector("main")?.textContent).not.toContain("subiu 6 pb");
     expect(document.body.textContent).not.toContain("respondeu à pergunta");
     await act(async () => fireEvent.click(rowButton()));
@@ -456,7 +624,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
       createdAt: ago(20),
     };
     const { state } = await open(withTalk(withAsk([c]), c, [asks]));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("esperando uma resposta");
+    expect(talkState(row())?.words).toBe("esperando uma resposta");
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
     const side = panel() as HTMLElement;
@@ -487,7 +655,22 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
       body: "Posso usar a fonte paga para a curva?",
       mentionedAgentIds: [],
       agentRunId: "atlas-run",
-      meta: {},
+      // A card for the person (words alone would fold into the pair row).
+      meta: {
+        question: {
+          id: "aq2",
+          agentId: ATLAS_ID,
+          channelId: ENG_ID,
+          threadId: null,
+          messageId: "msg-atlas-asks",
+          runId: "atlas-run",
+          text: "Posso usar a fonte paga para a curva?",
+          choices: null,
+          status: "open",
+          answer: null,
+          answeredByUserId: null,
+        },
+      },
       createdAt: ago(20),
     });
     await open(state);
@@ -503,7 +686,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(document.querySelector("aside.thread-panel")).toBeNull();
   });
 
-  test("the consulted agent's words passed on by the agent that asked: a quote at the top of its message", async () => {
+  test("the consulted agent's words passed on by the agent that asked: no quote, the talk line before the reply opens them", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(15) });
     const state = withTalk(withAsk([c]), c);
     const said = (id: string, from: string, body: string, runId: string, at: string): Message => ({
@@ -529,24 +712,49 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     );
     await open(state);
     const articles = screen().getAllByRole("article");
+    // Atlas's words take no row of their own, and Ada's message quotes none of them.
+    expect(articles.filter((a) => a.textContent?.includes("Ada, a curva"))).toEqual([]);
     const ada = articles.find((a) => a.textContent?.includes("segundo o Atlas")) as HTMLElement;
-    // Atlas's words take no row of their own, only Ada's quote (what it posts for the person stays: `relayedAnswers`).
-    expect(articles.filter((a) => a.textContent?.includes("Ada, a curva"))).toEqual([ada]);
-    const quote = within(ada).getByRole("button", { name: /^Resposta de Atlas: Ada, a curva/ });
-    expect(quote.className).toBe("msg-quote");
-    expect(quote.textContent).toContain("@Atlas");
-    await act(async () => fireEvent.click(quote));
+    expect(ada.querySelector(".msg-quote")).toBeNull();
+  });
+
+  test("the consulted agent's words no message of the asker passes on: no row, the question's own line opens them", async () => {
+    const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(15) });
+    const state = withTalk(withAsk([c]), c);
+    state.messages.push({
+      id: "msg-atlas-said",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ATLAS_ID },
+      body: "Ada, a curva de 2 anos subiu 6 pb desde ontem.",
+      mentionedAgentIds: [],
+      agentRunId: "atlas-run",
+      meta: {},
+      createdAt: ago(5),
+    });
+    await open(state);
+    // Agents' talk takes no message row of its own here: the slim row opens their conversation.
+    expect(
+      screen()
+        .getAllByRole("article")
+        .filter((a) => a.textContent?.includes("Ada, a curva")),
+    ).toEqual([]);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
+    const stand = asked().previousElementSibling as HTMLElement;
+    expect(words(stand)).toBe("Ada ⇄ Atlas");
+    expect(stand.textContent).not.toContain("subiu 6 pb");
+    await act(async () => fireEvent.click(stand.querySelector("button") as HTMLElement));
     await settle(3);
     expect(panelLabel()).toBe("Conversa entre Ada e Atlas");
   });
 
-  test("the answer far below its question: the same pair row where it arrived, opening the conversation", async () => {
+  test("the answer far below its question: its one row moves where it arrived, opening the conversation", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(5) });
     await open(talkAfter(withTalk(withAsk([c], true), c), 3));
-    const rows = [...document.querySelectorAll(".consult-pair")] as HTMLElement[];
-    expect(rows).toHaveLength(2);
-    const far = rows.find((r) => r.parentElement?.getAttribute("data-message-id") === "msg-notice") as HTMLElement;
-    expect([...far.querySelectorAll(".consult-pair__name")].map((n) => n.textContent)).toEqual(["Ada", "Atlas"]);
+    const rows = [...document.querySelectorAll(".talk-line")] as HTMLElement[];
+    expect(rows).toHaveLength(1);
+    const far = rows.find((r) => r.getAttribute("data-message-id") === "msg-notice") as HTMLElement;
+    expect(words(far)).toBe("Ada ⇄ Atlas");
     expect(far.textContent).not.toContain("subiu 6 pb");
     expect(document.body.textContent).not.toContain("respondeu à pergunta");
     await act(async () => fireEvent.click(far.querySelector("button") as HTMLElement));
@@ -556,7 +764,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(panel()?.textContent).toContain("subiu 6 pb");
   });
 
-  test("an agent @named outside the conversation got it by direct message: the pair row on the reach line, no 'Entregue ao', not twice", async () => {
+  test("an agent @named outside the conversation got it by direct message: the talk line on the reach line, no 'Entregue ao', not twice", async () => {
     const relayed = `[@ada mentioned you in #engenharia, where you aren't a member, so it reaches you here]\n\n${QUESTION}`;
     const c = consultation({ kind: "note", question: relayed });
     const state = withTalk(withAsk([c]), c);
@@ -566,11 +774,11 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     await open(state);
     expect(document.body.textContent).not.toContain("Entregue ao");
     // The reply's own row leaves it to the reach line: one row for the hand-off.
-    expect(document.querySelectorAll(".consult-pair")).toHaveLength(1);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
     const reach = screen().getByRole("group", { name: "Quem a mensagem não chamou direto" });
-    const r = reach.querySelector(".consult-pair") as HTMLElement;
-    expect([...r.querySelectorAll(".consult-pair__name")].map((n) => n.textContent)).toEqual(["Ada", "Atlas"]);
-    expect(r.querySelector(".consult-pair__word")?.textContent).toBe("trabalhando");
+    const r = reach.querySelector(".talk-line") as HTMLElement;
+    expect(words(r)).toBe("Ada ⇄ Atlas");
+    expect(talkState(r)?.words).toBe("trabalhando");
     await act(async () => fireEvent.click(r.querySelector("button") as HTMLElement));
     await settle(3);
     expect(panelLabel()).toBe("Conversa entre Ada e Atlas");
@@ -587,14 +795,14 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     };
     await open(reachOf(ATLAS_ID, "atlas"));
     const reach = () => screen().getByRole("group", { name: "Quem a mensagem não chamou direto" });
-    expect(within(reach()).getByRole("button", { name: "Adicionar ao canal" }).className).toBe("ag-rc__btn");
+    expect(within(reach()).getByRole("button", { name: "Adicionar ao canal" }).className).toBe("ac-eventpill__action");
     cleanup();
     await open(reachOf(LODI_ID, "lodi"));
-    expect(reach().querySelector(".consult-pair")).toBeTruthy();
+    expect(reach().querySelector(".talk-line")).toBeTruthy();
     expect(within(reach()).queryByRole("button", { name: "Adicionar ao canal" })).toBeNull();
   });
 
-  test("a hand-off older than the conversation's list goes back is still the pair row, never 'Entregue ao'", async () => {
+  test("a hand-off older than the conversation's list goes back is still the talk line, never 'Entregue ao'", async () => {
     const c = consultation({ kind: "note", status: "answered", answer: ANSWER, answeredAt: ago(5) });
     // The list holds only the latest questions: this one is loaded on its own.
     const state = withTalk(withAsk([]), c);
@@ -605,26 +813,26 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     await settle(3);
     expect(document.body.textContent).not.toContain("Entregue ao");
     const reach = screen().getByRole("group", { name: "Quem a mensagem não chamou direto" });
-    const r = reach.querySelector(".consult-pair") as HTMLElement;
-    expect([...r.querySelectorAll(".consult-pair__name")].map((n) => n.textContent)).toEqual(["Ada", "Atlas"]);
-    expect(document.querySelectorAll(".consult-pair")).toHaveLength(1);
+    const r = reach.querySelector(".talk-line") as HTMLElement;
+    expect(words(r)).toBe("Ada ⇄ Atlas");
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
   });
 
   test("without questions the reply has no row before it; the notice draws its own, with no answer in it", async () => {
     await open(withAsk([], true));
-    expect(asked().previousElementSibling?.classList.contains("consult-pair")).toBe(false);
+    expect(asked().previousElementSibling?.classList.contains("talk-line")).toBe(false);
     const r = row() as HTMLElement;
-    expect(r.parentElement?.getAttribute("data-message-id")).toBe("msg-notice");
+    expect(r.getAttribute("data-message-id")).toBe("msg-notice");
     expect(r.textContent).not.toContain("subiu 6 pb");
   });
 
-  test("the reply that asked isn't loaded here: the notice is a pair row that opens the dialog, never in place", async () => {
+  test("the reply that asked isn't loaded here: the notice is a talk line that opens the dialog, never in place", async () => {
     const c = consultation({ status: "answered", answer: ANSWER, answeredAt: ago(5) });
     const state = withTalk(withAsk([c], true), c);
     // The asking reply is further up, not paged in: only the notice is here.
     state.messages = state.messages.filter((m) => m.id !== "msg-asked");
     await open(state);
-    expect(document.querySelectorAll(".consult-pair")).toHaveLength(1);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
     expect(document.querySelector("main")?.textContent).not.toContain("subiu 6 pb");
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
@@ -634,9 +842,9 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(rowButton().getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("an event reloads the list: the answer coming in turns the same row to its time", async () => {
+  test("an event reloads the list: the answer coming in takes the word off the same line", async () => {
     const { socket, state } = await open(withAsk([consultation({})]));
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("perguntando");
+    expect(talkState(row())?.words).toBe("perguntando");
     state.consultations = {
       [ENG_ID]: [consultation({ status: "answered", answer: ANSWER, answeredAt: ago(1) })],
     };
@@ -657,19 +865,40 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     );
     await settle(5);
     const r = row() as HTMLElement;
-    expect(r.querySelector(".consult-pair__word")).toBeNull();
-    expect(r.querySelector(".consult-pair__row--live")).toBeNull();
-    expect(r.querySelector(".consult-pair__time")?.textContent).toMatch(/^levou \d+ s$/);
+    expect(talkState(r)).toBeNull();
+    expect(words(r)).toBe("Ada ⇄ Atlas");
     expect(r.textContent).not.toContain("subiu 6 pb");
   });
 });
 
 describe("the working line while the row shows the questions", () => {
+  for (const listed of [false, true]) {
+    test(`a new run leaves old rows alone ${listed ? "with" : "without"} a previous question`, async () => {
+      // Each message reads its handed works when it draws. Only the working line has news here.
+      const draws = spyOn(ConsultGroup, "useHandedWorks");
+      try {
+        const { socket } = await open(withAsk(listed ? [consultation({})] : []));
+        expect(draws).toHaveBeenCalledWith("msg-asked");
+        draws.mockClear();
+        const run = { runId: "r-next", agentId: ADA_ID };
+        await push(socket, { type: "agent.thinking", ...run });
+        await settle();
+        expect(bar()).toBe("Ada pensando…");
+        await push(socket, { type: "agent.idle", ...run });
+        await settle();
+        expect(bar()).toBe("");
+        expect(draws).not.toHaveBeenCalledWith("msg-asked");
+      } finally {
+        draws.mockRestore();
+      }
+    });
+  }
+
   test("the reply that asked is close: its row says it, the line doesn't; the asker's own work stays", async () => {
     const { socket } = await open(withAsk([consultation({})]));
     await push(socket, asking);
     await settle(2);
-    expect(row()?.querySelector(".consult-pair__word")?.textContent).toBe("perguntando");
+    expect(talkState(row())?.words).toBe("perguntando");
     expect(bar()).toBe("");
     expect(typingBar().getAttribute("data-active")).toBe("false");
     // Ada at work again (another turn): her own line, not the question.
@@ -714,7 +943,7 @@ describe("the bar above the composer speaks for a hand-off (ADR 0095 addendum)",
     expect(panel()).not.toBeNull();
   });
 
-  test("its line under the reply that handed it on screen: the line has the Ver, and the bar leaves it out", async () => {
+  test("its talk line under the reply that handed it on screen: the line opens the talk (Stop inside), and the bar leaves it out", async () => {
     const c = consultation({ kind: "note" });
     const state = withTalk(withAsk([c]), c);
     const reply = state.messages.find((m) => m.id === "msg-asked") as Message;
@@ -727,10 +956,12 @@ describe("the bar above the composer speaks for a hand-off (ADR 0095 addendum)",
       const { socket } = await open(state);
       await push(socket, { ...asking, kind: "note" });
       await settle(2);
-      const line = document.querySelector(".handed-line") as HTMLElement;
-      expect([...line.querySelectorAll(".ac-workline__action")].map((b) => b.textContent)).toEqual(["Ver", "Parar"]);
+      const line = document.querySelector(".talk-line[data-handoff]") as HTMLElement;
+      expect(words(line)).toBe("Ada ⇄ Atlas");
+      expect(talkState(line)?.words).toBe("trabalhando");
+      expect(within(line).getAllByRole("button")).toHaveLength(1);
       expect(bar()).toBe("");
-      await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Ver" })));
+      await act(async () => fireEvent.click(line.querySelector(".talk-line__open") as HTMLElement));
       await settle(3);
       expect(panel()).not.toBeNull();
     } finally {
@@ -745,7 +976,7 @@ describe("the bar above the composer speaks for a hand-off (ADR 0095 addendum)",
     const { socket } = await open(state);
     await push(socket, { ...asking, kind: "note" });
     await settle(2);
-    expect(document.querySelector(".handed-line")).not.toBeNull();
+    expect(document.querySelector(".talk-line[data-handoff]")).not.toBeNull();
     expect(bar()).toBe("Atlas ajudando a Ada…");
   });
 

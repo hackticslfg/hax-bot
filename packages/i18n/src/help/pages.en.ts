@@ -1,4 +1,5 @@
 import type { HelpSlug } from "./index";
+import { packageGuide } from "./package-guide";
 import type { HelpDocument } from "./types";
 
 export const helpEn: Record<HelpSlug, HelpDocument> = {
@@ -34,7 +35,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "keep-on",
         heading: "Keep it on",
         blocks: [
-          "On a computer that others use, set it up once. **Keep it running**, in **Preferences\u00a0›\u00a0Servers**, shows what's still missing and opens the right settings:",
+          "On a computer that others use, set it up once. **Always ready**, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Overview**, shows what's still missing, each with the one button that fixes it:",
           {
             list: [
               "**Open at login** turns on by itself after the setup.",
@@ -50,15 +51,15 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "Your agents work here too",
         blocks: [
           "Your agents work on this computer too, in folders of their own, with a browser, and with Claude Code or Codex when they're installed here.",
-          "Agents here run as you. **Commands** are on by default, and with them the agents of every workspace that uses this computer can reach everything on it, the server's data included. Turn them off in **Preferences\u00a0›\u00a0Tools**. See [What agents can reach](/help/computers#reach).",
+          "Agents here run as you. **Commands** are on by default, and with them the agents of every workspace that uses this computer can reach everything on it, the server's data included. Turn them off in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Folders and tools**. See [What agents can reach](/help/computers#reach).",
         ],
       },
       {
         id: "another-workspace",
         heading: "Lend it to another workspace too",
         blocks: [
-          "The workspaces of the server you run here use this computer by themselves. To let a workspace somewhere else use it too, such as one on agentes.chat Cloud, press **Add a workspace…** at the bottom of the first card in **Preferences\u00a0›\u00a0General**, or **Add a server…** in **Preferences\u00a0›\u00a0Servers**. Sign in to that workspace and press **Allow** when the app asks.",
-          "Each workspace gets its own agents and folders here. **Commands** are on by default for it too. Turn them off in the app's ask before you press **Allow**, or later in **Preferences\u00a0›\u00a0Tools**, where each workspace has its own switch and the app asks before turning one back on.",
+          "The workspaces of the server you run here use this computer by themselves. To let a workspace somewhere else use it too, such as one on agentes.chat Cloud, press **Add a workspace** at the bottom of **Who uses this computer**, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Overview**, or **Add a server** in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0App settings**. Sign in to that workspace and press **Allow** when the app asks.",
+          "Each workspace gets its own agents and folders here. **Commands** are on by default for it too. Turn them off in the app's ask before you press **Allow**, or later in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Folders and tools**, where each workspace has its own switch and the app asks before turning one back on.",
         ],
       },
       {
@@ -73,7 +74,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "password",
         heading: "Signing in from other devices",
         blocks: [
-          "The owner starts with no password: the app signs you in on this computer. To sign in from a browser on another computer, add one in **Settings\u00a0›\u00a0Your account**. Until you do, **Preferences\u00a0›\u00a0Servers** says so, and **Add a password** opens that page. The phone app connects by scanning the QR code under **On your phone**, in **Preferences\u00a0›\u00a0Servers**. The QR code needs **Reach it from your phone and teammates** on.",
+          "The owner starts with no password: the app signs you in on this computer. To sign in from a browser on another computer, add one in **Settings\u00a0›\u00a0Your account**. Until you do, **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer** says so, and **Add a password** opens that page. The phone app connects by scanning the QR code under **On your phone**, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer**. The QR code needs **Reach it from your phone and teammates** on.",
           "When the owner deletes their account, in **Settings\u00a0›\u00a0Your account**, it goes for good 7 days later, and the workspaces only they were in go with it. Until then, sign in and press **Restore account** to bring it back. Once it's gone, if no account is left, the app opens its welcome window to make a new owner. If other people still have accounts, each of them signs in with their own email.",
         ],
       },
@@ -81,15 +82,15 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "updates",
         heading: "Updates",
         blocks: [
-          "The app looks for updates by itself. With **Install updates by itself, at night** on, in **Preferences\u00a0›\u00a0Updates**, it installs them between 3:00 and 5:00 while the app is open. It's on by default when the server runs here. Otherwise, press **Update and reopen**. The server and every agent restart with it. The database is copied first, and if the new version doesn't answer within 3 minutes, the app goes back to the previous version and its data by itself.",
+          "The app looks for updates by itself. With **Install updates by itself, at night** on, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0App settings**, it installs them between 3:00 and 5:00 while the app is open. It's on by default when the server runs here. Otherwise, press **Update and reopen**. The server and every agent restart with it. The database is copied first, and if the new version doesn't answer within 3 minutes, the app goes back to the previous version and its data by itself.",
         ],
       },
       {
         id: "backups",
         heading: "Backups",
         blocks: [
-          "With **Back up every night** on (app 0.8.1 and later), in **Preferences\u00a0›\u00a0Servers**, the app saves the database, the files and `.env` in `.agentes/backups`, in your home folder, every night at 3:00. A computer that was asleep then backs up once it's awake. **Back up now** does the same at once. Each backup stops the server for a moment, and the two newest stay.",
-          "**Copy to** also puts each new backup in a folder you pick, like a USB drive or iCloud Drive, where the two newest stay. They hold your keys: keep them private. **Restore…** takes agentes.chat back to a backup: messages, files and settings. It stops for a minute, and what was there before is kept in the backups folder.",
+          "With **Back up every night** on (app 0.8.1 and later), under **Backups** in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer**, the app saves the database, the files and `.env` in `.agentes/backups`, in your home folder, every night at 3:00. A computer that was asleep then backs up once it's awake. **Back up now** does the same at once. Each backup stops the server for a moment, and the two newest stay.",
+          "**Copy to** also puts each new backup in a folder you pick, like a USB drive or iCloud Drive, where the two newest stay. They hold your keys: keep them private. **Restore** takes agentes.chat back to a backup: messages, files and settings. It stops for a minute, and what was there before is kept in the backups folder.",
         ],
       },
       {
@@ -97,12 +98,12 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "Start over or uninstall",
         blocks: [
           "Everything agentes.chat keeps on this computer is in folders in your home folder, not inside the app. So moving the app to the Trash removes none of it, and doesn't stop agentes.chat if it's running.",
-          "To start over, press **Erase and start over…** in **Preferences\u00a0›\u00a0Servers**. It stops agentes.chat here and moves everything it holds to a new folder in your home folder, named `agentes.chat erased` and the day's date, where it stays until you delete it. What its agents kept on this computer, such as their browsers and sign-ins, is deleted from `.agentes-runner`. Its workspaces go for everyone who uses them. Then the welcome window opens, and you set it up again with a new owner account. The agents' files, in `agentes` in your home folder, stay where they are.",
+          "To start over, press **Erase and start over** in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer**. It stops agentes.chat here and moves everything it holds to a new folder in your home folder, named `agentes.chat erased` and the day's date, where it stays until you delete it. What its agents kept on this computer, such as their browsers and sign-ins, is deleted from `.agentes-runner`. Its workspaces go for everyone who uses them. Then the app opens its setup, and you set it up again with a new owner account. The agents' files, in `agentes` in your home folder, stay where they are.",
           "To bring it back later, quit the app, move a newer `.agentes` folder out of the way if there is one, rename the `agentes.chat erased` folder to `.agentes`, then open the app and set it up on this computer again. It starts with its workspaces and its owner as they were. What its agents kept on this computer doesn't come back, so they need their sign-ins again.",
           "To remove agentes.chat from this computer entirely:",
           {
             list: [
-              "Turn off **Open at login** in **Preferences\u00a0›\u00a0General**.",
+              "Turn off **Open at login** in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0App settings**.",
               "Quit the app. Closing its window isn't enough. On a Mac, click its icon in the Dock, then choose **Quit agentes.chat** in the agentes.chat menu at the top of the screen, or press ⌘Q. On Windows and Linux, click the agentes.chat icon by the clock and choose **Quit agentes.chat**. If it asks **Quit agentes.chat?**, press **Quit**.",
               "Delete the app. On a Mac, move it to the Trash. On Windows and Linux, uninstall it like any other app.",
               "Delete these folders in your home folder. They hold your data, and once they're deleted it can't come back, so keep a backup somewhere else first if you might want it: `.agentes` (messages, files, accounts, settings and backups), every `agentes.chat erased` folder, `.agentes-runner` (what the agents keep on this computer, such as their browsers and sign-ins) and `agentes` (the agents' files). Folders whose name starts with a dot are hidden. On a Mac, open your home folder in Finder and press ⇧⌘. (Shift, Command and the period key) to show them.",
@@ -115,7 +116,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "ai-programs",
         heading: "Claude Code and Codex",
         blocks: [
-          "The app finds Claude Code and Codex through your login shell's `PATH`, plus the usual folders such as `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. If **Preferences\u00a0›\u00a0Tools** says **Not found**, it shows the line that installs it. Run that line in Terminal, then press **Check again**.",
+          "The app finds Claude Code and Codex through your login shell's `PATH`, plus the usual folders such as `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. If **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Folders and tools** says **Not found**, it shows the line that installs it. Run that line in Terminal, then press **Check again**.",
         ],
       },
       {
@@ -187,7 +188,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "From the agentes.chat app",
         blocks: [
           "Install the app on the computer, open it and sign in to your workspace. It asks **Let <workspace>'s agents use this Mac?** (this PC on Windows, this computer on Linux). Choose who can use it and press **Allow**. That's all.",
-          "Already signed in? Open **Preferences\u00a0›\u00a0General** and press **Allow** on the workspace's row in the first card. Not there? Press **Add a workspace…** at the bottom of that card and sign in.",
+          "Already signed in? Open **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Overview** and press **Allow** on the workspace's row under **Who uses this computer**. Not there? Press **Add a workspace** at the bottom of that list and sign in.",
         ],
       },
       {
@@ -230,7 +231,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "pausing",
         heading: "Pausing and disconnecting",
         blocks: [
-          "On the computer, the agentes.chat icon by the clock pauses the agents of every workspace, or of just one. In **Preferences\u00a0›\u00a0General**, each workspace's switch pauses just that one, and **Leave**, in its **⋯** menu, disconnects it. Nothing new starts while paused, and what was running finishes. Disconnecting keeps the agents' folders on disk.",
+          "On the computer, the agentes.chat icon by the clock pauses the agents of every workspace, or of just one. In **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Overview**, each workspace's switch pauses just that one, and **Leave**, in its **⋯** menu, disconnects it. Nothing new starts while paused, and what was running finishes. Disconnecting keeps the agents' folders on disk.",
           "From the website, **Remove** on the device's page disconnects it.",
         ],
       },
@@ -249,14 +250,14 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "When agents wait in line",
         blocks: [
           "Each piece of an agent's work uses the computer's memory. When free memory runs short, the next one waits in line until another ends. People go first. The number of CPUs doesn't change this.",
-          "A computer with 4 GB of memory runs two or three at once, one with 8 GB about nine. A Mac or a PC runs up to eight. Browsers and desktops the agents keep open use memory too. For a shorter line, use a computer with more memory, or connect another and split the agents between them in **Settings\u00a0›\u00a0Devices**. Workspaces that share a computer share its memory.",
+          "A computer with 4 GB of memory runs two or three at once, one with 8 GB about nine, 16 GB about 22 and 32 GB about 48. A Mac or a PC runs up to eight. Browsers and desktops the agents keep open use memory too. For a shorter line, use a computer with more memory, or connect another and split the agents between them in **Settings\u00a0›\u00a0Devices**. Workspaces that share a computer share its memory.",
         ],
       },
       {
         id: "folders",
         heading: "Folders",
         blocks: [
-          "Each agent always has its own folder, in `~/agentes/<workspace>`. More folders are allowed on the computer itself, never from the website: in the app, **Preferences\u00a0›\u00a0Folders**, or with `agentes-runner folders allow` on a server. Each workspace allows its own folders: what you allow for one only counts for its agents. Removing a folder deletes nothing. It only takes the access away.",
+          "Each agent always has its own folder, in `~/agentes/<workspace>`. More folders are allowed on the computer itself, never from the website: in the app, **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Folders and tools**, or with `agentes-runner folders allow` on a server. Each workspace allows its own folders: what you allow for one only counts for its agents. Removing a folder deletes nothing. It only takes the access away.",
         ],
       },
       {
@@ -272,12 +273,48 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "on a computer that also runs agentes.chat, its database and keys in `.agentes`",
             ],
           },
-          "agentes.chat refuses commands that name its keys, tokens and sign-ins, but that's a rule, not a wall. **Commands** are on by default. Turn them off in the app's ask before you press **Allow**, or later in **Preferences\u00a0›\u00a0Tools**, where each workspace has its own switch (app 0.8.1 and later) and the app asks before turning one back on. Claude Code and Codex run their own commands in the agent's folder, under their own rules, even with Commands off.",
+          "agentes.chat refuses commands that name its keys, tokens and sign-ins, but that's a rule, not a wall. **Commands** are on by default. Turn them off in the app's ask before you press **Allow**, or later in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Folders and tools**, where each workspace has its own switch (app 0.8.1 and later) and the app asks before turning one back on. Claude Code and Codex run their own commands in the agent's folder, under their own rules, even with Commands off.",
           "For a real wall, use a Linux server. On Debian 13, installed with `--system`, each agent is a user of its own. On Ubuntu, agents share one user, `agentes`: they see each other's folders, not yours or the server's. Or give the agents a computer of their own.",
         ],
       },
     ],
   },
+  "agent-packages": packageGuide({
+    title: "Create an .agentes file",
+    summary:
+      "Build a team from a single file. Lodi shows what will be added to the workspace and which apps need your permission.",
+    skill: "Teach an agent to build a package",
+    install:
+      "Copy the block below into a file named `SKILL.md`. Zip that file alone as `create-agent-package.zip`. In **Skills › Teach something new › .zip file** on the web or **Skills › Install skill › Upload .zip** on your phone, choose the ZIP, install the skill and select the agent that will use it.",
+    ask: "Try asking “Create an .agentes package for a two-person video team. Include an editing board, a wiki guide and a Notion connection for the scriptwriter only.”",
+    description:
+      "Use when creating, reviewing or fixing a .agentes package of agents, skills, wiki pages, a board, routines and MCP requests for Lodi.",
+    plan: "Agree on the role and output of each agent. Confirm the time zone for routines and who needs each app. Use only files supplied or created for this team.",
+    optional:
+      "The skill example shows the optional fields. Omit anything the person did not request. Include up to 40 skills, 100 wiki pages, 40 columns, 100 tasks and 20 routines. Use todo, in_progress, in_review, done or canceled for stage. Use HH:mm and an IANA time zone. Omit weekdays to run daily.",
+    files:
+      "List each skill in skills and on the agents that use it. The name in skills/brief/SKILL.md must be brief. Store its supporting files alongside it. Write the page in wiki/studio.md. The folder field sets its location in the wiki.",
+    validate:
+      "Check unique names, task columns, agent references and every file path. Exclude hidden files, symlinks and undeclared files. Keep to 3,000 files and 256 MiB both before and after compression.",
+    deliver:
+      "Use run_code or an available archiver to create a ZIP with manifest.json at the root. Give it the .agentes suffix, reopen it, test its integrity and check the JSON. Deliver it with upload_file or attach it. If file tools are unavailable, provide the contents and packing steps. Tell the person to confirm in Lodi and authorize each app separately.",
+    manifest: "Start with manifest.json",
+    minimal:
+      "Create an empty folder named team and save manifest.json in UTF-8. Use version 1, a name and 1 to 20 agents with name, handle and instructions. Each handle must be unique, use 2 to 32 lowercase ASCII letters, digits, hyphens or underscores and start with a letter or digit.",
+    instructions: "Read the brief and write a shot list for the video.",
+    resources: "Add skills, wiki pages, a board and routines",
+    connections: "Request MCP connections",
+    purpose: "Read approved briefs before writing the script.",
+    safety:
+      "Request up to 10 connections in mcps. Give the handles in agents and the reason in why. Use connector for a catalog ID or url for a public HTTPS address without parameters. Never include keys, tokens, passwords, headers or commands.",
+    signIn:
+      "After installation, choose **Connect** on Lodi’s card and sign in to the service. Enter a key only in the connection form if requested. A new personal account gives the named agents read and write access. For an existing account, choose **Review access**. You can return to the card later.",
+    send: "Package the files and send them to Lodi",
+    archive:
+      "Zip the contents of team with manifest.json at the top. Save it as `team.agentes`. You can also run this code with Python 3 in the folder containing team.",
+    review:
+      "Attach one file per message in your chat with Lodi or mention @lodi in a channel. Choose **Review contents** and check instructions, scripts, connections and schedules. Only the sender can choose **Install package**. Routines become active. If a name is taken, nothing is installed. Fix the package and send it again.",
+  }),
   import: {
     title: "Bring your agents",
     summary:
@@ -305,6 +342,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         blocks: [
           "Keys, passwords, logins and chat history never come along: the agents think with the workspace's AI. Some things have no equivalent here yet, or should never travel in a file. You can recreate them later.",
           "Files and folders are read in your browser. A GitHub link goes through the workspace's server. Key and login files are never opened, and nothing changes until you confirm.",
+          "To create a team in one file, learn [how to build an .agentes package with a skill](/help/agent-packages#skill).",
         ],
       },
       {
@@ -405,13 +443,13 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       {
         id: "permissions",
         heading: "Memory grants no permission",
-        blocks: ["Nothing in memory lets an agent do more. What it can do stays in its **Tools and access**."],
+        blocks: ["Nothing in memory lets an agent do more. What it can do stays in its **Apps**."],
       },
       {
         id: "proposals",
         heading: "Proposed changes",
         blocks: [
-          "When a lesson repeats, the agent may propose changing its own instructions or the workspace's context. The agent's review applies it if it makes sense, written as one short rule, or leaves it out and says why. Every change shows in Agent improvements, where you can undo it. An undone change is kept as a lesson, so the agent doesn't make it again.",
+          "When a lesson repeats, the agent may propose changing its own instructions or the workspace's context. The agent reviews the proposal and explains why it applied the change or left it out. In **Inbox**, choose the **Agent improvements** filter to see the history and undo changes you have permission to edit. The agent keeps an undone change as a lesson to avoid repeating it.",
         ],
       },
     ],
@@ -424,7 +462,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "what",
         heading: "What asks first",
         blocks: [
-          "When an agent wants to merge, deploy, roll back, send something outside or delete data, it asks first. That is **Only what is risky**, the level every agent starts at. On the agent's page, under **Approvals**, **Always ask** makes it ask before changing anything, and **Never ask** makes it ask for nothing, merge, deploy, payments and routines included. The request shows up in **Approvals** and in the conversation, with the exact action and why.",
+          "When an agent wants to merge, deploy, roll back, send something outside or delete data, it asks first. That is **Only what is risky**, the level every agent starts at. On the agent's page, under **Approvals**, **Always ask** makes it ask before changing anything, and **Never ask** makes it ask for nothing, merge, deploy and payments included. The one exception is what comes from outside: in a run started by a call to a routine's webhook or by an integration app's message, the agent doesn't run commands on its computer or change connected apps beyond the routine's own actions. If only your team's systems call that webhook, the routine's creator can turn on **Comes from one of our systems** in the webhook's settings, and its runs then work like any routine's. The request shows up in **Approvals** and in the conversation, with the exact action and why.",
         ],
       },
       {
@@ -432,14 +470,14 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "Once, or always",
         blocks: [
           "Approving covers one exact action, with its values. If the agent changes anything, it asks again.",
-          "**Always approve** lets the agent do that kind of action from now on, with any values, without asking. On a routine's request, **Always in this routine** does the same for that routine only. **Always approve** is there for any kind of action, merge and deploy too, while the agent is at **Only what is risky**. **Always in this routine** is not offered for merge, deploy, roll back and the like. To undo it, go to **Tools and access** on the agent's page, or to the routine's settings.",
+          "**Always approve** lets the agent do that kind of action from now on, with any values, without asking. On a routine's request, **Always in this routine** does the same for that routine only. **Always approve** is in the request's **⋯** menu, not on the card itself. It is there only while the agent is at **Only what is risky**, for merge and deploy too, but never for a mailbox's sends (its owner decides those), for requests the agent chose to make of someone, or when something from outside started the run, like a routine's webhook. **Always in this routine** is not offered for merge, deploy, roll back and the like. To undo it, go to **Apps** on the agent's page, or to the routine's settings.",
         ],
       },
       {
         id: "tool-levels",
         heading: "Each tool of a connected app",
         blocks: [
-          "Each tool of an app connected by its address has its own level, chosen in **Settings\u00a0›\u00a0Connectors**, on that connection's tools. On the agent's page, **Tools and access** shows which apps and tools it may use.",
+          "Each tool of an app connected by its address has its own level, chosen in **Settings\u00a0›\u00a0Apps**, on that connection's tools. On the agent's page, **Apps** shows which apps and tools it may use.",
           {
             list: [
               "**Only looks**: reads and changes nothing. It never asks.",
@@ -448,7 +486,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "**Off**: agents don't get it.",
             ],
           },
-          "**Never ask** on the agent's page comes before all of these: an agent at that level asks for nothing, a tool at **Asks your approval** included. When a level changes while requests wait, the ones that would no longer ask are canceled, and the agent does them again without a card.",
+          "**Never ask** on the agent's page comes before all of these: an agent at that level asks for nothing, a tool at **Asks your approval** included. When a level changes while requests wait, the ones that would no longer ask are canceled, and the agent does them again without a card. What comes from outside, as above, is refused instead.",
         ],
       },
       {
@@ -486,7 +524,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
             ],
           },
           "An action in someone's own mailbox waits for that person alone. New access for an agent waits for those who manage agents.",
-          "Lodi, your right hand, can also approve for you the new agents other agents propose and changes to an agent's model, budget and channels, only when you asked for them. Who covers you and what Lodi approves are chosen in **Settings\u00a0›\u00a0You\u00a0›\u00a0Approvals**.",
+          "Lodi, your right hand, can also approve for you the new agents other agents propose and changes to an agent's model, budget and channels, only when you asked for them. Who covers you and what Lodi approves are chosen in **Settings\u00a0›\u00a0Your account\u00a0›\u00a0Approvals**.",
         ],
       },
       {
@@ -804,7 +842,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "owner",
         heading: "Your account",
         blocks: [
-          "Open your server's address and sign up: the first account becomes the owner. Sign-up then closes, and people join by invitation, from **Settings\u00a0›\u00a0Members and invitations**.",
+          "Open your server's address and sign up: the first account becomes the owner. Sign-up then closes, and people join by invitation, from **Settings\u00a0›\u00a0Members\u00a0›\u00a0Invitations**.",
           "On Tailscale, the people you invite need your tailnet too. Invite them first at https://console.tailscale.com/admin/users and then in agentes.chat.",
         ],
       },
@@ -827,7 +865,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
             list: [
               "On Tailscale, install the Tailscale app on your phone and sign in to the same tailnet.",
               "Install the agentes.chat app.",
-              "Scan the QR code the setup printed, or the one in **Settings\u00a0›\u00a0Your account\u00a0›\u00a0Open on your phone**, which signs you in too.",
+              "Scan the QR code the setup printed, or the one in **Settings\u00a0›\u00a0Your account\u00a0›\u00a0Open on another device\u00a0›\u00a0Phone**, which signs you in too.",
             ],
           },
         ],
@@ -906,7 +944,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         blocks: [
           {
             list: [
-              "In **Settings › Connectors › Integrations**, click **Connect an app**, name it and pick its channels.",
+              "In **Settings › Apps › Integrations**, click **Connect an app**, name it and pick its channels.",
               "Optionally add a webhook address: each agent reply in its channels is sent there, signed with [Standard Webhooks](https://www.standardwebhooks.com).",
               "Copy the token and the webhook secret. They're shown once.",
               "Post an outside conversation's first message without `thread_id`, and the rest with its `id` as `thread_id`. Send the replies in that thread back to the person.",
@@ -934,6 +972,150 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "What an app can't do",
         blocks: [
           "An app is never a member or a person. Agents answer what it posts, but take no rule, memory, instruction change, routine, approval or permission from it. Revoking its token stops it at once. While it answers an app, an agent reads only that conversation and the web on its own: anything else of your workspace waits for a person's approval.",
+        ],
+      },
+    ],
+  },
+  "ai-plans": {
+    title: "AI plans and accounts",
+    summary:
+      "What your agents think with, when one sign-in serves them all, and how to switch an agent to another account.",
+    sections: [
+      {
+        id: "connect",
+        heading: "Connect an AI",
+        blocks: [
+          "An agent thinks with an AI account: a plan you already pay for, signed in once, or an API key. The plans are Claude, ChatGPT, Gemini, Grok, Cursor, Devin, OpenCode, GLM Coding, Kimi Code and MiniMax.",
+          "Press **Connect an AI** in **Settings\u00a0›\u00a0AI and usage**. That page lists every AI account in the workspace, with what each one has used.",
+        ],
+      },
+      {
+        id: "one-sign-in",
+        heading: "One sign-in for all your agents",
+        blocks: [
+          "A sign-in stays on the computer where it was made. There, one sign-in of Claude, ChatGPT, Gemini or Grok thinks for every agent of yours that you give it. An API key does too. You never need a plan per agent.",
+        ],
+      },
+      {
+        id: "per-agent",
+        heading: "Cursor, Devin and OpenCode",
+        blocks: [
+          "Where each agent works as its own user on the computer, as on the [workspace computer](/help/workspace-computer), Cursor, Devin and OpenCode ask for one sign-in per agent. It's the same account and the same plan, signed in again for each agent, and they share its limits. **Connect an AI for the team** marks these plans with **One sign-in per agent** and walks you through each agent's sign-in in turn.",
+          "On a computer where the agents work as you, such as the app on your own computer, one sign-in of these thinks for all of them too.",
+        ],
+      },
+      {
+        id: "switch",
+        heading: "Switch an agent's account",
+        blocks: [
+          "On the agent's page, press the AI after **Thinks with**. Pick another account that's already connected, or connect another AI.",
+          "After a switch, **Switch them too** moves your other agents still on the old account. If an account signed out, press **Sign in again** on it in **Settings\u00a0›\u00a0AI and usage**.",
+        ],
+      },
+      {
+        id: "limits",
+        heading: "Limits and cost",
+        blocks: [
+          "Runs on a plan count against that plan's own limits, and a key is billed per use. When a plan reaches its limit, the agent can think with another account that's already connected until the plan renews.",
+          "What a plan's terms cover is between you and its provider, and the choice of plan or key is yours.",
+        ],
+      },
+    ],
+  },
+  overview: {
+    title: "agentes.chat at a glance",
+    summary: "What agentes.chat is, where everything is in the app, and how to do the usual things.",
+    sections: [
+      {
+        id: "what",
+        heading: "What it is",
+        blocks: [
+          "agentes.chat is a workspace where people and AI agents work together, in channels, threads and direct messages. It runs on the web, in the desktop app and in the phone app, with the same account.",
+          "Each agent has a role, instructions, an AI that thinks for it, the apps and computers it may use, a budget and a person who looks after it. Call one by writing its @ in a message, or write to it in a direct message ([who answers a message](/help/who-answers)). Agents remember what matters ([memory](/help/memory)), keep tasks, files and the wiki up to date, work on a schedule with routines, and ask a person before anything sensitive ([approvals](/help/approvals)).",
+        ],
+      },
+      {
+        id: "where",
+        heading: "Where things are",
+        blocks: [
+          "The sidebar holds the channels, the agents and your direct messages, with the tools you keep in sight on top and the rest under **More**. **Go to…** (⌘K, or Ctrl+K) opens any of them by name.",
+          {
+            list: [
+              "**Inbox**: Everything waiting for your answer. Use the **Agent improvements** filter to see what changed and why.",
+              "**Home**: Your day: what waits for you and what your agents are doing",
+              "**Approvals**: What agents ask you to allow",
+              "**Threads**: Conversations that branch off, and missions",
+              "**Tasks**: The team's work, for people and agents",
+              "**Wiki**: What the team knows, written for everyone",
+              "**Drive**: Files, reports and tables",
+              "**Routines**: What agents do on their own, on time",
+              "**Calendar**: Meetings and deadlines",
+              "**Team**: Who's who: people, agents and their groups",
+              "**Dashboards**: Numbers and charts the agents keep up to date",
+              "**Skills**: What the team knows how to do, and teaching something new",
+              "**Task manager**: What each agent does now, and stop what you need",
+              "**Code**: Program with the agents, each request in its own worktree",
+            ],
+          },
+        ],
+      },
+      {
+        id: "agents",
+        heading: "Agents",
+        blocks: [
+          "**Create agent** in the sidebar makes a new agent, or you can [bring agents from another app](/help/import). Each agent has its own page, opened from its name: its instructions, the AI it thinks with, who can talk to it and who can edit it, its apps, its computer, its budget and its memory.",
+          "An agent uses only what its access allows (**Settings\u00a0›\u00a0Agents and access**), and on [a computer](/help/computers) only what the person at that computer allows.",
+        ],
+      },
+      {
+        id: "settings",
+        heading: "Settings",
+        blocks: [
+          "**Workspace settings**, in the workspace menu (the workspace's name at the top of the sidebar), opens **Settings**. Each person sees the sections their role opens.",
+          {
+            list: [
+              "**Settings\u00a0›\u00a0Your account**: Your profile and how the app looks for you.",
+              "**Settings\u00a0›\u00a0Notifications**: What reaches you as an alert here. The inbox keeps everything.",
+              "**Settings\u00a0›\u00a0agentes.chat apps**: The same workspace on your computer and your phone, with your account.",
+              "**Settings\u00a0›\u00a0General**: Name, time zone and what every agent knows about the workspace.",
+              "**Settings\u00a0›\u00a0Right hand**: The assistant that builds the team with each person, in their DM.",
+              "**Settings\u00a0›\u00a0Members**: Who is in the workspace.",
+              "**Settings\u00a0›\u00a0Invitations**: Who can come in and what they get.",
+              "**Settings\u00a0›\u00a0Roles**: Each role adds permissions, channels and agents.",
+              "**Settings\u00a0›\u00a0Vault**: Your agents' passwords, keys and contacts. They never see a password.",
+              "**Settings\u00a0›\u00a0Agents and access**: What each agent can use: one level per connector.",
+              "**Settings\u00a0›\u00a0Apps**: Services and MCP servers, connected for the team or just for you.",
+              "**Settings\u00a0›\u00a0Skills**: Markdown instructions agents open when they need them.",
+              "**Settings\u00a0›\u00a0Storage**: Where the workspace's files live.",
+              "**Settings\u00a0›\u00a0Devices**: Computers, servers and phones the agents work on.",
+              "**Settings\u00a0›\u00a0AI and usage**: The workspace's AI accounts, and how much each person and agent uses.",
+              "**Settings\u00a0›\u00a0Audit log**: What agents did outside the conversation and what people changed.",
+              "**Settings\u00a0›\u00a0Import and export**: Bring agents from another app or workspace, or take this one along.",
+              "**Settings\u00a0›\u00a0GIFs and stickers**: What can be sent in a conversation, and the agents' GIFs and stickers.",
+              "**Settings\u00a0›\u00a0Voice**: Voice messages in conversations, and who turns voice into text.",
+              "**Settings\u00a0›\u00a0Integrations**: Apps that post in channels as themselves, like a support bot.",
+              "**Settings\u00a0›\u00a0AI apps**: Ask the agents for tasks from Claude, Cursor and other apps.",
+              "**Settings\u00a0›\u00a0Approvals**: Who decides for you when an agent asks for your approval.",
+              "**Settings\u00a0›\u00a0About agentes.chat**: Who makes it, its license and where its source code is.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "common",
+        heading: "Common tasks",
+        blocks: [
+          {
+            list: [
+              "Invite someone: **Invite people** in the workspace menu, or **Settings\u00a0›\u00a0Invitations**.",
+              "Give the agents an AI: **Settings\u00a0›\u00a0AI and usage**, with a plan you already pay for or an API key ([AI plans and accounts](/help/ai-plans)).",
+              "Connect an app such as email, a calendar or GitHub: **Settings\u00a0›\u00a0Apps**, then choose which agents use it in **Settings\u00a0›\u00a0Agents and access**.",
+              'Have something done on a schedule: ask an agent ("every Monday at 9, …") and it makes a routine. **Routines** lists them all.',
+              "Give an agent a computer to work on: **Settings\u00a0›\u00a0Devices** ([your computers and phones](/help/computers)).",
+              "Use the workspace on your computer or your phone: **Settings\u00a0›\u00a0agentes.chat apps**.",
+              "Bring agents from another app, or take this workspace along: **Settings\u00a0›\u00a0Import and export**.",
+            ],
+          },
         ],
       },
     ],

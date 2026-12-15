@@ -113,7 +113,7 @@ describe("Início's sections", () => {
       n({ id: "old", kind: "widget_failed", updatedAt: at(60) }),
       n({ id: "new", kind: "widget_failed", updatedAt: at(5) }),
       n({ id: "done", kind: "widget_failed", updatedAt: at(1), doneAt: at(1) }),
-      n({ id: "alert", kind: "widget_alert", waiting: true, updatedAt: at(2) }),
+      n({ id: "alert", kind: "widget_alert", updatedAt: at(2) }),
     ];
     expect(homeWidgetFailures(list, NOW).map((x) => x.id)).toEqual(["new", "old"]);
   });
@@ -144,5 +144,9 @@ describe("what a person may do of a new workspace's setup", () => {
     expect(stepPermissions({ permissions: ["manage_credentials"] }, "u-ana", agents).connectAi).toBe(true);
     // Before the person loads, an agent with no owner isn't theirs.
     expect(stepPermissions({ permissions: ["read"] }, null, agents).connectAi).toBe(false);
+    // A role that answers for an agent: whoever holds it, as the server says (`owns`).
+    expect(stepPermissions({ permissions: ["read"] }, "u-ana", [{ ownerRoleId: "r-ops", owns: true }]).connectAi).toBe(
+      true,
+    );
   });
 });

@@ -4,6 +4,7 @@ import { createAgentRuns, type RunTrigger } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { insertMessage, type Message, messageView } from "./messages";
 import { type Notice, SELF_REPORT_NOTICES } from "./notices";
+import type { ArtifactLink } from "./run-tools";
 import { type AgentRun, replyThreadOf } from "./runs";
 
 export interface DeliverNoticeInput {
@@ -24,6 +25,8 @@ export interface DeliverNoticeInput {
   trigger?: RunTrigger;
   /** It relays what a run read outside (`meta.readOutside`, ADR 0117). */
   readOutside?: boolean;
+  /** Files colleagues saved for what came back (`meta.handOffFiles`): the reply that reads it carries them. */
+  files?: ArtifactLink[];
   /** The run it is for or about: a notice of a confidential thread's run is that thread's (ADR 0190). */
   forRunId?: string;
   /** The run the agent goes on from, the notice coming back where it answered: its run answers there (`placeAfter`). */
@@ -56,7 +59,11 @@ export async function deliverNotice(
       ...(input.forRunId ? { forRunId: input.forRunId } : {}),
     },
     body: input.body ?? input.notice.text,
-    meta: { notice: input.notice, ...(input.readOutside ? { readOutside: true } : {}) },
+    meta: {
+      notice: input.notice,
+      ...(input.readOutside ? { readOutside: true } : {}),
+      ...(input.files?.length ? { handOffFiles: input.files } : {}),
+    },
   });
   const wake = input.wake !== false && !SELF_REPORT_NOTICES.includes(input.notice.kind);
   // What came of work handed off, and work ended in a channel it is responsible for, join its turn open in a
@@ -74,9 +81,13 @@ export async function deliverNotice(
 }
 
 /** After the commit: the notice shows up and the agent's working indicator starts. */
-export async function publishDelivery(pubsub: PubSub | undefined, delivered: { message: Message; runs: AgentRun[] }) {
+export async function publishDelivery(
+  pubsub: PubSub | undefined,
+  delivered: { message: Message; runs: AgentRun[]; added?: true },
+) {
   if (!pubsub) return;
-  await publishMessageCreated(pubsub, messageView(delivered.message));
+  // A routine's post grown in place (`deliverRoutineReport`): redrawn where it is, never a new line in the lists.
+  await publishMessageCreated(pubsub, messageView(delivered.message), { activity: !delivered.added });
   for (const run of delivered.runs) {
     await publishChannelEvent(pubsub, {
       type: "agent.thinking",

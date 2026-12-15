@@ -3,12 +3,17 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { ApiError } from "../src/api/http";
 import type { ComputerDevice, DeviceAudience, PhoneDevice } from "../src/api/types";
+import { browserExtensionUrl } from "../src/lib/browser-extension";
 import {
   ANDROID_USB_DRIVERS,
   androidNotShowing,
   androidStage,
   androidSteps,
   audienceWords,
+  browserAccess,
+  browserPairingText,
+  browserRows,
+  browserStatus,
   controlRefusalText,
   deviceCounts,
   deviceNoticeOf,
@@ -173,10 +178,14 @@ describe("tasks at once", () => {
     const full = { ...busy, taskRoom: { ...room, more: 0, freeGb: 1.4 } };
     expect(tasksAutoText(t, full)).toBe("Automatic · 3 running · full for now");
     expect(taskLimitLine(t, full, true)).toBe(
-      "No room for another task right now: 1.4 GB of memory free. The next one starts when one ends.",
+      "No room for another task right now: 1.4 GB of memory free. Another can start once a running task ends or is canceled.",
+    );
+    // A busy processor holds no task: only a note while there is room; memory says why none fits.
+    expect(taskLimitLine(t, { ...busy, taskRoom: { ...room, cpuBusy: true } }, true)).toBe(
+      "The processor is busy right now, so tasks may run slower.",
     );
     expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, cpuBusy: true } }, true)).toContain(
-      "the processor is nearly full",
+      "1.4 GB of memory free",
     );
     expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, freeGb: 0.6, pushHarder: true } }, false)).toBe(
       "Pushing harder: 0.6 GB of memory free. Your own apps may slow down.",
@@ -251,6 +260,13 @@ describe("status words", () => {
     expect(doctorShown(off("stopped"), { kind: "connected" })).toBe(false);
     expect(doctorShown({ kind: "offline", lastSeenAt: at(14, 2) }, terminal)).toBe(false);
     expect(doctorShown({ kind: "ready" }, terminal)).toBe(false);
+    // Connected to another workspace: said so (never which), in place of its last close; its page shows the way back.
+    const elsewhere = { ...off("dropped"), elsewhere: true } as const;
+    expect(statusDetail(t, "en-US", elsewhere, { now: NOW })).toBe("connected to another workspace");
+    expect(statusSentence(t, "en-US", elsewhere, { now: NOW, cli: true })).toBe(
+      "Connected to another workspace. Agents wait for it to come back.",
+    );
+    expect(doctorShown(elsewhere, terminal)).toBe(false);
   });
 });
 
@@ -288,7 +304,38 @@ describe("the list", () => {
       ["p1", false],
       ["p2", false],
     ]);
-    expect(deviceCounts(list)).toEqual({ all: 5, computers: 3, phones: 2 });
+    expect(deviceCounts(list)).toEqual({ all: 5, computers: 3, phones: 2, browsers: 0 });
+    expect(deviceCounts(list, 2)).toEqual({ all: 7, computers: 3, phones: 2, browsers: 2 });
+    expect(deviceRows(list, "browsers")).toEqual([]);
+  });
+
+  test("a personal profile is searchable by name or allowed agent and reports a pause even while offline", () => {
+    const b = { id: "b", name: "Trabalho", online: true, paused: false, agentIds: ["dev"], lastSeenAt: null };
+    const data = {
+      devices: [],
+      requests: [],
+      browsers: [b],
+      browserAgents: [
+        { id: "dev", name: "Café" },
+        { id: "other", name: "Extra" },
+      ],
+    };
+    expect(browserRows(data, "all", "CAFE")).toEqual([b]);
+    expect(browserRows(data, "browsers", "traba")).toEqual([b]);
+    expect(browserRows(data, "computers")).toEqual([]);
+    expect(browserRows(data, "all", "extra")).toEqual([]);
+    expect(browserAccess(data, b)).toEqual([{ id: "dev", name: "Café" }]);
+    expect(browserStatus(b)).toEqual({ kind: "ready" });
+    expect(browserStatus({ ...b, online: false, paused: true })).toEqual({ kind: "paused", until: null });
+    expect(browserStatus({ ...b, online: false })).toEqual({ kind: "offline", lastSeenAt: null });
+    expect(browserPairingText({ id: "b", server: "https://example.com", code: "sample", expiresAt: "" })).toBe(
+      "https://example.com sample",
+    );
+  });
+  test("the installer link keeps the server and port, without any account or pairing data", () => {
+    expect(browserExtensionUrl("https://guest@example.com:8443/org/team?code=private#session")).toBe(
+      "https://example.com:8443/downloads/agentes-chat-chromium.zip",
+    );
   });
   test("a search keeps a matching phone under its host", () => {
     expect(deviceRows(list, "all", "iphone").map((r) => r.device.id)).toEqual(["m", "p2"]);

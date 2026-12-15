@@ -127,9 +127,9 @@ export function VaultImportDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("vault.import.title")}
-      description={stage === "pick" ? t("vault.import.text") : undefined}
+      // Where the file comes from is what the dialog says: one line, no second one under the drop zone.
+      description={stage === "pick" ? t("vault.import.where") : undefined}
       closeLabel={t("common.close")}
-      width={560}
     >
       <Locked when={importer.busy}>
         <DialogBody className="vlt-import">
@@ -174,7 +174,6 @@ export function VaultImportDialog({
                   {error}
                 </p>
               )}
-              <SettingNote icon="info">{t("vault.import.where")}</SettingNote>
             </>
           )}
           {stage === "review" && preview && (

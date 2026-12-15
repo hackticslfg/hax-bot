@@ -23,6 +23,16 @@ export const NOTIFICATION_FILTERS = ["all", "mentions", "waiting", "unread", "re
   "done"
 >[];
 
+/** The two histories have their own queries. Neither is a notification count or a target for bulk actions. */
+export const INBOX_FILTERS = [...NOTIFICATION_FILTERS, "requests", "proposals", "done"] as const;
+export type InboxFilter = (typeof INBOX_FILTERS)[number];
+export const isHistoryFilter = (filter: InboxFilter): filter is "requests" | "proposals" =>
+  filter === "requests" || filter === "proposals";
+/** History views keep the default notifications query warm while they show their own lists. */
+export const inboxListFilter = (filter: InboxFilter): NotificationFilter => (isHistoryFilter(filter) ? "all" : filter);
+export const inboxFilterKey = (filter: InboxFilter) =>
+  filter === "proposals" ? "proposals.title" : (`notifications.filter.${filter}` as const);
+
 /** Kinds counted under "Menções": someone talks to me. */
 const MENTION_KINDS: NotificationKind[] = ["mention", "dm", "agent_question"];
 
@@ -217,6 +227,10 @@ export function workspaceHeadline(n: Pick<AppNotification, "kind" | "latest">) {
   if (n.kind === "composio_limit") return "connectors.composio.limitNotice" as const;
   if (n.kind === "computer_disk_full") return "machines.shared.diskFullNotice" as const;
   if (n.kind === "computer_no_chrome") return "machines.chromeMissingNotice" as const;
+  if (n.kind === "agents_no_internet")
+    return n.latest.reason === "lent_offline" || n.latest.reason === "lent_stalled"
+      ? (`machines.noInternetNotice.${n.latest.reason}` as const)
+      : ("machines.noInternetNotice.own" as const);
   if (n.kind === "computer_down") return "machines.outage.down" as const;
   if (n.kind === "computer_back") return "machines.outage.back" as const;
   if (n.kind === "skill_update") {
@@ -260,24 +274,37 @@ export function restrictionOf(n: Pick<AppNotification, "kind" | "latest">) {
 /** What the right hand's notice may be about (`latest.reason`), each worded by `notifications.teamWatch.<cause>`. */
 export const TEAM_WATCH_CAUSES = [
   "sign_in",
+  "sign_in_soon",
+  "sign_in_hold",
   "connector",
   "mailbox",
   "database",
   "budget_out",
   "budget_low",
   "computer",
+  // Where the team trips over itself (`team-friction.ts`).
+  "access_gap",
+  "always_candidate",
+  "routines_orphaned",
+  "plan_limit",
 ] as const;
 export type TeamWatchCause = (typeof TEAM_WATCH_CAUSES)[number];
 
 /** The way out of each cause, the notice's one button (`notifications.teamWatch.act.<act>`). */
 const TEAM_WATCH_ACT = {
   sign_in: "sign_in",
+  sign_in_soon: "sign_in",
+  sign_in_hold: "held",
   connector: "reconnect",
   mailbox: "reconnect",
   database: "reconnect",
   budget_out: "budget",
   budget_low: "budget",
   computer: "computer",
+  access_gap: "access",
+  always_candidate: "approvals",
+  routines_orphaned: "routines",
+  plan_limit: "plan",
 } as const satisfies Record<TeamWatchCause, string>;
 
 /**
@@ -408,7 +435,7 @@ export type OpenTarget =
   | { to: "/org/$orgId/drive/$fileId"; params: { fileId: string }; search?: { m: string } }
   | { to: "/org/$orgId/code/$sessionId"; params: { sessionId: string } }
   | { to: "/org/$orgId/approvals"; search?: { open: string } }
-  | { to: "/org/$orgId/proposals" }
+  | { to: "/org/$orgId/notifications"; search: { filter: "proposals" } }
   | { to: "/org/$orgId/routines"; search?: { open: string } }
   | { to: "/org/$orgId/threads"; search: { tab: "missions" } }
   | { to: "/org/$orgId/settings/computers/$machineId"; params: { machineId: string } }
@@ -416,6 +443,7 @@ export type OpenTarget =
       to: "/org/$orgId/settings/$section";
       params: {
         section:
+          | "account"
           | "computers"
           | "members"
           | "invites"
@@ -424,6 +452,7 @@ export type OpenTarget =
           | "billing"
           | "approvals"
           | "right_hand"
+          | "storage"
           | "voice";
       };
     }
@@ -462,7 +491,10 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // A change someone sent to whoever decides (ADR 0137) is decided on its card in the row: the DM it came from is theirs.
   if (n.kind === "change_request") return null;
   // What agents applied themselves (ADR 0219) is in their history, with Undo.
-  if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return { to: "/org/$orgId/proposals" };
+  if (n.kind === "proposal_waiting" || n.kind === "proposal_applied")
+    return { to: "/org/$orgId/notifications", search: { filter: "proposals" } };
+  // A sign-in on another device: Your account, where a new password ends every other session.
+  if (n.kind === "new_sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "account" } };
   // Who approves for whom (ADR 0139) is set, seen and declined in Configurações › Sua conta › Aprovações.
   if (n.kind === "approval_cover") return { to: "/org/$orgId/settings/$section", params: { section: "approvals" } };
   // What the right hand does without asking is on its own page, which its old settings address opens.
@@ -474,7 +506,22 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // budget it is, the computer.
   const found = teamWatchOf(n);
   if (found) {
-    if (found.cause === "sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+    if (
+      found.cause === "sign_in" ||
+      found.cause === "sign_in_soon" ||
+      found.cause === "sign_in_hold" ||
+      found.cause === "plan_limit"
+    )
+      return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+    // The team rubbing: one agent's opens its page (access, approvals); a dashboard's stopped routines, the routines;
+    // a wall several agents hit, the connections.
+    if (found.cause === "routines_orphaned") return { to: "/org/$orgId/routines" };
+    if (found.cause === "access_gap" || found.cause === "always_candidate") {
+      if (s.agentId) return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } };
+      return found.cause === "access_gap"
+        ? { to: "/org/$orgId/settings/$section", params: { section: "connectors" } }
+        : { to: "/org/$orgId/approvals" };
+    }
     if (found.cause === "budget_out" || found.cause === "budget_low")
       return s.agentId
         ? { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } }
@@ -547,13 +594,17 @@ export function openTarget(n: AppNotification): OpenTarget | null {
       params: { section: "skills" },
       ...(s.skillId ? { search: { skill: s.skillId } } : {}),
     };
+  // The workspace's own Cloud computer's disk is almost full: Storage, where its disk and the way to clear it show.
+  if (n.kind === "computer_disk_full" && n.latest.storage)
+    return { to: "/org/$orgId/settings/$section", params: { section: "storage" } };
   if (
     n.kind === "machine_connected" ||
     n.kind === "computer_ready" ||
     n.kind === "computer_disk_full" ||
     n.kind === "computer_no_chrome" ||
     n.kind === "computer_down" ||
-    n.kind === "computer_back"
+    n.kind === "computer_back" ||
+    n.kind === "agents_no_internet"
   )
     return s.machineId
       ? { to: "/org/$orgId/settings/computers/$machineId", params: { machineId: s.machineId } }

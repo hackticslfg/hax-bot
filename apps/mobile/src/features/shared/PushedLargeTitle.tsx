@@ -1,9 +1,11 @@
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { Platform, type RefreshControlProps, ScrollView, type ScrollViewProps, StyleSheet } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { HeaderAction } from "@/ui";
-import { ReadableColumn } from "@/ui/pane";
+import { InSectionSheet } from "@/ui/inSectionSheet";
+import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
+import { ReadableColumn, usePane } from "@/ui/pane";
 import { useColors } from "./hooks";
 import { FocusLive, type HeaderWordAction, PushedHeader } from "./parts";
 
@@ -41,7 +43,8 @@ const FIELD_ROOM = 16;
  * blur before) over what passes under it, so the title and the buttons always read; the scroll view is the
  * screen's first child, as the system needs to follow it. Android's bar has no large title: there the title is the
  * bar's own, beside the back button, as on every other pushed screen (one drawn under the bar read as a different kind
- * of screen).
+ * of screen); the bar takes the bars' tone once the list scrolls under it (`useScrolledBar`), and with no dock the
+ * three-button navigation keeps its band over the list (`NavBarScrim`).
  * `collapsed` folds the large title away (a search field under it took the focus, as the system's search bar does).
  */
 export function PushedLargeTitle(props: PushedLargeTitleProps) {
@@ -64,7 +67,11 @@ function SystemLargeTitle({
   children,
 }: PushedLargeTitleProps) {
   const c = useColors();
+  const inSheet = useContext(InSectionSheet);
   const insets = useSafeAreaInsets();
+  const page = grouped ? c.grouped : c.bg;
+  // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
+  const onScroll = useScrolledBar(usePane() === null);
   return (
     <>
       <PushedHeader
@@ -80,22 +87,23 @@ function SystemLargeTitle({
         <PageScroll
           aware={keyboard && !IOS}
           contentInsetAdjustmentBehavior="automatic"
-          style={[styles.screen, { backgroundColor: grouped ? c.grouped : c.bg }]}
+          style={[styles.screen, { backgroundColor: page }]}
           onScrollBeginDrag={onScrollBeginDrag}
           onScrollEndDrag={onScrollEnd}
           onMomentumScrollEnd={onScrollEnd}
+          {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
           refreshControl={refreshControl}
           // Android has no interactive dismissal (it reads as "none"): there a drag takes the keyboard away at once.
           keyboardDismissMode={keyboard && IOS ? "interactive" : "on-drag"}
           automaticallyAdjustKeyboardInsets={keyboard && IOS}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps={keyboard && inSheet ? "always" : "handled"}
           contentContainerStyle={{ paddingBottom: insets.bottom + bottomInset }}
         >
           {/* On a large screen the content keeps to the readable column (ADR 0212). */}
           <ReadableColumn>{children}</ReadableColumn>
         </PageScroll>
       </FocusLive>
-      {dock}
+      {dock || <NavBarScrim color={page} />}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { ACCESSORIES } from "@agenteschat/ui/agent/engine";
 import { INK_ALPHAS, inkOrbitCells, orbitCells, orbitHead, RING, stopBreath } from "../src/agent/orbit";
-import { agentLayout, framedByDefault, framedLayout, poseFor, seedOf } from "../src/agent/poses";
+import { agentLayout, framedByDefault, framedLayout, memberLayout, poseFor, seedOf } from "../src/agent/poses";
 
 test("run: writing eyes", () => {
   expect(poseFor("run", 1, 0.5).writing).toBe(true);
@@ -40,6 +41,31 @@ test("layout leaves room for an accessory at every size (the composer's and the 
   expect(agentLayout(16, false).cells).toBe(9);
   expect(agentLayout(30, false).cells).toBe(12);
   expect(agentLayout(80, false).cells).toBeUndefined();
+});
+
+test("the full unframed body matches a photo on both sides and in front, without zoom or cropping", () => {
+  for (const size of [16, 21, 22, 28, 30, 34, 36, 40]) {
+    for (const accessory of [undefined, "none", "unknown"]) {
+      const box = memberLayout(size, accessory);
+      expect([box.x, box.y, box.inner]).toEqual([0, 0, size]);
+      expect(box.withAccessory).toBe(false);
+    }
+  }
+});
+
+test("a member's accessory fits with the body, including a brim on the right and a scarf below", () => {
+  for (const size of [16, 21, 22, 28, 30, 34, 36, 40]) {
+    for (const [name, art] of Object.entries(ACCESSORIES)) {
+      const box = memberLayout(size, name);
+      const cell = box.inner / 16;
+      const width = Math.max(...art.rows.map((row) => row.length));
+      expect(box.withAccessory).toBe(true);
+      expect(box.x + cell * Math.min(0, art.ox)).toBeGreaterThan(0);
+      expect(box.y + cell * Math.min(0, art.oy)).toBeGreaterThan(0);
+      expect(box.x + cell * Math.max(16, art.ox + width)).toBeLessThan(size);
+      expect(box.y + cell * Math.max(16, art.oy + art.rows.length)).toBeLessThan(size);
+    }
+  }
 });
 
 test("the pixel orbit walks the 3×3 ring with a three-cell tail", () => {

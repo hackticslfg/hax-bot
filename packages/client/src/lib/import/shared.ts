@@ -662,6 +662,8 @@ export interface DraftAgent {
   seed?: string;
   appearance?: AgentAppearance;
   skills?: string[];
+  /** How much it asks (`BundleAgent.approvals`); none: it follows the workspace. */
+  approvals?: BundleAgent["approvals"];
 }
 
 export interface DraftNote {
@@ -771,6 +773,7 @@ export class Draft {
       model: a.model === undefined ? null : this.model(a.model),
       appearance: { ...lookFor(a.seed || key, a.color), ...look },
       skills: [...new Set(a.skills ?? [])],
+      ...(a.approvals ? { approvals: a.approvals } : {}),
     });
     return key;
   }

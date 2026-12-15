@@ -7,8 +7,8 @@
     "**/*.css"
   ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && bun scripts/compress-dist.ts",
+    "dev": "bun run --cwd ../browser-extension build && vite",
+    "build": "bun run --cwd ../browser-extension build && vite build && bun scripts/compress-dist.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
   },
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@agenteschat/adapters": "workspace:*",
+    "@agenteschat/analytics": "workspace:*",
     "@agenteschat/client": "workspace:*",
     "@agenteschat/i18n": "workspace:*",
     "@agenteschat/live": "workspace:*",
@@ -52,6 +53,7 @@
     "codemirror": "6.0.2",
     "i18next": "^26.4.2",
     "lib0": "0.2.120",
+    "livekit-client": "2.26.3",
     "mermaid": "^11.17.2",
     "pdfjs-dist": "6.5.438",
     "prosemirror-commands": "1.7.2",

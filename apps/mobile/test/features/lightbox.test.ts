@@ -76,15 +76,34 @@ describe("lightbox geometry", () => {
     expect(half.y).toBeCloseTo((560 + 400) / 2);
   });
 
-  test("a video grows into its room between the bars, not the whole screen", () => {
-    const room = { x: 0, y: 100, width: 400, height: 550 };
+  test("a long capture opens from the portrait crop to its original height and aspect", () => {
+    const tile = { x: 180, y: 350, width: 189, height: 252 };
+    const aspect = 360 / 2880;
+    const start = windowOnScreen(frameAt(0, tile, screen, aspect, AT_REST, 18), screen, aspect);
+    expect(start.width).toBeCloseTo(tile.width);
+    expect(start.height).toBeCloseTo(tile.height);
+    const end = windowOnScreen(frameAt(1, tile, screen, aspect, AT_REST, 18), screen, aspect);
+    expect(end.width).toBeCloseTo(screen.height * aspect);
+    expect(end.height).toBeCloseTo(screen.height);
+  });
+
+  test("a video grows out of its tile into the whole screen, under the bars, its frame whole", () => {
     const tile = { x: 50, y: 300, width: 160, height: 90 };
     const aspect = 16 / 9;
-    const at0 = windowOnScreen(frameAt(0, tile, room, aspect, AT_REST, 14), room, aspect);
+    const at0 = windowOnScreen(frameAt(0, tile, screen, aspect, AT_REST, 14), screen, aspect);
     expect(at0.x).toBeCloseTo(130);
     expect(at0.y).toBeCloseTo(345);
     expect(at0.width).toBeCloseTo(160);
     expect(at0.height).toBeCloseTo(90);
+    // Open: as wide as the screen, in its middle (contain, never cropped).
+    const at1 = windowOnScreen(frameAt(1, tile, screen, aspect, AT_REST, 14), screen, aspect);
+    expect(at1.width).toBeCloseTo(400);
+    expect(at1.height).toBeCloseTo(225);
+    expect(at1.y).toBeCloseTo(400);
+    // Every page's room is the screen: a video's no longer stops at the bars.
+    const lightbox = src("features/lightbox/Lightbox.tsx");
+    expect(lightbox).toContain("area={full}");
+    expect(lightbox).not.toContain("between");
   });
 
   test("closing from a pull lands from where the pull left it", () => {
@@ -110,7 +129,16 @@ describe("lightbox geometry", () => {
     expect(rubberBand(-50, 200, 0.8)).toBeCloseTo(-rubberBand(50, 200, 0.8));
   });
 
-  test("let go fast, the direction decides; slow, the distance", () => {
+  test("cancelling a pull or starting a pinch always restores the picture", () => {
+    expect(pullCloses(350, 1800, true)).toBe(false);
+    expect(pullCloses(-200, -650, true)).toBe(false);
+    expect(pullCloses(0, 3000)).toBe(false);
+    expect(pullCloses(-8, -1100)).toBe(false);
+    expect(pullCloses(20, 250)).toBe(false);
+    expect(pullCloses(-20, -250)).toBe(false);
+  });
+
+  test("let go fast, the flick carries the picture; slow, the distance decides", () => {
     expect(pullCloses(30, 900)).toBe(true);
     expect(pullCloses(-30, -900)).toBe(true);
     // A flick back the other way keeps it open.
@@ -166,7 +194,7 @@ describe("lightbox and the screens pushed from it", () => {
     expect(lightbox).toContain('else if (key === openedOn.current) setReturning(move === "appear");');
     expect(lightbox).toContain("const hidden = aside && !returning;");
     expect(lightbox).toContain("() => (openProgress.value > 0 && shown.value >= 1 ? index : -1),");
-    const stack = src("../app/(app)/(main)/_layout.tsx");
+    const stack = src("../app/(app)/(main,sheet)/_layout.tsx");
     expect(stack).toContain('noteScreenMove(route.key, e.data?.closing ? "disappear" : "appear");');
     expect(stack).toContain('gestureCancel: () => noteScreenMove(route.key, "cancel"),');
     // The conversation itself opens once at a time, wherever it is asked for.
@@ -217,7 +245,9 @@ describe("lightbox on the UI thread", () => {
       expect({ name, guarded: body.includes("try {") && body.includes("catch") }).toEqual({ name, guarded: true });
     }
     // The opening's spring never starts once a close was asked for.
-    expect(lightbox).toContain("if (closing.value) return;\n      progress.value = box ? withSpring(1, SPRING)");
+    expect(lightbox).toMatch(
+      /requestAnimationFrame\(\(\) => \{\s*if \(closing\.value\) return;\s*const box = animated \? measureIn/,
+    );
   });
 
   test("the app's worklets hand the JS thread only functions made there, never one made on the UI thread", () => {

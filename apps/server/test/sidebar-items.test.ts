@@ -57,26 +57,29 @@ test("a stored tools' order is never trusted as is: unknown tools dropped, repea
 });
 
 test("a saved layout holding a removed tool and an unknown one reads as the tools this build knows", () => {
-  expect(sidebarItemsOf({ forum: "always", from_a_newer_server: "more", wiki: "always" })).toEqual({ wiki: "always" });
-  expect(sidebarToolOrderOf(["forum", "drive", "from_a_newer_server"])).toEqual([
+  expect(
+    sidebarItemsOf({ approvals: "always", proposals: "always", from_a_newer_server: "more", wiki: "always" }),
+  ).toEqual({
+    wiki: "always",
+  });
+  expect(sidebarToolOrderOf(["approvals", "drive", "proposals", "from_a_newer_server"])).toEqual([
     "drive",
     ...SIDEBAR_ITEMS.filter((i) => i !== "drive"),
   ]);
-  expect(sidebarOrderOf(["forum", "tools", "channels", "agents", "people"])).toEqual([...SIDEBAR_SECTIONS]);
+  expect(sidebarOrderOf(["approvals", "tools", "channels", "agents", "people"])).toEqual([...SIDEBAR_SECTIONS]);
 });
 
-test("a stored sidebar view is never trusted as is: known orders only, each pin once, five at most", () => {
+test("a stored sidebar view is never trusted as is: known orders only, each pin once, five at most, no old keys", () => {
   const none = { favorites: null, sections: null, dms: "all" as const };
-  expect(sidebarViewOf(undefined)).toEqual({ agentSort: "workspace", showAllAgents: false, pins: null, ...none });
+  expect(sidebarViewOf(undefined)).toEqual({ agentSort: "workspace", pins: null, ...none });
   expect(
     sidebarViewOf({
       agentSort: "nope",
-      showAllAgents: "yes",
+      showAllAgents: true,
       pins: { agents: ["a", "a", 3, "b"], channels: ["1", "2", "3", "4", "5", "6"], extra: ["x"] },
     }),
   ).toEqual({
     agentSort: "workspace",
-    showAllAgents: false,
     pins: { agents: ["a", "b"], channels: ["1", "2", "3", "4", "5"], people: [] },
     ...none,
   });
@@ -103,22 +106,23 @@ test("the sidebar's tools: each person's own, per workspace, known tools and pla
   // Nothing moved yet: every tool on the app's default.
   expect(await items()).toEqual({});
 
-  const saved = await owner(sidebar, { method: "PUT", json: { items: { wiki: "always", proposals: "always" } } });
+  const saved = await owner(sidebar, { method: "PUT", json: { items: { wiki: "always", routines: "always" } } });
   expect(saved.status).toBe(200);
-  expect(await saved.json()).toEqual({ items: { wiki: "always", proposals: "always" } });
-  expect(await items()).toEqual({ wiki: "always", proposals: "always" });
+  expect(await saved.json()).toEqual({ items: { wiki: "always", routines: "always" } });
+  expect(await items()).toEqual({ wiki: "always", routines: "always" });
 
   // A tool or a place the app doesn't know, or "when there's something" for a tool with no count: refused, kept.
-  // Approvals is no longer a tool (ADR 0218: the inbox lists them).
+  // Approvals and agent improvements are now part of the inbox.
   for (const bad of [
     { settings: "always" },
     { approvals: "more" },
     { wiki: "hidden" },
     { wiki: "auto" },
-    { proposals: null },
+    { proposals: "always" },
+    { routines: null },
   ])
     expect((await owner(sidebar, { method: "PUT", json: { items: bad } })).status).toBe(400);
-  expect(await items()).toEqual({ wiki: "always", proposals: "always" });
+  expect(await items()).toEqual({ wiki: "always", routines: "always" });
   expect((await owner(sidebar, { method: "PUT", json: { items: { threads: "auto" } } })).status).toBe(200);
 
   // Someone else in the workspace keeps their own; so does the owner in another workspace.
@@ -170,8 +174,7 @@ test("one tool at a time: the server keeps the other choices, so a device that n
     { item: "approvals", place: "always" },
     { item: "wiki", place: "hidden" },
     { item: "wiki", place: "auto" },
-    // Agent improvements wait on nobody (ADR 0219): it has no count.
-    { item: "proposals", place: "auto" },
+    { item: "proposals", place: "always" },
     { item: "wiki" },
   ])
     expect((await move(bad)).status).toBe(400);
@@ -243,7 +246,6 @@ test("the tools' order: each person's own, per workspace, every tool once, besid
   const driveFirst = [
     "drive",
     "waiting",
-    "proposals",
     "threads",
     "issues",
     "wiki",
@@ -273,7 +275,11 @@ test("the tools' order: each person's own, per workspace, every tool once, besid
 
   // A tab left open across a deploy: a tool it never knew drops, one it lacks goes to the end, a repeat counts once.
   const forgotten = [...driveFirst.slice(1), "drive"];
-  for (const stale of [driveFirst.slice(1), ["settings", ...driveFirst.slice(1)], [...forgotten, "drive"]]) {
+  for (const stale of [
+    driveFirst.slice(1),
+    ["settings", "proposals", ...driveFirst.slice(1)],
+    [...forgotten, "drive"],
+  ]) {
     const res = await put({ order: stale });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ order: forgotten });
@@ -302,15 +308,15 @@ test("the sidebar view: each person's own, per workspace, beside the tools' plac
 
   // Never saved: no pins yet, so the apps pin the person's own agents.
   const none = { favorites: null, sections: null, dms: "all" as const };
-  expect(await view()).toEqual({ agentSort: "workspace", showAllAgents: false, pins: null, ...none });
+  expect(await view()).toEqual({ agentSort: "workspace", pins: null, ...none });
   await owner(sidebar, { method: "PATCH", json: { item: "wiki", place: "always" } });
   const mine = {
     agentSort: "mine",
-    showAllAgents: true,
     pins: { agents: ["agent-1"], channels: ["channel-1", "channel-2"], people: [] },
     ...none,
   };
-  const saved = await put({ view: mine });
+  // An older app still sends the agents-that-don't-talk-to-me choice: taken, not kept.
+  const saved = await put({ view: { ...mine, showAllAgents: true } });
   expect(saved.status).toBe(200);
   expect(await saved.json()).toEqual({ view: mine });
   expect(await view()).toEqual(mine);
@@ -326,7 +332,7 @@ test("the sidebar view: each person's own, per workspace, beside the tools' plac
 
   // Someone else keeps their own.
   const member = await joinByInvitation(t, owner, orgId, "member@example.com");
-  expect(await view(member)).toEqual({ agentSort: "workspace", showAllAgents: false, pins: null, ...none });
+  expect(await view(member)).toEqual({ agentSort: "workspace", pins: null, ...none });
 });
 
 test("a personal workspace reads its own default orders (ADR 0159); a saved order stays, the team's included", async () => {
@@ -369,7 +375,7 @@ test("Favoritos and channel sections: each person's own, and a view sent without
   const sections = [{ id: "s1", name: "Lançamento v3", channelIds: ["c1", "c2"] }];
   const put = await owner(path, {
     method: "PUT",
-    json: { view: { agentSort: "workspace", showAllAgents: false, pins: null, favorites: ["person:u1"], sections } },
+    json: { view: { agentSort: "workspace", pins: null, favorites: ["person:u1"], sections } },
   });
   expect(put.status).toBe(200);
   // An older app's view, with none of the new fields: they stay.
@@ -378,6 +384,6 @@ test("Favoritos and channel sections: each person's own, and a view sent without
 
   const member = await joinByInvitation(t, owner, orgId, "member@example.com");
   expect(await view(member)).toMatchObject({ favorites: null, sections: null });
-  const bad = { agentSort: "workspace", showAllAgents: false, pins: null, dms: "some" };
+  const bad = { agentSort: "workspace", pins: null, dms: "some" };
   expect((await owner(path, { method: "PUT", json: { view: bad } })).status).toBe(400);
 });

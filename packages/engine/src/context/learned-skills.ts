@@ -8,6 +8,7 @@ import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { firstIn, productEvent } from "../product-events";
 import { queueSkillDescribe } from "../skill-library";
 import { restoreSkillSnapshot, type SkillSnapshot } from "../skill-updates";
 import {
@@ -334,7 +335,8 @@ export const SKILL_CREATE_LIMITS = { perRun: 2, perDay: 6 };
 export async function createSkillAsAgent(
   deps: { db: Database; judge?: Judge },
   ctx: RunCtx & { db: Database },
-  input: { name: string; description: string; body: string; person?: string | null },
+  /** `on: false`: made off for the agent, with no receipt; a settings row turns it on (`create_skill`). */
+  input: { name: string; description: string; body: string; person?: string | null; on?: boolean },
 ): Promise<SkillRow> {
   const name = input.name.trim().toLowerCase();
   const description = input.description.trim();
@@ -374,7 +376,7 @@ export async function createSkillAsAgent(
     throw new ValidationError("You already made skills in this turn: put the rest in one of them with update_skill.");
   if ((made?.day ?? 0) >= SKILL_CREATE_LIMITS.perDay)
     throw new ValidationError("You made enough skills today: save this one with save_how_to and make it tomorrow.");
-  return ctx.db.transaction(async (tx) => {
+  const created = await ctx.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     const [skill] = await db
       .insert(skills)
@@ -391,19 +393,30 @@ export async function createSkillAsAgent(
       })
       .returning();
     if (!skill) throw new Error("skill insert returned nothing");
-    await db.insert(agentSkills).values({ orgId: ctx.orgId, agentId: ctx.agentId, skillId: skill.id, enabled: true });
+    const on = input.on !== false;
+    await db.insert(agentSkills).values({ orgId: ctx.orgId, agentId: ctx.agentId, skillId: skill.id, enabled: on });
     await queueSkillDescribe(db, ctx.orgId, skill.id);
-    await recordAgentActions(db, ctx, [
-      {
-        kind: "skill.created",
-        target: { type: "skill", id: skill.id, title: name },
-        params: { name, asked: true },
-        before: null,
-        after: { skillId: skill.id, noteIds: [] },
-      },
-    ]);
+    if (on)
+      await recordAgentActions(db, ctx, [
+        {
+          kind: "skill.created",
+          target: { type: "skill", id: skill.id, title: name },
+          params: { name, asked: true },
+          before: null,
+          after: { skillId: skill.id, noteIds: [] },
+        },
+      ]);
     return skill;
   });
+  // Product analytics: under the person who asked for it; none (the agent on its own), nothing is sent.
+  await productEvent(ctx.db, {
+    orgId: ctx.orgId,
+    userId: input.person,
+    event: "skill_added",
+    props: { source: "agent", personal: owner !== null },
+    first: { event: "first_skill_added", is: firstIn.skill(ctx.orgId) },
+  });
+  return created;
 }
 
 /**

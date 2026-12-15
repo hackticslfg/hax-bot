@@ -2,6 +2,7 @@ import { Popover as RPopover } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { cx } from "../cx";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { matchesWords } from "../search";
 import { useFieldControl } from "./Field";
 import { ChosenValue, type SelectOption } from "./Select";
@@ -99,6 +100,8 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
   const wiring = useFieldControl({ id });
   const listId = useId();
   const [open, setOpen] = useState(false);
+  // Its rows whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-popover-content-available-height", { scroller: ".ac-tz__list" });
   // Asked to open shown: once, as soon as it can be used (a list still loading starts disabled).
   const shownOnce = useRef(false);
   useEffect(() => {
@@ -166,6 +169,8 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
             aria-label={rest["aria-label"]}
             aria-describedby={wiring["aria-describedby"]}
             aria-invalid={wiring["aria-invalid"]}
+            // Its placeholder in a placeholder's tone, as `Select`'s: never read as a value already chosen.
+            data-placeholder={chosen || renderValue ? undefined : ""}
             onKeyDown={(e) => {
               // The keys that open `Select`'s list open this one too.
               if (open || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -181,7 +186,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
                   <ChosenValue option={chosen} />
                 </span>
               ) : (
-                placeholder
+                <span className="ac-select__text">{placeholder}</span>
               )}
             </span>
             <svg className="ac-select__chev" viewBox="0 0 20 20" aria-hidden="true">
@@ -190,7 +195,14 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
           </button>
         </RPopover.Trigger>
         <RPopover.Portal>
-          <RPopover.Content className="ac-menu ac-tz__menu" align="start" sideOffset={4} collisionPadding={EDGE_ROOM}>
+          <RPopover.Content
+            ref={fit.ref}
+            className="ac-menu ac-tz__menu"
+            align="start"
+            side={fit.side}
+            sideOffset={4 - fit.pull}
+            collisionPadding={EDGE_ROOM}
+          >
             <div className="ac-tz__searchrow">
               <SearchField
                 size="sm"

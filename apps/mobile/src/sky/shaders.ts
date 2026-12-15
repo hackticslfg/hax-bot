@@ -6,10 +6,13 @@
  * last tone), `pal[8]` (tones, padded), `fade` (from this height, as a share, the drawing fades out to
  * the bottom like the web's mask; 2 = no fade), `fadeTop` (down to this height, as a share, the drawing comes in
  * from nothing in the dither's own steps, so a band laid mid-screen never starts on a hard line; 0 = none),
- * `clear` (1 = the first tone is see-through, for a drawing over glass). Arrays are only read with loop indices (SkSL rule).
+ * `fadeLeft` (from nothing at its first width share to whole at its second, in the same steps, so words on the left
+ * stand on what is under the drawing; (0, 0) = none), `clear` (1 = the first tone is see-through, for a drawing over
+ * glass). Arrays are only read with loop indices (SkSL rule).
  */
 export type DitherKind =
   | "sky"
+  | "team"
   | "computer"
   | "fuse"
   | "bar"
@@ -19,7 +22,8 @@ export type DitherKind =
   | "horizon"
   | "workspace"
   | "forming"
-  | "card";
+  | "card"
+  | "ask";
 
 const PRELUDE = `
 uniform float2 size;
@@ -28,6 +32,7 @@ uniform float t;
 uniform float last;
 uniform float fade;
 uniform float fadeTop;
+uniform float2 fadeLeft;
 uniform float clear;
 uniform float4 pal[8];
 
@@ -72,6 +77,11 @@ half4 main(float2 pos) {
   float4 c = tone(min(idx, last));
   float yy = pos.y / size.y;
   if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  float xx = pos.x / size.x;
+  if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
+    float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
+    if (r * r < bayer(x, y)) return half4(0.0);
+  }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
   return half4(c.rgb * a, a);
 }
@@ -99,6 +109,11 @@ half4 main(float2 pos) {
   float4 c = tone(idx);
   float yy = pos.y / size.y;
   if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  float xx = pos.x / size.x;
+  if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
+    float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
+    if (r * r < bayer(x, y)) return half4(0.0);
+  }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
   return half4(c.rgb * a, a);
 }
@@ -180,12 +195,35 @@ float field(float u, float v, float x, float y) {
   return f;
 }
 `,
+  // The sign-in's sky (`teamField`): the same glow and stars, the glow's middle at `glow` (a share of the height, where
+  // the team stands) and as tall in points whatever the drawing's height, so it stays behind the team as the keyboard
+  // moves it; the stars only well above it.
+  team: `
+uniform float glow;
+float field(float u, float v, float x, float y) {
+  float dx = (u - 0.5) * 1.5;
+  float dy = (v - glow) * size.y / 380.0 * 1.8;
+  float f = 0.62 * exp(-(dx * dx + dy * dy) / 0.26);
+  f *= 1.0 + 0.06 * sin(t * 0.6 + u * 5.0);
+  float hh = hash2(x, y);
+  if (f < 0.12 && hh > 0.988 && v < glow - 0.2) f = 0.45 + 0.4 * sin(t * 1.6 + hh * 90.0);
+  return f;
+}
+`,
   // A service's own sky on its page: its color from the top down into the surface by `reach` of the height, a
   // slow wave on its horizon; still (a page, not a scene).
   card: `
 uniform float reach;
 float field(float u, float v, float x, float y) {
   return 1.0 - v / max(0.05, reach) + 0.05 * sin(u * 6.2832 + 0.8);
+}
+`,
+  // A request card's top (the web's `CardSky`, the same field): its agent's color from the top, deeper to the right,
+  // with no stars (in a card's short band they read as stray specks).
+  ask: `
+float field(float u, float v, float x, float y) {
+  float k = max(0.0, 1.0 - v);
+  return k * k * (0.18 + 0.32 * u * u + 0.06 * sin(u * 7.0 + t * 0.5));
 }
 `,
   // Behind an agent's computer while its screen opens: the web's `ComputerSky`, the same field.
@@ -280,62 +318,10 @@ export const shaderSource = (kind: DitherKind) =>
   `${PRELUDE}${FIELDS[kind]}${OVERLAID.has(kind) ? MAIN_OVERLAY : MAIN}`;
 
 /**
- * The effort ramp (`drawEffort` of @agenteschat/ui's EffortPixels, on the UI thread): one-pixel bars a pixel apart
- * climbing left to right in `steps` groups, filled up to `pos` in the agent's tone and breathing out of phase with
- * their neighbours, an ink column at the edge, the rest dotted. `t` in milliseconds, as there.
+ * A drawing's uniforms, helpers and field without its `main`: for a shader that draws the same field on the same
+ * palette its own way (the swipe to You's sky, `features/you-sky/shader.ts`).
  */
-export const EFFORT_SHADER = `
-uniform float2 size;
-uniform float px;
-uniform float pos;
-uniform float steps;
-uniform float t;
-uniform float4 fillTone;
-uniform float4 tipTone;
-uniform float4 inkTone;
-uniform float4 offTone;
-
-float hash2(float a, float b) {
-  return fract(sin(a * 127.1 + b * 311.7) * 43758.5453);
-}
-
-float rampAt(float i, float cols, float rows) {
-  return max(2.0, floor(2.0 + (rows - 3.0) * pow(i / (cols - 1.0), 1.15) + 0.5));
-}
-
-bool isGap(float i, float per) {
-  float s = floor(i / per);
-  return s < steps - 1.0 && i + 2.0 >= floor((s + 1.0) * per + 0.5);
-}
-
-bool isOn(float i, float cols) {
-  return ((i + 0.5) / cols) * steps <= pos;
-}
-
-half4 main(float2 at) {
-  float cols = floor(size.x / px);
-  float rows = floor(size.y / px);
-  float ox = floor((size.x - cols * px) / 2.0);
-  float i = floor((at.x - ox) / px);
-  float r = floor((size.y - at.y) / px);
-  if (i < 0.0 || i >= cols || mod(i, 2.0) > 0.5) return half4(0.0);
-  float per = cols / steps;
-  if (isGap(i, per)) return half4(0.0);
-  float h = rampAt(i, cols, rows);
-  if (isOn(i, cols)) {
-    float next = isGap(i + 2.0, per) ? i + 4.0 : i + 2.0;
-    if (next >= cols || !isOn(next, cols)) {
-      return r < min(rows, max(4.0, h + 2.0)) ? half4(inkTone) : half4(0.0);
-    }
-    h = min(rows, h + floor((sin(t / 380.0 - i * 0.45) + 1.0) * 0.5 + 0.5));
-    if (r >= h) return half4(0.0);
-    bool tip = r >= h - 1.0 || hash2(i + floor(t / 110.0), r) < 0.035;
-    return half4(tip ? tipTone : fillTone);
-  }
-  if (r >= h || mod(r, 2.0) > 0.5) return half4(0.0);
-  return half4(float4(offTone.rgb * 0.22, 0.22));
-}
-`;
+export const fieldSource = (kind: DitherKind) => `${PRELUDE}${FIELDS[kind]}`;
 
 /**
  * The trackpad's surface: a grid of dots that light up in the agent's color under each finger and along its trail,

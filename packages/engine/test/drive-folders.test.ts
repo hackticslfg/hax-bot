@@ -95,7 +95,12 @@ describe("Drive folders", () => {
     const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "secret", visibility: "private" });
     const theirs = await doc("Owner's", secret.id, sub.id);
 
-    expect(await deleteFolder(f.artifactDeps, bob.id, f.org.id, folder.id)).toEqual({ trashed: 1, kept: 1 });
+    expect(await deleteFolder(f.artifactDeps, bob.id, f.org.id, folder.id)).toEqual({
+      trashed: 1,
+      kept: 1,
+      folders: 2,
+      files: [{ id: mine.id, title: "Bob's" }],
+    });
     expect((await listFolders(f.db, me(), f.org.id)).map((x) => x.name)).toEqual(["Outer"]);
     expect((await getArtifact(f.artifactDeps, me(), f.org.id, theirs.id)).folderId).toBe(outer.id);
     await expect(getArtifact(f.artifactDeps, bobActor, f.org.id, mine.id)).rejects.toBeInstanceOf(NotFoundError);
@@ -184,6 +189,20 @@ describe("agents' folders", () => {
     const id = /artifact ([0-9a-f-]{36})/.exec(String(saved.content))?.[1] ?? "";
     const moved = await call("update_artifact", { artifact_id: id, note: "file it", folder: "Archive" });
     expect(moved.content).toContain('"Archive"');
+    // A move is filing: no file card on the reply.
+    expect(moved.data?.artifact).toBeUndefined();
+
+    // move_files moves many at once, posts nothing, and counts what was already there.
+    const q2 = /artifact ([0-9a-f-]{36})/.exec(String(again.content))?.[1] ?? "";
+    const many = await call("move_files", { artifact_ids: [id, q2, q2], folder: "Archive/Old" });
+    expect(many.isError).toBeUndefined();
+    expect(many.content).toBe('Moved 2 of 2 files to the Drive folder "Archive/Old". Nothing was posted.');
+    expect(many.data).toBeUndefined();
+    const old = (await listFolders(f.db, me(), f.org.id)).find((x) => x.name === "Old");
+    expect(titles(await listArtifacts(f.db, me(), f.org.id, { folderId: old?.id ?? "" }))).toEqual(["Q1", "Q2"]);
+    const again2 = await call("move_files", { artifact_ids: [id], folder: "Archive/Old" });
+    expect(again2.content).toContain("Moved 0 of 1 files");
+    expect((await call("move_files", { artifact_ids: [crypto.randomUUID()], folder: "Archive" })).isError).toBe(true);
   });
 
   test("an agent may not move a file of a conversation it isn't in", async () => {

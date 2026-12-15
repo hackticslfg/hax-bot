@@ -13,6 +13,7 @@ import { useOrg } from "@/components/org-context";
 import { useSetupWait, useWaitReader } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
+import { ownsOrManages } from "@/lib/agent-edit";
 import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { useAgentEdit } from "./context";
@@ -32,7 +33,7 @@ export function ComputerNow() {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const toast = useToast();
-  const { agent, g, openWork } = useAgentEdit();
+  const { agent, viewer, g } = useAgentEdit();
   const view = useAgentComputer(agent, { runs: true });
   const openComputer = useOpenComputer();
   const actions = useBrowserHandoffMutations(org.id);
@@ -52,6 +53,10 @@ export function ComputerNow() {
   // Only for whoever may watch it; nothing while that loads, never one edition's words before the other's.
   if (view.forbidden || !view.ready || !f) return null;
   const state = entryState(f, now);
+  // No computer: the row under it that picks one says so (WorkCard), for whoever may pick; anyone else reads the line
+  // alone, with nothing to open.
+  if (state.kind === "noComputer" && ownsOrManages(viewer)) return null;
+  const opens = state.kind !== "noComputer";
   const last = view.steps.at(-1);
   const line = entryLine(t, state, {
     edition: f.edition,
@@ -91,27 +96,22 @@ export function ComputerNow() {
       <Button size="sm" variant="primary" loading={actions.takeControl.isPending} onClick={help}>
         {t("agentComputer.help")}
       </Button>
-    ) : button === "choose" ? (
-      <Button size="sm" onClick={() => openWork("computer")}>
-        {t("agentComputer.choose")}
-      </Button>
-    ) : (
+    ) : opens ? (
       <Button size="sm" icon="computer" onClick={() => openComputer(agent.id)}>
         {t("agentComputer.open")}
       </Button>
-    );
+    ) : null;
   return (
     <>
       {/* A row of the fact sheet: its button is the way in for the keyboard; a click anywhere else on it opens the same. */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the row's own button does the same from the keyboard */}
       <section
-        className="cmp-entry agp-frow"
+        className={opens ? "cmp-entry agp-frow" : "cmp-entry agp-frow agp-cell--ro"}
         data-tone={tone}
         aria-label={t("agentComputer.title", g)}
         onClick={(e) => {
-          if ((e.target as Element).closest("button")) return;
+          if (!opens || (e.target as Element).closest("button")) return;
           if (button === "help") help();
-          else if (button === "choose") openWork("computer");
           else openComputer(agent.id);
         }}
       >
@@ -120,7 +120,7 @@ export function ComputerNow() {
         </span>
         <small className="agp-frow__label">{t("agentPage.ficha.computer")}</small>
         <span className="agp-frow__value">{status}</span>
-        <span className="agp-frow__tail">{action}</span>
+        {action && <span className="agp-frow__tail">{action}</span>}
       </section>
       {/* What it keeps running there (ADR 0176), for the same people. */}
       <KeptRunningRow agentId={agent.id} />

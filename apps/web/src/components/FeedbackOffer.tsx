@@ -1,5 +1,10 @@
-import { type Message, useAuthConfig, useFeedbackOffer, useMe, useSetChatPrefs } from "@agenteschat/client";
-import { feedbackOfferFor } from "@agenteschat/client/lib/feedback-offer";
+import {
+  type FeedbackOffer,
+  type Message,
+  useAuthConfig,
+  useFeedbackOffer,
+  useSetChatPrefs,
+} from "@agenteschat/client";
 import { EventPillAction, Icon } from "@agenteschat/ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -14,14 +19,12 @@ import "./agent-actions.css";
  * it. Sent, it is a decided request's pill with "View" and "Always send"; one that went with the reply (they chose
  * Always send) says so and holds "Ask before sending". Put away, it is gone.
  */
-export function FeedbackOfferRow({ message }: { message: Message }) {
+export function FeedbackOfferRow({ message, offer }: { message: Message; offer: FeedbackOffer }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const meId = useMe().data?.user.id;
   const auth = useAuthConfig().data;
   // Read by the agentes.chat team: on its own servers, and from one whose operator gave no address.
   const cloud = auth?.cloud === true || auth?.feedbackRelay === true;
-  const offer = message.author.type === "agent" ? feedbackOfferFor(message.meta, meId) : null;
   const decide = useFeedbackOffer(org.id, {
     channelId: message.channelId,
     threadId: message.threadId,
@@ -29,7 +32,6 @@ export function FeedbackOfferRow({ message }: { message: Message }) {
   });
   const prefs = useSetChatPrefs(org.id);
   const [open, setOpen] = useState(false);
-  if (!offer) return null;
   const always = org.chatPrefs?.feedbackAuto === true;
   const report = (
     <>
@@ -57,8 +59,7 @@ export function FeedbackOfferRow({ message }: { message: Message }) {
           ),
         }}
         action={
-          // A server from before the choice can't keep it.
-          !always && org.chatPrefs !== undefined ? (
+          !always ? (
             <EventPillAction disabled={prefs.isPending} onClick={() => prefs.mutate({ feedbackAuto: true })}>
               {t("feedback.offer.always")}
             </EventPillAction>
@@ -79,7 +80,7 @@ export function FeedbackOfferRow({ message }: { message: Message }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
     <div className="ag-rcs" role="group" aria-label={t("feedback.offer.group")}>
-      <div className="ag-rc ag-fb">
+      <div className="ag-rc ac-msgcard ag-fb">
         <span className="ag-rc__ic" aria-hidden="true">
           <Icon name="flag" size={16} />
         </span>

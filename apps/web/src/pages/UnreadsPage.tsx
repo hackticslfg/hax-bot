@@ -11,7 +11,16 @@ import { formatTime } from "@agenteschat/client/lib/format";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { allItems, sortWaiting } from "@agenteschat/client/lib/notifications";
 import { badgeCount, looksUnread } from "@agenteschat/client/lib/unread";
-import { Button, CountBadge, EmptyState, GroupHeading, Icon, PageHeader } from "@agenteschat/ui";
+import {
+  Button,
+  CountBadge,
+  EmptyState,
+  GroupHeading,
+  Icon,
+  PageHeader,
+  PHONE_QUERY,
+  useMatchMedia,
+} from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -19,7 +28,7 @@ import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useToast } from "@/lib/toast";
+import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { InboxItemRow } from "./NotificationsPage";
 import "./unreads.css";
 
@@ -49,13 +58,13 @@ export function UnreadsPage() {
   const { org } = useOrg();
   const orgId = org.id;
   const navigate = useNavigate();
-  const toast = useToast();
   const channels = useChannels(orgId);
   const dms = useDms(orgId);
   const notifications = useNotifications(orgId, "all");
   const action = useNotificationAction(orgId);
   const markRead = useMarkChannelRead(orgId);
   const openNotification = useNotificationOpener();
+  const look = useRightHandLook();
 
   const today = new Date().toDateString();
   const items = allItems(notifications.data).filter((n) => !n.doneAt && n.kind !== "proposal_waiting");
@@ -109,7 +118,6 @@ export function UnreadsPage() {
   const nothing = loaded && forYou.length === 0 && conversations.length === 0;
   const markAll = () => {
     for (const c of conversations) markRead.mutate(c.channelId);
-    toast.show(t("unreads.markedAll"), "info");
   };
 
   return (
@@ -117,7 +125,8 @@ export function UnreadsPage() {
       <PageHeader
         title={t("unreads.title")}
         actions={
-          conversations.length > 0 && (
+          // One conversation: its own card's Mark as read says it.
+          conversations.length > 1 && (
             <Button variant="default" icon="checks" onClick={markAll}>
               {t("unreads.markAll")}
             </Button>
@@ -127,7 +136,7 @@ export function UnreadsPage() {
       {!loaded && !failed && <LoadingCards count={3} />}
       {failed && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />}
       {nothing && (
-        <EmptyState size="page" mood="wave" title={t("unreads.emptyTitle")}>
+        <EmptyState size="page" agent={look} mood="deal" title={t("unreads.emptyTitle")}>
           {t("unreads.emptyText")}
         </EmptyState>
       )}
@@ -168,6 +177,8 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
   const { org, me } = useOrg();
   const navigate = useNavigate();
   const dir = useDirectory(org.id);
+  // A phone keeps both buttons on the name's row: Mark as read as its mark alone.
+  const phone = useMatchMedia(PHONE_QUERY);
   const messages = useMessages(org.id, c.channelId).data ?? [];
   const unread = messages.filter(
     (m) => m.threadId === null && m.author.id !== me.user.id && (c.lastReadAt === null || m.createdAt > c.lastReadAt),
@@ -206,7 +217,15 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
           </CountBadge>
         )}
         <span className="unreads__acts">
-          <Button variant="ghost" size="sm" icon="check" onClick={onRead}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="check"
+            iconOnly={phone}
+            aria-label={phone ? t("unreads.markRead") : undefined}
+            title={phone ? t("unreads.markRead") : undefined}
+            onClick={onRead}
+          >
             {t("unreads.markRead")}
           </Button>
           <Button variant="default" size="sm" onClick={() => void navigate(to)}>

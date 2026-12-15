@@ -2,7 +2,7 @@ import { hoverPointer, movesByKeys, trackInput } from "./device";
 import { EDGE_ROOM, placeTip, TIP_GAP } from "./floating";
 
 /** How long a mouse or a pen rests on an element before its tip opens. */
-export const TITLE_TIP_OPEN_MS = 500;
+export const TITLE_TIP_OPEN_MS = 150;
 /** After the pointer leaves a shown tip, how long the next element's tip opens with no wait. */
 export const TITLE_TIP_GRACE_MS = 300;
 /** The tip's id: what a described element's `aria-describedby` names while it shows. */
@@ -12,12 +12,40 @@ export const TITLE_TIP_ID = "ac-title-tip";
 const NEAR = { width: 320, height: 96 };
 
 /**
- * What can carry a tip: a DOM `title`, a control whose only content is an icon (its `aria-label`), or a button whose
- * words are cut short.
+ * What can carry a tip: a DOM `title`, a control whose only content is an icon (its `aria-label`), or a button or a
+ * token whose words are cut short.
  */
-const SOURCES = '[title], button, a[href], [role="button"]';
+const SOURCES = '[title], button, a[href], [role="button"], .ac-token';
 const ICON_ONLY = 'button:not([role]), a[href]:not([role]), [role="button"]';
 const FIELDS = "input, textarea, select, [contenteditable]";
+
+/**
+ * Words a box may cut short (`[data-tip-whole]`: a list row's name, its last line; a whole value to say in the
+ * attribute, else its words; `data-tip-cut` while it shows a shorter form). Only cut ones are said, whole, in the tip:
+ * a row never repeats in its tip what it shows.
+ */
+const WHOLE = "[data-tip-whole]";
+
+/**
+ * The words of `el` that its box cuts (wider or taller than shown, a screen reader's clipped name too), whole and in
+ * order, each once. Not those of a source inside it (a row's button says its own), nor those not laid out at all.
+ */
+function cutWords(el: HTMLElement, selector: string): string[] {
+  const out: string[] = [];
+  for (const part of el.querySelectorAll<HTMLElement>(selector)) {
+    if (part.parentElement?.closest(SOURCES) !== el || part.getClientRects().length === 0) continue;
+    // Taller only by a glyph's overhang is whole; a shorter form of its words in its place (`data-tip-cut`) is cut.
+    const over = part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight + 2;
+    if (!over && !part.hasAttribute("data-tip-cut")) continue;
+    const words = (part.getAttribute("data-tip-whole") || part.textContent || "").trim();
+    if (words && !out.some((w) => w.includes(words))) out.push(words);
+  }
+  return out;
+}
+
+/** A `title` with the words its element cuts before it (a rail's name, then what the title adds). */
+const titled = (el: HTMLElement, title: string) =>
+  [...cutWords(el, WHOLE).filter((w) => !title.includes(w)), title.trim()].filter(Boolean).join(" · ");
 
 /**
  * What `el` says in a tip. Null: nothing of its own, an ancestor may. "": nothing, and no ancestor either (as the
@@ -28,10 +56,22 @@ function said(el: Element): string | null {
   if (!(el instanceof HTMLElement) || el.tagName === "IFRAME") return null;
   const title = el.getAttribute("title");
   // A field's `title` is also its validation bubble's hint (`pattern`): it stays where the browser reads it.
-  if (title !== null) return el.hasAttribute("pattern") ? "" : title.trim() && title;
-  // A button's words cut short by its place (`.ac-btn__label` in a dialog's foot) are said whole.
-  const label = el.querySelector(":scope > .ac-btn__label");
-  if (label instanceof HTMLElement && label.scrollWidth > label.clientWidth) return label.textContent ?? "";
+  if (title !== null) return el.hasAttribute("pattern") ? "" : titled(el, title);
+  // One with a tip of its own, or open (its menu covers where the tip would go), says no cut words.
+  if (!el.hasAttribute("data-no-tip") && el.getAttribute("aria-expanded") !== "true") {
+    // Words cut short by their place (`.ac-btn__label` in a dialog's foot, a filter's chip, a long filter's label, a
+    // token's, a list row's name) are said whole.
+    const cut = cutWords(
+      el,
+      `:scope > :is(.ac-btn__label, .ac-filter__text, .ac-filtertoggle__text, .ac-token__label), ${WHOLE}`,
+    );
+    if (cut.length) return cut.join(" · ");
+    // So is a closed select's chosen value: its name only, never a face's initials beside it.
+    const value = [
+      ...el.querySelectorAll(":scope > .ac-select__value, :scope > .ac-select__value .ac-select__text"),
+    ].find((part) => part instanceof HTMLElement && part.scrollWidth > part.clientWidth);
+    if (value) return (value.querySelector(".ac-select__text") ?? value).textContent ?? "";
+  }
   if (
     !el.matches(ICON_ONLY) ||
     // One that opens a hover card or an ⓘ already says more on hover, an open menu covers where the tip would go.
@@ -71,6 +111,8 @@ export function installTitleTips(doc: Document = document): () => void {
 
   let anchor: HTMLElement | null = null;
   let text = "";
+  /** The anchor's `title` as the page wrote it: the tip's text adds its cut words, which never go back on it. */
+  let own = "";
   let by: "pointer" | "keys" = "pointer";
   /** What holding the anchor changed on it, to undo on release. */
   let held = { title: false, blank: false, name: false, described: false };
@@ -123,13 +165,14 @@ export function installTitleTips(doc: Document = document): () => void {
       held.title = false;
       return leave(false);
     }
-    text = now;
+    own = now;
+    text = titled(anchor, now);
     anchor.setAttribute("title", "");
     // This write is not the page's: the next call must only see the page's own, an emptied title among them.
     watch.takeRecords();
     if (held.name) anchor.setAttribute("aria-label", now);
     if (shown) {
-      tip.textContent = now;
+      tip.textContent = text;
       place();
     }
   });
@@ -153,6 +196,7 @@ export function installTitleTips(doc: Document = document): () => void {
       return;
     }
     held.title = true;
+    own = el.getAttribute("title") ?? "";
     const named =
       el.hasAttribute("aria-label") ||
       el.hasAttribute("aria-labelledby") ||
@@ -161,7 +205,7 @@ export function installTitleTips(doc: Document = document): () => void {
       el.querySelector('img[alt]:not([alt=""]), [aria-label]') ||
       (el as HTMLInputElement).labels?.length;
     if (!named) {
-      el.setAttribute("aria-label", words);
+      el.setAttribute("aria-label", own);
       held.name = true;
     }
     el.setAttribute("title", "");
@@ -214,7 +258,7 @@ export function installTitleTips(doc: Document = document): () => void {
     hide(grace);
     watch.disconnect();
     if (anchor) {
-      if (held.title && anchor.getAttribute("title") === "") anchor.setAttribute("title", text);
+      if (held.title && anchor.getAttribute("title") === "") anchor.setAttribute("title", own);
       if (held.blank && anchor.getAttribute("title") === "") anchor.removeAttribute("title");
       if (held.name) anchor.removeAttribute("aria-label");
     }

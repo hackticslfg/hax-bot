@@ -332,8 +332,12 @@ describe("a board's notices (ADR 0135)", () => {
     expect(openTarget(notification({ id: "b", kind: "dashboard_proposal" }))).toEqual({ to: "/org/$orgId/dashboards" });
   });
 
-  test("proposals waiting open their tab in Aprovações", () => {
-    expect(openTarget(notification({ id: "p", kind: "proposal_waiting" }))).toEqual({ to: "/org/$orgId/proposals" });
+  test("current and older improvement notices open the inbox history", () => {
+    for (const kind of ["proposal_applied", "proposal_waiting"] as const) {
+      const target = openTarget(notification({ id: "p", kind }));
+      expect(target).toEqual({ to: "/org/$orgId/notifications", search: { filter: "proposals" } });
+      if (target) expect(targetPath("o", target)).toBe("/org/o/notifications?filter=proposals");
+    }
   });
 
   test("what each says and offers: an alert's words, a failure's reason, a request's audience", () => {

@@ -1,16 +1,15 @@
 import { useUpdateAgent } from "@agenteschat/client";
 import { approvalsLevelLine, shownApprovalsLevel } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { Card } from "@agenteschat/ui";
+import { Card, SettingRow, SettingRows } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApprovalsLevelDialog } from "@/components/ApprovalsLevelDialog";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
+ * Aplicativos → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
  * in sight under its name, "· do workspace" after it while it has no choice of its own. Whoever manages the agent
  * (`managesAgent`) opens the three choices from it. A choice saves at once, outside the page's save bar, and closes the dialog. Anyone else
  * reads the line.
@@ -25,19 +24,18 @@ export function ApprovalsLevelCard() {
   const title = t("approvalsLevel.title");
   return (
     <Card as="section" aria-label={title}>
-      <div className="settings-rows">
-        <PrefRow
+      <SettingRows>
+        <SettingRow
           id="agent-approvals-level"
-          icon="shield"
-          label={title}
+          title={title}
           status={approvalsLevelLine(t, agent, update)}
           onOpen={managesAgent(agent) ? () => setOpen(true) : undefined}
         />
-      </div>
+      </SettingRows>
       <ApprovalsLevelDialog
         open={open}
         onOpenChange={setOpen}
-        description={t("approvalsLevel.lead", { name: agent.name })}
+        agentName={agent.name}
         value={level}
         saving={update.isPending}
         onChoose={(next) => {

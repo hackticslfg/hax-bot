@@ -23,12 +23,11 @@ import {
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   Segmented,
   Select,
-  SettingNote,
 } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -231,7 +230,6 @@ function ConnectForm({
           {t("common.cancel")}
         </Button>
       </span>
-      <SettingNote icon="lock">{t("vault.connections.sealed")}</SettingNote>
     </form>
   );
 }
@@ -338,25 +336,14 @@ function ConnectionRow({
               </Button>
             )}
             <Button
-              variant="link"
+              size="sm"
+              variant="ghost"
               aria-label={t("vault.connections.accessTitle", { label: c.label })}
               onClick={onAccess}
             >
               {t("vault.connections.access")}
             </Button>
-            <Menu
-              align="end"
-              label={t("vault.connections.actionsName", { name: c.name })}
-              trigger={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("vault.connections.actionsName", { name: c.name })}
-                />
-              }
-            >
+            <MoreMenu label={t("vault.connections.actionsName", { name: c.name })}>
               <MenuItem icon="refresh" onSelect={onReconnect}>
                 {t("vault.connections.reconnect")}
               </MenuItem>
@@ -364,7 +351,7 @@ function ConnectionRow({
               <MenuItem icon="power" danger onSelect={onDisconnect}>
                 {t("vault.connections.disconnect")}
               </MenuItem>
-            </Menu>
+            </MoreMenu>
           </div>
         )}
       </div>
@@ -385,7 +372,7 @@ function ConnectionAccessDialog({ connection: c, onClose }: { connection: VaultC
       title={t("vault.connections.accessTitle", { label: c.label })}
       description={t("vault.connections.accessText")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <DialogBody>
         <ScopeLine scope={c.scope} />
@@ -447,6 +434,7 @@ function SourceCard({
         id={id}
         icon="plug"
         title={source.name}
+        hint={{ name: t("common.about", { label: source.name }), text: t("vault.connections.note") }}
         subtitle={t("vault.connections.lead", { name: source.name, kinds })}
         action={
           // Secondary: the page's primary is New item, and every password manager has this button.
@@ -489,7 +477,7 @@ function SourceCard({
           onOpenChange={(o) => !o && setMade(null)}
           title={t("connectFlow.done.title", { name: source.name })}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <ConnectedDone
             text={accessSentence(t, i18n.language, dir, made.scope, made.access)}
@@ -508,7 +496,7 @@ function SourceCard({
         title={t("vault.connections.removeTitle", { name: source.name })}
         description={t("vault.connections.removeText", { count: removing?.itemCount ?? 0, name: source.name })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
@@ -535,7 +523,6 @@ export function VaultConnections({ overview }: { overview: VaultOverview }) {
           canManageTeam={overview.canManageTeam}
         />
       ))}
-      <p className="small muted vlt-sources__note">{t("vault.connections.note")}</p>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   TABLE_TEXT_MIN,
   TEXT_RHYTHM,
 } from "../../src/features/chat/logic";
+import { weightOn, weights } from "../../src/ui/type-scale";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const sum = (widths: number[]) => widths.reduce((a, b) => a + b, 0);
@@ -56,10 +57,10 @@ describe("a table fits its box before it scrolls", () => {
     expect(spans).toContain("const fitted = fitTableColumns(widths, kinds, frame, fontScale);");
   });
 
-  test("a message's table is the code card's frame, with copy, full screen and its first rows", () => {
+  test("a message's table lies flat on its words, with copy, full screen and its first rows", () => {
     const card = src("features/chat/TableCard.tsx");
-    expect(card).toContain('<CopyButton text={tsv} label={t("mobile.table.copy")} />');
-    expect(card).toContain("<FullScreenButton onPress={open} />");
+    expect(card).toContain('<CopyButton text={tsv} label={t("mobile.table.copy")} plate />');
+    expect(card).toContain("<FullScreenButton onPress={open} plate />");
     expect(card).toContain("rows.slice(0, TABLE_PREVIEW_ROWS)");
     expect(src("features/chat/MessageText.tsx")).toContain(
       "<TableCard header={b.header} rows={b.rows} align={b.align} />",
@@ -81,7 +82,17 @@ describe("a message's text has room by what each block follows", () => {
 
   test("a lighter bold, code on the plate and someone's bubble holding a table out to the screen's margin", () => {
     const spans = src("features/chat/MessageSpans.tsx");
-    expect(spans).toContain('bold: { fontWeight: "600" },');
+    // Semibold on iOS, Material's medium on Android, which has no semibold: bold words and mentions, and the pills in the
+    // words (a message's, a file's, an id's, a known site's address), raw text the kit's own text never reaches.
+    expect(spans).toContain("bold: { fontWeight: weightOn(os, weights.semibold) },");
+    for (const file of ["IdRefText", "FileRefText", "MessageRefText"])
+      expect(src(`features/chat/${file}.tsx`)).toContain(
+        "ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
+      );
+    expect(src("features/chat/LinkPillText.tsx")).toContain(
+      "pill: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
+    );
+    expect([weightOn("ios", weights.semibold), weightOn("android", weights.semibold)]).toEqual(["600", "500"]);
     expect(spans).toContain("{ backgroundColor: c.plate, color: c.ink2 }");
     const row = src("features/chat/MessageRow.tsx");
     expect(row).toContain("const wide = bubbled && rowWideOf(m, t, language, names);");
@@ -89,6 +100,6 @@ describe("a message's text has room by what each block follows", () => {
     expect(src("features/chat/row-text.ts")).toContain(
       "entry.wide ??= Boolean(entry.words.body) && hasWideBlock(entry.words.body);",
     );
-    expect(row).toContain('wideBubble: { alignSelf: "stretch", marginRight: -(BUBBLES_END - BUBBLES_EDGE) },');
+    expect(row).toContain('wideBubble: { alignSelf: "stretch" },');
   });
 });

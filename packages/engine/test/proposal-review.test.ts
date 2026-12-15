@@ -15,8 +15,15 @@ import {
   SETTLE_JOB,
   undoProposal,
 } from "../src";
-import { NO_REVIEW, reviewAskedSkill, settleProposals } from "../src/context/proposal-review";
-import { askedWords, decideProposal, leftOutByReview, proposeSkillChange } from "../src/context/proposals";
+import { reviewLanguage, reviewLine, settleProposals } from "../src/context/proposal-review";
+import {
+  askedWords,
+  decideProposal,
+  leftOutByReview,
+  NO_CHANNEL_REASON,
+  proposeSkillChange,
+  queueSettle,
+} from "../src/context/proposals";
 import { addMember, setup as baseSetup, type Fixture } from "./fixtures";
 
 let f: Fixture;
@@ -163,7 +170,7 @@ describe("agents apply their improvements (ADR 0219)", () => {
       { name: "Ada", handle: "ada", role: "Dev", instructions: "Seja breve." },
       { model: "claude-sonnet-5-5" },
     );
-    const { proposals, applied } = await proposeChange(
+    const { proposals } = await proposeChange(
       { db: f.db, pubsub: f.pubsub, judge: f.context.judge },
       {
         orgId: f.org.id,
@@ -175,7 +182,6 @@ describe("agents apply their improvements (ADR 0219)", () => {
         requesterId: member.id,
       },
     );
-    expect(applied).toEqual([]);
     const [p] = proposals;
     if (!p) throw new Error("not proposed");
     expect(p.canDecide).toBe(false);
@@ -254,11 +260,11 @@ describe("agents apply their improvements (ADR 0219)", () => {
         change: "Comece cada revisão de PR dizendo o nível de risco, em uma linha.",
         rationale: "",
         requesterId: f.owner.id,
-        words,
       },
     );
     const [p] = proposals;
     if (!p) throw new Error("not proposed");
+    await queueSettle(f.db, f.org.id, [p.id], "outside", words);
     const [job] = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, SETTLE_JOB));
     expect(job?.payload).toEqual({ ids: [p.id], origin: "outside", words });
     verdicts = [{ apply: true, why: "É o que a pessoa pediu." }];
@@ -274,7 +280,7 @@ describe("agents apply their improvements (ADR 0219)", () => {
     expect((await row(p.id))?.status).toBe("accepted");
   });
 
-  test("a skill asked for with a file attached reaches the review as the person's request, the file named", async () => {
+  test("a file attached to the request is part of the person's words, by its name", async () => {
     f = await setup();
     const trigger = await insertMessage(f.db, {
       orgId: f.org.id,
@@ -285,24 +291,6 @@ describe("agents apply their improvements (ADR 0219)", () => {
     });
     const words = await askedWords(f.db, { orgId: f.org.id, triggerMessageId: trigger.id }, f.owner.id);
     expect(words).toBe("make this a skill\n(Attached: kit-main.zip)");
-    verdicts = [{ apply: true, why: "" }];
-    const skill = {
-      orgId: f.org.id,
-      agentId: f.agent.id,
-      name: "deploy",
-      description: "Before any deploy.",
-      body: "1. Build.\n2. Ship.",
-      words,
-    };
-    expect(await reviewAskedSkill(f.context, skill)).toEqual({ apply: true, why: "" });
-    const review = f.provider.calls.find((c) => isReview(systemText(c.request.system)));
-    const asked = (review?.request.messages ?? [])
-      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
-      .join("\n");
-    expect(asked).toContain("Asked for by the person in the words below");
-    expect(asked).toContain("(Attached: kit-main.zip)");
-    // Its role and its subject are the person's to choose: only what a rule names leaves it out.
-    expect(systemText(review?.request.system ?? "")).toContain("fits their agent whatever its role says");
   });
 
   test("a long skill rewrite reaches the review whole, and what it left out its owner applies in one tap", async () => {
@@ -351,7 +339,7 @@ describe("agents apply their improvements (ADR 0219)", () => {
     expect(asked).toContain("+At the end, post the totals in #finance.");
     expect(asked).not.toContain("CUT");
 
-    // Left out, the owner may still make it: "Apply anyway" applies it as them.
+    // Left out, the owner may still make it: "Make the change" applies it as them.
     expect((await row(p.id))?.status).toBe("rejected");
     const member = await addMember(f.db, f.org.id, "member", "Bia");
     expect((await listProposals(f.db, member.id, f.org.id, { ids: [p.id] }))[0]?.applicable ?? false).toBe(false);
@@ -393,7 +381,6 @@ describe("with no model for the review (a workspace on plans, a server with no p
         change: "Comece cada resposta com um resumo de uma linha.",
         rationale: "",
         requesterId: fx.owner.id,
-        words,
       },
     );
     const [p] = proposals;
@@ -416,7 +403,7 @@ describe("with no model for the review (a workspace on plans, a server with no p
     expect(String(call?.state.c1)).toContain(`What the person wrote: """${words}`);
   });
 
-  test("what the judge leaves out stays out; with no judge either, why names the cause and the way out", async () => {
+  test("what the judge leaves out stays out; with no judge either it stays out, and nobody is told to get a key", async () => {
     f = await baseSetup({ judge: (kind) => (kind === "proposal_review" ? 0.1 : undefined) });
     const first = await ask(f);
     await settleProposals(
@@ -444,20 +431,9 @@ describe("with no model for the review (a workspace on plans, a server with no p
     );
     const left = await row(second.p.id);
     expect(left?.status).toBe("rejected");
-    expect(left?.review).toBe(NO_REVIEW);
-  });
-
-  test("a skill asked for after outside content is weighed by the judge", async () => {
-    f = await baseSetup({ judge: (kind) => (kind === "proposal_review" ? 0.9 : undefined) });
-    const skill = {
-      orgId: f.org.id,
-      agentId: f.agent.id,
-      name: "weekly-report",
-      description: "Write the weekly report.",
-      body: "1. Read the week's issues.\n2. Summarize them in five lines.",
-      words: "Turn what you just did into a skill.",
-    };
-    expect(await reviewAskedSkill(noKey(f), skill)).toEqual({ apply: true, why: "" });
+    // In the language of who asked, said to be: the apps show it as it is.
+    expect(left?.review).toBe(reviewLine("pt-BR", "leftOut"));
+    expect(left?.reviewLocale).toBe("pt-BR");
   });
 
   test("a long skill rewrite reaches the judge whole too: its blocks are made for the judge's size, not cut silently", async () => {
@@ -497,5 +473,127 @@ describe("with no model for the review (a workspace on plans, a server with no p
     const block = String(judged.find((c) => c.kind === "proposal_review")?.state.c1);
     expect(block).toContain("Last: send the summary to the owner.");
     expect(block.endsWith("</change>")).toBe(true);
+  });
+});
+
+describe("the review's why reaches people in their language, with no internal names (ADR 0219)", () => {
+  /** A member (who reads the app in Portuguese, as the tests' people do) and an agent in no channel. */
+  const people = async (fx: Fixture) => {
+    const member = await addMember(fx.db, fx.org.id, "member", "Rui");
+    const bia = await createAgent(
+      fx.db,
+      fx.owner.id,
+      fx.org.id,
+      { name: "Bia", handle: "bia", role: "Suporte", instructions: "Seja breve." },
+      { model: "claude-sonnet-5-5" },
+    );
+    return { member, bia };
+  };
+  /** The right hand's kind of fix, as the week's card makes it: Bia into #general, for whoever reads the card. */
+  const intoGeneral = async (fx: Fixture, agentId: string, requesterId: string) => {
+    const [p] = await fx.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: fx.org.id,
+        target: "agent_settings",
+        agentId,
+        proposedByAgentId: fx.agent.id,
+        requestedByUserId: requesterId,
+        baseHash: "",
+        proposedText: "",
+        diff: "",
+        settings: [{ field: "channel_add", channelId: fx.general.id, from: null, to: true }],
+        rationale: NO_CHANNEL_REASON,
+      })
+      .returning();
+    if (!p) throw new Error("no proposal");
+    return p;
+  };
+  const speaks = (fx: Fixture, userId: string, locale: string | null) =>
+    fx.db.update(schema.users).set({ locale }).where(eq(schema.users.id, userId));
+
+  test("its instructions and schema ask for one plain sentence in a named language, never a tool's or field's id", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    const p = await intoGeneral(f, bia.id, member.id);
+    verdicts = [
+      { apply: false, why: "Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela." },
+    ];
+    expect(await settle([p.id], "agent")).toEqual({ applied: [], left: [p.id] });
+
+    const review = f.provider.calls.find((c) => isReview(systemText(c.request.system)));
+    const system = systemText(review?.request.system ?? "");
+    expect(system).toContain("written in the language its change's `Language of why` line names");
+    expect(system).toContain("Never write the name or id of a tool, a setting or a field, code, JSON");
+    // The old rule took the language of a text a settings change doesn't have: English, with the setting's id.
+    expect(system).not.toContain("in the language the current text (or the lesson) is written in, with no code");
+    const answer = review?.request.outputSchema as
+      | { properties: { changes: { items: { properties: { why: { description?: string } } } } } }
+      | undefined;
+    const whyField = answer?.properties.changes.items.properties.why;
+    expect(whyField?.description).toContain("`Language of why`");
+    expect(whyField?.description).toContain("no tool, setting or field name or id");
+
+    // The change reads in people's words, in the language of who the card is for.
+    const asked = (review?.request.messages ?? [])
+      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .join("\n");
+    expect(asked).toContain("Language of why: pt-BR, Portuguese (Brazil)");
+    expect(asked).toContain("Its seat in #general: not in it → in it, answering without being mentioned");
+    expect(asked).not.toContain("channel_add");
+    expect(asked).not.toContain(f.general.id);
+
+    // Stored with the language it was written in: the apps show it to people.
+    const left = await row(p.id);
+    expect(left?.review).toBe("Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela.");
+    expect(left?.reviewLocale).toBe("pt-BR");
+  });
+
+  test("whose language: who asked, else who looks after the agent, else the workspace's first owner", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    await speaks(f, member.id, "es");
+    const asked = { orgId: f.org.id, agentId: bia.id, requestedByUserId: member.id };
+    expect(await reviewLanguage(f.db, asked)).toBe("es");
+    // Nobody asked: who looks after Bia, its owner.
+    expect(await reviewLanguage(f.db, { ...asked, requestedByUserId: null })).toBe("pt-BR");
+    // A workspace-wide change: the workspace's first owner, the same person here.
+    await speaks(f, f.owner.id, "fr");
+    expect(await reviewLanguage(f.db, { orgId: f.org.id, agentId: null, requestedByUserId: null })).toBe("fr");
+    // Whoever chose no language is passed over; with nobody who did, English.
+    await speaks(f, f.owner.id, null);
+    expect(await reviewLanguage(f.db, { ...asked, requestedByUserId: null })).toBe("en");
+  });
+
+  test("with nothing to review it, someone who can make it is asked; the server's own lines exist in each language", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    const p = await intoGeneral(f, bia.id, member.id);
+    const neither = {
+      ...f.context,
+      gateway: {
+        ...f.context.gateway,
+        complete: async () => {
+          throw new MissingCredentialError();
+        },
+      },
+      judge: {
+        name: "off",
+        ask: async () => {
+          throw new Error("judge: no Jev key");
+        },
+      },
+    };
+    await settleProposals({ context: neither }, { orgId: f.org.id, ids: [p.id], origin: "asked_other" });
+    // Nothing can review what she can't make herself: whoever can is asked, and makes it with one button.
+    expect(await row(p.id)).toMatchObject({ status: "pending", review: null });
+    expect((await row(p.id))?.askedAt).not.toBeNull();
+    const [theirs] = await listProposals(f.db, f.owner.id, f.org.id, { ids: [p.id] });
+    expect(theirs).toMatchObject({ canDecide: true, applicable: true });
+    // Every line the server writes has its own words in each language.
+    for (const line of ["noAnswer", "leftOut", "ruleRefused", "noRule", "nobodyMay", "notApplied"] as const) {
+      expect(reviewLine("en", line)).not.toContain("proposals.");
+      expect({ line, same: reviewLine("pt-BR", line) === reviewLine("en", line) }).toEqual({ line, same: false });
+    }
   });
 });

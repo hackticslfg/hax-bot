@@ -35,6 +35,11 @@ describe("wiki home", () => {
     page("Rituais", { folder: "Processos" }),
   ];
 
+  test("no home or graph before the list has a page, even when the separately loaded graph has links", () => {
+    expect(wikiHome([])).toBeNull();
+    expect(wikiHome([], "Processos")).toBeNull();
+  });
+
   test("pinned, the top folders with every page under them, then the pages at the root", () => {
     const home = wikiHome(pages);
     expect(home?.pinned.map((p) => p.title)).toEqual(["Deploy"]);

@@ -26,6 +26,16 @@ export interface SnapshotStorage {
   readNow?(): string | null;
   write(value: string): Promise<void>;
   remove(): Promise<void>;
+  /**
+   * Optional per-conversation storage (tier 2): keeps each chat's messages, threads, consultations, and cards in its
+   * own key so cold start parses only the lightweight home shell (`read`/`readNow`) and each chat hydrates
+   * synchronously on demand (`hydrateChat`) in under a millisecond.
+   */
+  chats?: {
+    readNow(chat: string): string | null;
+    write(chat: string, value: string): Promise<void>;
+    remove(chat: string): Promise<void>;
+  };
 }
 
 /** Bump when a cached shape changes: older snapshots are ignored. */
@@ -55,6 +65,8 @@ export interface SnapshotOptions {
    * (`revalidateRestored`): a launch's first frames draw from the snapshot without a request for every list.
    */
   revalidate?: "all" | "stale";
+  /** Maximum conversations kept (defaults to `SNAPSHOT_CHATS`). Tier-2 storage can keep more at zero startup cost. */
+  maxChats?: number;
 }
 
 type IdleCallbacks = {
@@ -85,7 +97,31 @@ export interface SavedSnapshot {
   v: number;
   savedAt: number;
   owner: string;
+  /** Chat keys (`<orgId>/<channelId>`) stored individually in `storage.chats` (tier 2). */
+  chats?: string[];
   state: DehydratedState;
+}
+
+/** A single chat's tier-2 snapshot (`storage.chats`). */
+interface SavedChatSnapshot {
+  v: number;
+  savedAt: number;
+  owner: string;
+  state: DehydratedState;
+}
+
+function readChatSnapshot(raw: string | null, expectedOwner: string, now = Date.now()): SavedChatSnapshot | null {
+  if (!raw) return null;
+  let saved: SavedChatSnapshot;
+  try {
+    saved = JSON.parse(raw) as SavedChatSnapshot;
+  } catch {
+    return null;
+  }
+  if (!saved || saved.v !== SNAPSHOT_VERSION || saved.owner !== expectedOwner) return null;
+  if (!(now - saved.savedAt <= SNAPSHOT_MAX_AGE_MS)) return null;
+  if (!Array.isArray(saved.state?.queries)) return null;
+  return saved;
 }
 
 /**
@@ -115,7 +151,6 @@ export function readSnapshot(raw: string | null, now = Date.now()): SavedSnapsho
  */
 const ORG_LISTS = new Set([
   "channels",
-  "channel-categories",
   "dms",
   "agents",
   "members",
@@ -222,6 +257,7 @@ function trimmed(q: DehydratedState["queries"][number]): DehydratedState["querie
 export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, options: SnapshotOptions = {}) {
   const saveAfterMs = options.saveAfterMs ?? SAVE_DELAY_MS;
   const keepAges = options.revalidate === "stale";
+  const maxChats = options.maxChats ?? SNAPSHOT_CHATS;
   let owner: string | null = null;
   /** A save waiting for its time, then for a quiet moment (`whenIdle`). */
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -241,6 +277,16 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
   let written = new Map<string, { state: unknown; json: string }>();
   /** Restored with their own ages (`revalidate: "stale"`) and not fetched since: what `revalidateRestored` reads. */
   let restored = new Set<string>();
+  /** Whether `revalidateRestored` has already run for this session (late tier-2 hydrations revalidate on mount). */
+  let revalidated = false;
+  /** Most-recently-used chat keys (`<orgId>/<channelId>`) currently persisted in tier-2 `storage.chats`. */
+  let chatIndex: string[] = [];
+  /** Chats already hydrated (or checked and absent) in this session so repeated calls are O(1) no-ops. */
+  let hydratedChats = new Set<string>();
+  /** Last serialized query-hash signature per tier-2 chat so unchanged chats are never re-written to storage. */
+  let writtenChatKeys = new Map<string, string>();
+  /** Last written shell query-hash signature + index so a chat-only change doesn't rewrite the shell unnecessarily. */
+  let writtenShellKey = "";
 
   const currentOwner = () => qc.getQueryData<Me | null>(["me"])?.user.id ?? null;
 
@@ -251,19 +297,24 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
     idle = null;
   };
 
-  /** The snapshot as one string, turning into text only what changed since the last one. */
-  const serialize = (who: string): string => {
-    const picked = pickSnapshotQueries(qc.getQueryCache().getAll());
+  /** Turns `queries` into serialized JSON fragments, reusing cached JSON for any query whose `state` is unchanged. */
+  const serializeQueries = (
+    queries: Query[],
+    nextWritten: Map<string, { state: unknown; json: string }>,
+  ): { parts: string[]; dirty: boolean } => {
     const parts: string[] = [];
-    const next = new Map<string, { state: unknown; json: string }>();
+    const seen = new Set<string>();
     const changed = new Map<string, unknown>();
-    for (const q of picked) {
-      if (next.has(q.queryHash) || changed.has(q.queryHash)) continue;
+    for (const q of queries) {
+      if (seen.has(q.queryHash)) continue;
+      seen.add(q.queryHash);
       const last = written.get(q.queryHash);
       if (last && last.state === q.state) {
         parts.push(last.json);
-        next.set(q.queryHash, last);
-      } else changed.set(q.queryHash, q.state);
+        nextWritten.set(q.queryHash, last);
+      } else {
+        changed.set(q.queryHash, q.state);
+      }
     }
     if (changed.size > 0) {
       const state = dehydrate(qc, {
@@ -274,11 +325,96 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
       for (const q of state.queries) {
         const json = JSON.stringify(trimmed(q));
         parts.push(json);
-        next.set(q.queryHash, { state: changed.get(q.queryHash), json });
+        nextWritten.set(q.queryHash, { state: changed.get(q.queryHash), json });
       }
     }
+    return { parts, dirty: changed.size > 0 };
+  };
+
+  /** The monolithic snapshot as one string (used when `storage.chats` is not provided). */
+  const serialize = (who: string): string => {
+    const picked = pickSnapshotQueries(qc.getQueryCache().getAll(), maxChats);
+    const next = new Map<string, { state: unknown; json: string }>();
+    const { parts } = serializeQueries(picked, next);
     written = next;
     return `{"v":${SNAPSHOT_VERSION},"savedAt":${Date.now()},"owner":${JSON.stringify(who)},"state":{"mutations":[],"queries":[${parts.join(",")}]}}`;
+  };
+
+  const removeAllTier2 = async (chats: readonly string[]) => {
+    const store = storage.chats;
+    if (!store || chats.length === 0) return;
+    await Promise.all(chats.map((c) => store.remove(c).catch(() => {})));
+  };
+
+  const saveTiered = async (who: string) => {
+    const chatStore = storage.chats;
+    if (!chatStore) return;
+    const loaded = qc
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.status === "success" && q.state.data != null);
+    const shellQueries = loaded.filter((q) => isKept(q.queryKey));
+    const activeChats = loaded
+      .filter((q) => chatPart(q.queryKey)?.part === "messages")
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .slice(0, maxChats)
+      .map((q) => chatPart(q.queryKey)?.chat)
+      .filter((c): c is string => Boolean(c));
+    const activeSet = new Set(activeChats);
+    // Preserve un-hydrated on-disk chats behind active ones so launching without opening a chat never drops it.
+    const merged = [...activeChats, ...chatIndex.filter((c) => !activeSet.has(c))];
+    const keptChats = merged.slice(0, maxChats);
+    const evicted = merged.slice(maxChats);
+    const byChat = new Map<string, Query[]>();
+    for (const q of loaded) {
+      const part = chatPart(q.queryKey);
+      if (!part || !activeSet.has(part.chat)) continue;
+      let list = byChat.get(part.chat);
+      if (!list) {
+        list = [];
+        byChat.set(part.chat, list);
+      }
+      list.push(q);
+    }
+
+    const nextWritten = new Map<string, { state: unknown; json: string }>();
+    const now = Date.now();
+    const at = wipes;
+    const writes: Promise<void>[] = [];
+
+    for (const chat of activeChats) {
+      const group = byChat.get(chat);
+      if (!group || group.length === 0) continue;
+      const chatWithCards = [...group, ...cardQueries(loaded, group)];
+      const { parts, dirty: chatDirty } = serializeQueries(chatWithCards, nextWritten);
+      const signature = chatWithCards.map((q) => q.queryHash).join("\0");
+      if (chatDirty || writtenChatKeys.get(chat) !== signature) {
+        const text = `{"v":${SNAPSHOT_VERSION},"savedAt":${now},"owner":${JSON.stringify(who)},"state":{"mutations":[],"queries":[${parts.join(",")}]}}`;
+        writes.push(chatStore.write(chat, text).catch(() => {}));
+        writtenChatKeys.set(chat, signature);
+      }
+    }
+
+    const { parts: shellParts, dirty: shellDirty } = serializeQueries(shellQueries, nextWritten);
+    const shellSig = `${who}\0${keptChats.join(",")}\0${shellQueries.map((q) => q.queryHash).join("\0")}`;
+    if (shellDirty || writtenShellKey !== shellSig) {
+      const shellText = `{"v":${SNAPSHOT_VERSION},"savedAt":${now},"owner":${JSON.stringify(who)},"chats":${JSON.stringify(keptChats)},"state":{"mutations":[],"queries":[${shellParts.join(",")}]}}`;
+      writes.push(storage.write(shellText).catch(() => {}));
+      writtenShellKey = shellSig;
+    }
+
+    if (evicted.length > 0) {
+      for (const c of evicted) writtenChatKeys.delete(c);
+      writes.push(removeAllTier2(evicted));
+    }
+
+    written = nextWritten;
+    chatIndex = keptChats;
+    await Promise.all(writes);
+    if (wipes !== at) {
+      await storage.remove().catch(() => {});
+      await removeAllTier2(keptChats);
+    }
   };
 
   const save = async () => {
@@ -290,6 +426,7 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
     if (me.user.deletion) return wipe();
     const who = me.user.id;
     owner = who;
+    if (storage.chats) return saveTiered(who);
     const text = serialize(who);
     const at = wipes;
     await storage.write(text).catch(() => {});
@@ -307,30 +444,42 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
   };
 
   const wipe = async () => {
+    const prevChats = chatIndex;
     owner = null;
     wipes += 1;
     written = new Map();
+    writtenChatKeys = new Map();
+    writtenShellKey = "";
     restored = new Set();
+    revalidated = false;
+    chatIndex = [];
+    hydratedChats = new Set();
     cancel();
-    await storage.remove().catch(() => {});
+    await Promise.all([storage.remove().catch(() => {}), removeAllTier2(prevChats)]);
   };
 
-  /** Puts a saved snapshot in the cache, synchronously. */
-  const put = (snapshot: SavedSnapshot) => {
-    owner = snapshot.owner;
-    if (keepAges) {
+  /** Hydrates a state slice into `qc` with the configured revalidation semantics. */
+  const hydrateState = (state: DehydratedState, invalidateImmediately: boolean) => {
+    if (!invalidateImmediately) {
       // Each query keeps when it was fetched: its `staleTime` decides as it mounts, and `revalidateRestored` reads the
       // rest once the app is in view.
-      hydrate(qc, snapshot.state);
-      for (const q of snapshot.state.queries) restored.add(q.queryHash);
+      hydrate(qc, state);
+      for (const q of state.queries) restored.add(q.queryHash);
       return;
     }
     // Show what was saved right away, then revalidate every restored query against the server on mount regardless of
     // its `staleTime` (a change saved right before a reload, or elsewhere, must never sit behind a fresh snapshot).
     hydrate(qc, {
-      ...snapshot.state,
-      queries: snapshot.state.queries.map((q) => ({ ...q, state: { ...q.state, isInvalidated: true } })),
+      ...state,
+      queries: state.queries.map((q) => ({ ...q, state: { ...q.state, isInvalidated: true } })),
     });
+  };
+
+  /** Puts a saved snapshot in the cache, synchronously. */
+  const put = (snapshot: SavedSnapshot) => {
+    owner = snapshot.owner;
+    chatIndex = Array.isArray(snapshot.chats) ? [...snapshot.chats] : [];
+    hydrateState(snapshot.state, !keepAges);
   };
 
   return {
@@ -355,10 +504,37 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
     },
 
     /**
+     * Synchronously hydrates a single chat's tier-2 snapshot into the query cache (messages, threads, consultations,
+     * roster, and cards) in under a millisecond. Returns true if data was hydrated.
+     */
+    hydrateChat(orgId: string, channelId: string): boolean {
+      const chatStore = storage.chats;
+      if (!chatStore || !owner) return false;
+      const chat = `${orgId}/${channelId}`;
+      if (hydratedChats.has(chat)) return false;
+      hydratedChats.add(chat);
+      if (qc.getQueryData(["org", orgId, "channel", channelId, "messages"]) !== undefined) return false;
+      const raw = chatStore.readNow(chat);
+      const saved = readChatSnapshot(raw, owner);
+      if (!saved) {
+        if (raw) void chatStore.remove(chat).catch(() => {});
+        return false;
+      }
+      hydrateState(saved.state, !keepAges || revalidated);
+      return true;
+    },
+
+    /** Chat keys (`<orgId>/<channelId>`) known to be persisted in tier-2 storage, most recent first. */
+    storedChats(): string[] {
+      return [...chatIndex];
+    },
+
+    /**
      * Reads again what came from the snapshot and wasn't fetched since (`revalidate: "stale"`): what is on screen now,
      * the rest as it mounts. For once the app is in view: the launch drew from the snapshot without waiting on it.
      */
     revalidateRestored(): Promise<void> {
+      revalidated = true;
       const hashes = restored;
       restored = new Set();
       if (hashes.size === 0) return Promise.resolve();

@@ -113,3 +113,19 @@ by the runner, and no pending migration is reported complete merely because its 
 Without a network launcher, mark or retained isolated context, network-state persistence is skipped. Settings
 saves the account’s language before changing the local UI; the start page follows it through agent updates.
 Chrome itself keeps its previous OS language behavior.
+
+## The start page is the agent's own place
+
+The page is one `file://` file (ADR 0133) that shows the agent itself: its avatar as the apps draw it (the agent
+engine, bundled into `runner/assets/start/start.js.txt` by `bun run sync:start-page`), its name, two lines it says,
+the clock, and a pixel sky in its color with four times of day (morning, day, dusk, night) and no separate dark
+theme. A grey agent gets the blue sky. The address sites see sits in the bottom right corner, explained on hover.
+
+The `agents` frame already carried each agent's `look`; it gains an optional `accent`, the workspace's accent
+(ADR 0193), the color of an agent with none of its own. No protocol bump: an older runner drops the field, and
+without it, or without a look, the page shows the apps' default agent. A new name, look or accent sends the frame
+again, the runner rewrites the file, and an open tab shows it when it next becomes visible.
+
+Nothing is drawn between minutes: the sky is two still canvases drawn again only at a new time of day or size, and
+each minute moves the clock and blinks the agent once (never with reduced motion). The page looks at the time every
+30 seconds, as before, so a computer back from sleep soon shows the right sky. A hidden tab has no timer.

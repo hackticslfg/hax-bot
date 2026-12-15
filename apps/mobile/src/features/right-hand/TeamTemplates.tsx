@@ -63,8 +63,10 @@ export function TeamTemplatesScreen() {
       <GroupedFooter>
         {held ? t(modeKey(org, "teamPlan.templates.heldLead")) : t(modeKey(org, "teamPlan.templates.lead"), { name })}
       </GroupedFooter>
+      {/* The lead stands apart from the list it introduces, as a header does. */}
+      <Gap />
       {list.isPending ? <SkeletonList rows={3} /> : null}
-      {list.isError && !list.data ? <LoadFailed onRetry={() => void list.refetch()} /> : null}
+      {list.isError && !list.data ? <LoadFailed onRetry={() => void list.refetch()} size="page" /> : null}
       <GroupedList>
         {(list.data ?? []).map((x) => (
           <GroupedRow
@@ -89,7 +91,11 @@ export function TeamTemplatesScreen() {
             onPress={() => router.push({ pathname: "/team-template", params: { id: x.id } })}
           />
         ))}
-        {/* "None of these": back to writing what they do, where the list was opened. */}
+      </GroupedList>
+      <Gap />
+      {/* The other ways to start, each a row of one shape: "None of these" (back to writing what they do, where the
+          list was opened), then the ones that take this list's place, back from which is where it was opened. */}
+      <GroupedList>
         {held || !list.data ? null : (
           <GroupedRow
             icon="pen"
@@ -99,10 +105,6 @@ export function TeamTemplatesScreen() {
             onPress={() => goBack()}
           />
         )}
-      </GroupedList>
-      <Gap />
-      {/* The other ways to start take this list's place: back from them is where it was opened. */}
-      <GroupedList>
         <GroupedRow
           icon="out"
           label={t("teamPlan.templates.import")}
@@ -175,24 +177,23 @@ export function TeamTemplateScreen({ id }: { id: string }) {
       {list.isPending ? (
         <SkeletonList rows={3} />
       ) : list.isError && !list.data ? (
-        <LoadFailed onRetry={() => void list.refetch()} />
+        <LoadFailed onRetry={() => void list.refetch()} size="page" />
       ) : !chosen ? (
         // A template this server no longer offers (an old link): said, never an empty page.
         <EmptyState icon="agent" title={t("common.loadFailed")} />
       ) : (
         <>
           <GroupedFooter>{chosen.description}</GroupedFooter>
+          <Gap />
           {/* The team on the list's own surface, as its card draws it in the conversation. */}
           <GroupedList>
             <View style={styles.team}>
               <TeamRows plan={chosen.team} reviewer={name} personal={personal} />
             </View>
           </GroupedList>
-          <GroupedFooter>
-            {held
-              ? countsText(t, chosen.team, personal)
-              : `${countsText(t, chosen.team, personal)} · ${t(modeKey(org, "teamPlan.templates.tailor"))}`}
-          </GroupedFooter>
+          {/* The counts, then what comes after as a sentence of its own: one dot chain wrapped with a lone word. */}
+          <GroupedFooter>{countsText(t, chosen.team, personal)}</GroupedFooter>
+          {held ? null : <GroupedFooter>{t(modeKey(org, "teamPlan.templates.tailor"))}</GroupedFooter>}
           {refused ? (
             <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite" style={styles.refused}>
               {refused}

@@ -206,7 +206,6 @@ export function RolePeople({
                     gives && (
                       <Button
                         size="sm"
-                        variant="ghost"
                         disabled={set.isPending && set.variables?.userId === p.userId}
                         aria-label={t("rolesPage.removeOf", { person: p.name, name })}
                         onClick={() => (mine ? setSelf(true) : take(p))}
@@ -242,7 +241,7 @@ export function RolePeople({
         title={t("rolesPage.holders.selfTitle", { name })}
         description={t("rolesPage.holders.selfText", { name })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setSelf(false)}>{t("common.cancel")}</Button>
@@ -317,7 +316,7 @@ export function AddPeopleDialog({
       title={mail ? mailTitle(t, mail.lost) : title}
       description={mail ? undefined : description}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <Locked when={busy && !mail}>
         <DialogBody className="roles-add">

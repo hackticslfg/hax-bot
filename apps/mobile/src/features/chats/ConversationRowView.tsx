@@ -1,10 +1,25 @@
 import { usePrefetchConversation } from "@agenteschat/client";
+import { upperFirst } from "@agenteschat/client/lib/format";
 import { Link } from "expo-router";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { TAB_BADGE } from "@/lib/nav";
-import { Count, haptics, LIST_AVATAR, LIST_PREVIEW, LineIcon, ListRow, PixelOrbit, Tag, Text } from "@/ui";
+import { hydrateSavedChat } from "@/lib/snapshot";
+import {
+  Count,
+  haptics,
+  LIST_AVATAR,
+  LIST_PREVIEW,
+  LineIcon,
+  ListRow,
+  PressScale,
+  SCREEN_X,
+  Tag,
+  Text,
+  TOUCH,
+} from "@/ui";
+import { InSectionSheet } from "@/ui/inSectionSheet";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import type { RowAction } from "../channel-sectors/menus";
@@ -13,10 +28,12 @@ import { chatHref } from "../links/logic";
 import { AgentFace, Face } from "../shared/Face";
 import { GroupFace } from "../shared/GroupFace";
 import { useColors, useOrgId } from "../shared/hooks";
-import { ChannelTile } from "../shared/parts";
-import { StatusWord } from "../shared/StatusBadge";
+import { useMoreMembers } from "../shared/MoreMembers";
+import { ChannelTile, PickMark } from "../shared/parts";
+import { StatusWord } from "../shared/StatusWord";
 import type { ConversationRow } from "./logic";
 import type { AgentRowState } from "./now";
+import { chatPress, openChatRow, startChatPush } from "./push";
 import type { RowFacts } from "./rowFacts";
 import { chatOfRow, useChatOpener, useIsChosen } from "./split";
 import { useRowFacts } from "./useRows";
@@ -25,8 +42,6 @@ import { useRowFacts } from "./useRows";
 const AVATAR = LIST_AVATAR;
 /** The open conversation's row beside the list (ADR 0212): the ink this faint over the page, in both themes. */
 const CHOSEN_TINT = 0.08;
-/** The orbit before what an agent does: the preview line's own height, so it reads as a word of it. */
-const ORBIT = 16;
 
 export interface ConversationItemProps {
   row: ConversationRow;
@@ -34,9 +49,9 @@ export interface ConversationItemProps {
   facts: RowFacts;
   /** A hairline above (every row but the first). */
   divider?: boolean;
-  /** Its agent's face moves (the first rows only); further down it holds still. The orbit turns on every row. */
+  /** Its agent's face moves (the first rows only); further down it holds still. An aura turns on every row. */
   live?: boolean;
-  /** A row on the home: its menu (Fixar no topo, or Tirar do topo, a channel's Mover para…), given the row. */
+  /** A row on the home: its menu (Fixar no topo, or Tirar do topo, a channel's Mover para), given the row. */
   onHold?: (row: ConversationRow) => void;
   /** What the long press does, for screen readers. */
   holdLabel?: string;
@@ -50,21 +65,25 @@ export interface ConversationItemProps {
   onOpen?: () => void;
   /** The long press's actions for iOS's own menu under the preview (`onHold`'s sheet elsewhere). */
   holdActions?: (row: ConversationRow) => RowAction[];
+  /** A small pin before the time: one of Favoritos leading Recentes while their strip is hidden. */
+  pinned?: boolean;
+  /** "Selecionar": a press picks the row instead of opening it, its end says whether it is picked. */
+  onPick?: (row: ConversationRow) => void;
+  picked?: boolean;
 }
 
 /**
- * One conversation in the list, in the shared
- * `ListRow`: the agent's living body (moving while it works), a person's face, or the tile of a channel;
- * the name and the time; the last line ("Nome: …", one line, cut where it runs out: the conversation has the
- * rest, and the list stays one row per conversation). An agent's row says what matters instead
- * (`facts`): it waits on your ok (amber, "espera seu ok · PR #128"), it waits for its offline computer
- * (dozing, "Esperando o MacBook Air"), or what it is doing with the pixel orbit. Unread: bold name, darker time and preview, the count. Threads and missions
- * add a faint line with what and where ("Missão · #canal"): a mission shows its agent, its state
- * and items ("Esperando você · 4 de 9 itens") and what waits on you in it; a thread shows the face and the
- * line of its last reply. `live`: the agent's face moves (the first rows only; the orbit always turns). A DM's face
- * carries the presence badge (ADR 0084; no status emoji in the list); an agent with a line says it in place of its last
- * message. Drawn from plain values the screen worked out once (`facts`): memoized, it draws again only when its row or
- * its words change.
+ * One conversation in the list, in the shared `ListRow`: the agent's living body (moving while it works), a person's
+ * face, or the tile of a channel; the name and the time; the last line ("Nome: …", one line, cut where it runs out: the
+ * conversation has the rest, and the list stays one row per conversation). An agent's row says what matters instead
+ * (`facts`): it waits on your ok (amber, "espera seu ok · PR #128"), it waits for its offline computer (dozing,
+ * "Esperando o MacBook Air"), or what it is doing, its face in its aura. Unread: bold name, darker time and preview,
+ * the count. Threads and missions add a faint line with what and where ("Missão · #canal"): a mission shows its agent,
+ * its state and items ("Esperando você · 4 de 9 itens") and what waits on you in it; a thread shows the face and the
+ * line of its last reply, its worker's face while it works. `live`: the agent's face moves (the first rows only; an
+ * aura always turns). A DM's face carries the presence badge (ADR 0084; no status emoji in the list); an agent with a
+ * line says it in place of its last message. Drawn from plain values the screen worked out once (`facts`): memoized, it
+ * draws again only when its row or its words change.
  */
 export const ConversationItem = memo(function ConversationItem({
   row: r,
@@ -78,8 +97,11 @@ export const ConversationItem = memo(function ConversationItem({
   fresh = false,
   onOpen,
   holdActions,
+  pinned = false,
+  onPick,
+  picked = false,
 }: ConversationItemProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   // Beside the list (ADR 0212) the open conversation's row stays lit, and a press opens it there: nothing is pushed.
   // Conversas and Threads each light their own (the opener's split).
@@ -89,31 +111,38 @@ export const ConversationItem = memo(function ConversationItem({
   // An agent's role (its Função, "Ops") beside its name as a tag, as the web's lists show it: read once for the list
   // with the row's other facts, never by the row itself. The row's one badge: its status under it is words.
   const role = facts.role;
-  // At work, an agent's face wears the orbit (the web's lists' `OrbitGlyph`): the line's own small orbit goes.
-  const ringed = facts.face === "run" && (agentDm || (r.kind === "mission" && Boolean(r.mission)));
+  // At work, an agent's face wears its aura (`AgentFace` in "run", the web's lists' too), the one sign of work on a row
+  // (ADR 0084 §26): a DM's and a mission's agent, a thread's worker in its last reply's place, a channel's agents in
+  // its group's face, each its own.
+  const worker = r.kind === "thread" ? (facts.working[0] ?? null) : null;
   const leading =
     r.kind === "dm" ? (
       agentDm ? (
-        <AgentFace agentId={r.with.id} size={AVATAR} mode={facts.face} live={live} presence orbit={ringed} />
+        <AgentFace agentId={r.with.id} size={AVATAR} mode={facts.face} live={live} presence />
       ) : (
         <Face who={{ type: r.with.type, id: r.with.id }} size={AVATAR} live={false} presence />
       )
     ) : r.kind === "mission" && r.mission ? (
-      <AgentFace agentId={r.mission.agentId} size={AVATAR} mode={facts.face} live={live} orbit={ringed} />
+      <AgentFace agentId={r.mission.agentId} size={AVATAR} mode={facts.face} live={live} />
+    ) : worker ? (
+      <AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />
     ) : r.kind === "thread" || r.kind === "mission" ? (
       <Face who={r.face} size={AVATAR} live={live} />
     ) : r.kind === "channel" && r.face ? (
-      // A personal workspace's group conversation: its agents as its face (ADR 0159).
-      <GroupFace agentIds={r.face.agentIds} count={r.face.count} size={AVATAR} />
+      // Who is in it, agents first, in place of a # (ADR 0159, amendment of 2026-11-29).
+      <GroupFace
+        agentIds={r.face.agentIds}
+        personIds={r.face.personIds}
+        count={r.face.count}
+        size={AVATAR}
+        working={facts.working}
+      />
     ) : (
       <ChannelTile size={AVATAR} />
     );
   // A thread on a GIF or a sticker has no words of its own to title it (ADR 0091).
   const name = r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title || t("mobile.chat.thread");
-  // The orbit turns on every row at work, past the moving faces too: held on one frame it read as work that hung.
-  // It turns on the UI thread, in step with the others, and stops with the screen (`PixelOrbit`). None where the face
-  // already wears it.
-  const orbit = ringed ? null : <PixelOrbit color={facts.orbit} size={ORBIT} />;
+  const more = useMoreMembers(r.channelId, name, !onPick && r.kind === "channel" ? (r.face ?? null) : null);
   const l = facts.line;
   const line =
     l.kind === "state" && l.status ? (
@@ -123,9 +152,7 @@ export const ConversationItem = memo(function ConversationItem({
       </View>
     ) : l.kind === "state" ? (
       <View style={styles.work}>
-        {l.mark === "orbit" ? (
-          orbit
-        ) : l.mark === "wait" ? (
+        {l.mark === "wait" ? (
           <WaitMark size={8} still />
         ) : l.mark === "clock" ? (
           <LineIcon name="clock" size={15} color={c.faint} variant="small" text={LIST_PREVIEW} />
@@ -136,7 +163,8 @@ export const ConversationItem = memo(function ConversationItem({
             tone={l.strong ? "ink2" : "muted"}
             style={[LIST_PREVIEW, l.em ? styles.em : null, l.amber ? { color: c.amber } : null]}
           >
-            {l.word}
+            {/* It starts the line: its first letter up, as every status word that does ("Waiting for you"). */}
+            {upperFirst(l.word, i18n.language)}
           </Text>
           {l.rest}
         </Text>
@@ -148,9 +176,15 @@ export const ConversationItem = memo(function ConversationItem({
           {l.text}
         </Text>
       </View>
+    ) : l.kind === "call" ? (
+      <View style={styles.work}>
+        <LineIcon name="call" size={15} color={c.ok} variant="small" text={LIST_PREVIEW} />
+        <Text variant="small" tone="muted" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
+          {l.text}
+        </Text>
+      </View>
     ) : l.kind === "doing" ? (
       <View style={styles.work}>
-        {orbit}
         <Text variant="small" tone="ink2" numberOfLines={1} style={[LIST_PREVIEW, styles.em, styles.shrink]}>
           {l.text}
         </Text>
@@ -184,9 +218,11 @@ export const ConversationItem = memo(function ConversationItem({
     .filter(Boolean)
     .join(", ");
 
-  return (
+  const row = (
     <OpensConversation
       row={r}
+      label={a11y}
+      picking={Boolean(onPick)}
       onStart={onStart}
       onOpen={onOpen}
       onHold={onHold}
@@ -197,6 +233,7 @@ export const ConversationItem = memo(function ConversationItem({
         <ListRow
           onPress={press}
           onTouchStart={warm}
+          {...chatPress}
           {...hold}
           accessibilityRole="button"
           accessibilityLabel={a11y}
@@ -204,10 +241,20 @@ export const ConversationItem = memo(function ConversationItem({
           unread={r.unread > 0}
           opens={!opener}
           {...(chosen ? { background: withAlpha(c.ink, CHOSEN_TINT), accessibilityState: { selected: true } } : {})}
+          {...(onPick
+            ? {
+                onPress: () => onPick(r),
+                opens: false,
+                background: undefined,
+                accessibilityRole: "checkbox" as const,
+                accessibilityState: { checked: picked },
+              }
+            : {})}
           leading={leading}
           title={name}
           {...(role ? { titleAside: <Tag label={role} /> } : {})}
           time={meta ?? facts.time}
+          pinned={pinned}
           dot={fresh && badge === 0}
           over={
             // A closed thread isn't marked here: it goes to the end of its list, and screen readers hear it.
@@ -219,7 +266,9 @@ export const ConversationItem = memo(function ConversationItem({
           }
           sub={line}
           trailing={
-            badge > 0 ? (
+            onPick ? (
+              <PickMark on={picked} />
+            ) : badge > 0 ? (
               <Count
                 value={badge}
                 max={99}
@@ -231,6 +280,21 @@ export const ConversationItem = memo(function ConversationItem({
         />
       )}
     </OpensConversation>
+  );
+  if (!more) return row;
+  // The native iOS preview owns its trigger, including long presses. Give the count a sibling touch target
+  // and a separate screen-reader action so inspecting it never opens or marks the conversation as read.
+  return (
+    <View>
+      {row}
+      <PressScale
+        accessibilityRole="button"
+        accessibilityLabel={more.label}
+        onPress={more.open}
+        style={styles.moreTarget}
+        ripple={{ borderless: true }}
+      />
+    </View>
   );
 });
 
@@ -265,11 +329,13 @@ export interface HoldProps {
  * after the press delay, which left the read only a few milliseconds ahead of the screen; a finger that only starts a
  * scroll asks for one conversation once, and what is fresh isn't read again. iOS's own long press shows the
  * conversation itself in the system preview (tapping it opens it), with the row's actions (Pin to the top, a channel's
- * Move to…) in the system menu under it; an agent with no conversation yet peeks at its profile instead, with Talk
+ * Move to) in the system menu under it; an agent with no conversation yet peeks at its profile instead, with Talk
  * first, while a tap still starts the conversation. Elsewhere the long press is `onHold`'s sheet (`hold`).
  */
 export function OpensConversation({
   row: r,
+  label,
+  picking = false,
   onStart,
   onOpen,
   onHold,
@@ -278,6 +344,8 @@ export function OpensConversation({
   children,
 }: {
   row: ConversationRow;
+  label: string;
+  picking?: boolean;
   onStart?: ((agentId: string) => void) | undefined;
   onOpen?: (() => void) | undefined;
   onHold?: ((row: ConversationRow) => void) | undefined;
@@ -294,20 +362,31 @@ export function OpensConversation({
     ? chatHref(r.channelId, r.kind === "thread" || r.kind === "mission" ? r.threadId : null)
     : null;
   const open = () => {
+    if (r.channelId) hydrateSavedChat(orgId, r.channelId);
     onOpen?.();
     if (onStart && r.kind === "dm") onStart(r.with.id);
     else if (opener && r.channelId) {
       const chat = chatOfRow(r);
       if (chat) opener.open(chat);
-    } else if (href) router.push(href);
+    } else if (href) {
+      // Android opens here. On iOS the native preview below owns this tap and its fallback link.
+      if (Platform.OS === "android" && (r.kind === "dm" || r.kind === "channel"))
+        return openChatRow(r.channelId, () => router.push(href));
+      startChatPush(r.channelId);
+      router.push(href);
+    }
   };
   const prefetch = usePrefetchConversation(orgId);
   const warm = () => {
+    if (r.channelId) hydrateSavedChat(orgId, r.channelId);
     if (r.channelId) prefetch(r.channelId, r.kind === "thread" || r.kind === "mission" ? r.threadId : null);
   };
   const peekHref = starts && r.kind === "dm" ? (`/agent/${r.with.id}` as const) : href;
   // Beside the list (ADR 0212) the conversation opens next to it: no preview to peek at, the long press is the menu.
-  const peeks = Platform.OS === "ios" && peekHref !== null && !opener;
+  // Inside a section sheet (the iPhone's toolbar) it opens under the sheet, through the app's router: the link's own
+  // press and its preview would open it inside the sheet.
+  const inSheet = useContext(InSectionSheet);
+  const peeks = Platform.OS === "ios" && peekHref !== null && !opener && !inSheet;
   // The menu is felt as the hold takes, as the system's own long press is (iOS's preview gives its own).
   const hold: HoldProps =
     onHold && !peeks
@@ -324,30 +403,48 @@ export function OpensConversation({
         }
       : {};
   const item = (press: () => void) => children({ press, warm, hold });
-  if (!peeks || !peekHref) return item(open);
+  if (!peeks || !peekHref || picking) return item(open);
   const actions = holdActions?.(r) ?? [];
+  // The native preview swallows the trigger in the iOS accessibility tree. Make its whole row a single
+  // button, with the same name and actions. A thread picker keeps its own checkbox and never previews.
   return (
-    <Link href={peekHref} asChild>
-      <Link.Trigger>
-        {/* A conversation that starts keeps its own press; the link only serves its preview. */}
-        <RowTrigger row={item} onOpen={onOpen} own={starts ? open : undefined} />
-      </Link.Trigger>
-      <Link.Preview />
-      {starts || actions.length > 0 ? (
-        <Link.Menu>
-          {starts ? (
-            <Link.MenuAction icon="bubble.left" onPress={open}>
-              {t("mobile.agent.talk")}
-            </Link.MenuAction>
-          ) : null}
-          {actions.map((a) => (
-            <Link.MenuAction key={a.key} icon={a.symbol} onPress={a.run}>
-              {a.label}
-            </Link.MenuAction>
-          ))}
-        </Link.Menu>
-      ) : null}
-    </Link>
+    <View
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onAccessibilityTap={open}
+      accessibilityActions={actions.map(({ key, label }) => ({ name: key, label }))}
+      onAccessibilityAction={(e) => actions.find((a) => a.key === e.nativeEvent.actionName)?.run()}
+    >
+      <Link href={peekHref} asChild>
+        <Link.Trigger>
+          {/* A conversation that starts keeps its own press; the link only serves its preview. */}
+          <RowTrigger
+            row={item}
+            onOpen={onOpen}
+            own={starts ? open : undefined}
+            orgId={orgId}
+            channelId={r.channelId}
+            direct={r.kind === "dm" || r.kind === "channel"}
+          />
+        </Link.Trigger>
+        <Link.Preview />
+        {starts || actions.length > 0 ? (
+          <Link.Menu>
+            {starts ? (
+              <Link.MenuAction icon="bubble.left" onPress={open}>
+                {t("mobile.agent.talk")}
+              </Link.MenuAction>
+            ) : null}
+            {actions.map((a) => (
+              <Link.MenuAction key={a.key} icon={a.symbol} destructive={a.danger} onPress={a.run}>
+                {a.label}
+              </Link.MenuAction>
+            ))}
+          </Link.Menu>
+        ) : null}
+      </Link>
+    </View>
   );
 }
 
@@ -357,11 +454,17 @@ export function OpensConversation({
  */
 function RowTrigger({
   row,
+  orgId,
+  channelId,
+  direct,
   onOpen,
   own,
   onPress,
 }: {
   row: (press: () => void) => ReactNode;
+  orgId: string;
+  channelId: string;
+  direct: boolean;
   onOpen?: (() => void) | undefined;
   own?: (() => void) | undefined;
   onPress?: () => void;
@@ -369,13 +472,24 @@ function RowTrigger({
   return row(
     own ??
       (() => {
+        hydrateSavedChat(orgId, channelId);
         onOpen?.();
-        onPress?.();
+        if (!onPress) return;
+        if (direct) return openChatRow(channelId, onPress);
+        startChatPush(channelId);
+        onPress();
       }),
   );
 }
 
 const styles = StyleSheet.create({
+  moreTarget: {
+    position: "absolute",
+    start: SCREEN_X + (AVATAR - TOUCH) / 2,
+    top: AVATAR / 2,
+    width: TOUCH,
+    height: TOUCH,
+  },
   shrink: { flexShrink: 1 },
   work: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   em: { fontWeight: "500" },

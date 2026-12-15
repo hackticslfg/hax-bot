@@ -492,6 +492,52 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "resume asked but no thread stored: the new thread reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const root = tempDir("brain-codex-");
+    dirs.push(root);
+    const fake = path.join(root, "fake");
+    const ws = path.join(root, "ws");
+    const home = path.join(root, "home");
+    for (const d of [fake, ws, home]) mkdirSync(d, { recursive: true });
+    const bin = fakeCodex(fake);
+    const folder = await agentWorkspace(ws, AGENT);
+    const ctx = { folder, exec: true, runnerHome: home, codexVersion: () => "codex-cli 0.163.0", bin };
+    const req = {
+      runId: RUN,
+      kind: "codex" as const,
+      session: { id: SESSION, resume: true },
+      system: "You are Dev.",
+      prompt: "New messages since your last reply:\n\nUser: and now?",
+      promptFresh: "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?",
+      mcp: { token: "tok" },
+      agent: AGENT,
+    };
+    const signal = new AbortController().signal;
+    process.env.FAKE_DIR = fake;
+    try {
+      const events: CodexBrainEvent[] = [];
+      await handleCodexBrainTurn(ctx, req, { signal, emit: (e) => events.push(e) });
+      expect(readFileSync(path.join(fake, "prompt-0"), "utf8")).toBe(req.promptFresh);
+      expect(events[0]).toEqual({ type: "session_fresh" });
+      expect(parseBrainEvent(events[0])).toEqual({ type: "session_fresh" });
+      // The thread is stored now: the next turn resumes it with only what is new.
+      events.length = 0;
+      await handleCodexBrainTurn(
+        ctx,
+        { ...req, runId: RUN.replace(/1$/, "2") },
+        { signal, emit: (e) => events.push(e) },
+      );
+      expect(readFileSync(path.join(fake, "prompt-1"), "utf8")).toBe(req.prompt);
+      expect(events.some((e) => e.type === "session_fresh")).toBe(false);
+    } finally {
+      delete process.env.FAKE_DIR;
+    }
+  },
+  15_000,
+);
+
+test.skipIf(!posix)(
   "runs any Codex version, refuses a missing one without starting it; bad requests fail",
   async () => {
     const root = tempDir("brain-codex-");
@@ -858,6 +904,8 @@ test.skipIf(!posix)(
       };
       expect(reply.final.type === "error" ? reply.final.code : "done").not.toBe("not_found");
       expect(existsSync(path.join(folder, path.basename(folder)))).toBe(false);
+      // Timed as a Claude Code turn is, answered or not: `codex exec` is never a process already open.
+      expect(reply.final).toMatchObject({ timings: { warm: false } });
     } finally {
       delete process.env.FAKE_DIR;
     }

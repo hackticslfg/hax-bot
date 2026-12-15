@@ -38,8 +38,6 @@ const X_HEIGHT_AIM = /(?:^|;)\s*(?:translate|top|margin(?:-top)?|vertical-align)
 const PLACED_BY_HAND: Record<string, string> = {
   "packages/ui/src/styles/components.css .ac-menu__item .ac-icon":
     "menu items are one line (no wrapping) of 14px text on their own 20px line, which the 16px icon sits on",
-  "apps/web/src/components/import-flow.css .imp-row__mark":
-    "an import plan row's 18px check column centres on the row's 26px lead tile (.imp-row__lead), not on its text",
 };
 
 /** Where the opening tag that starts at `start` ends: braces are skipped, so an `=>` in an attribute doesn't end it. */
@@ -293,13 +291,20 @@ describe("a picture beside lines, a bubble beside a face, a row of actions", () 
     const css = await Bun.file(join(ROOT, "packages/ui/src/styles/components.css")).text();
     const pair =
       ".ac-acts > :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph):has(+ :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph)) {";
+    expect(css).toContain(`${pair}\n  margin-inline-end: calc(var(--space-2) - var(--ghost-plate));\n}`);
+    // A ghost toggle with words keeps its plate while on: beside an icon button or another toggle, plates 8 apart.
     expect(css).toContain(
-      `${pair}\n  margin-inline-end: calc(var(--space-2) - var(--ghost-plate) - var(--glyph-air, 0px));\n}`,
+      ".ac-acts > .ac-btn--ghost[aria-pressed]:has(+ :is(.ac-btn--ghost:is(.ac-btn--icon, [aria-pressed]), .ac-btn--glyph)),\n.ac-acts > :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph):has(+ .ac-btn--ghost[aria-pressed]) {\n  margin-inline-end: calc(var(--space-2) - var(--ghost-plate));\n}",
     );
+    // A glyph's plate is its whole box: after another icon button it reaches out by the plate alone, not its air too,
+    // which only its outer edges take. Wrapped to a line of its own it then reaches out less, never past the row.
+    const glyphAfter =
+      ".ac-acts > :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph) + .ac-btn--glyph {\n  margin-inline-start: calc(-1 * var(--ghost-plate));\n}";
+    expect(css).toContain(glyphAfter);
     // One rule for every pointer: no row where two icons' targets meet.
     expect(css).not.toContain("@media not (pointer: coarse) {\n  .ac-acts");
-    // Never by the second's start alone: on a line of its own it would stick out of the row.
-    expect(css).not.toMatch(/\.ac-acts > [^{]*\+ [^{]*\{\s*margin-inline-start/);
+    // Never by the second's start alone otherwise: on a line of its own it would stick out of the row.
+    expect(css.replace(glyphAfter, "")).not.toMatch(/\.ac-acts > [^{]*\+ [^{]*\{\s*margin-inline-start/);
   });
 
   test("the pixel marks in a line of text centre on its capitals, never on the x-height's middle", async () => {

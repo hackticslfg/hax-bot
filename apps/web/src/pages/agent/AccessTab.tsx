@@ -1,10 +1,11 @@
-import { useAgentAccess, useCatalog, useTakeConnectionOffAgent } from "@agenteschat/client";
+import { useAgentAccess, useAgentBrowserSettings, useCatalog, useTakeConnectionOffAgent } from "@agenteschat/client";
 import { type AccessResource, asksAt, LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
+import { runCodeNote } from "@agenteschat/client/lib/brain";
+import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can as orgCan } from "@agenteschat/client/lib/permissions";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Card, EmptyState, Icon, Menu, MenuItem, SearchField, Segmented, Toolbar } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,12 +17,14 @@ import {
   toolLabel,
   useConnectedById,
 } from "@/components/AccessLevels";
+import { AppStoreLink } from "@/components/app-store-context";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { LoadingLine } from "@/components/Loading";
 import { PersonalOf } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useFocusHome } from "@/hooks/useFocusHome";
+import { ownsOrManages } from "@/lib/agent-edit";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { ApprovalRulesCard } from "./ApprovalRulesCard";
@@ -31,11 +34,12 @@ import { DatabaseAccessCard } from "./DatabaseAccess";
 import { MailAccessCard } from "./MailAccess";
 import { ReadOnlyNote } from "./pieces";
 import { MergeReposBlock, ReposBlock } from "./Repos";
+import { ToolServersCard } from "./ToolServersCard";
 
 type AccessFilter = "all" | "on" | "ask";
 
 /**
- * Ferramentas e acesso: one level per connector and built-in area (the skills' own too). Saved with the save bar. What
+ * Aplicativos: one level per connector and built-in area (the skills' own too). Saved with the save bar. What
  * the agent knows has a tab of its own (`SkillsTab`). In a personal workspace (ADR 0159 §3) it comes
  * in two parts: `basic` (its apps and mailboxes, the "Can use" tab) and `advanced` (built-in areas, databases and
  * rules, in the Advanced tab); what it knows is its Skills tab there too. Connections: the team's, then the
@@ -55,12 +59,21 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
     ? (othersTree.data?.connectors ?? []).filter((c) => c.ownerUserId && c.ownerUserId !== me.user.id)
     : [];
   const items = useConnectedById();
+  // Its browser is on, but its computer has no Google Chrome: said on the browser's row, where it is turned on.
+  const browser = useAgentBrowserSettings(org.id, agent.id).data;
+  const noChromeOn =
+    browser?.chromeMissing && browser.machine
+      ? computerNameOf(t, org.name, browser.machine.name, isPersonal(org))
+      : null;
   const personalOf = (r: AccessResource) => Boolean(r.connectionId && items.get(r.connectionId)?.ownerUserId);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<AccessFilter>("all");
   const editable = can("levels");
   const level = (r: AccessResource) => draft.levels[r.id] ?? "none";
   const isGithub = (r: AccessResource) => r.kind === "connector" && r.connector === "github";
+  // Its CLI's own shell and files go with "Run code", its files alone with "Files only" (ADR 0252 addendum).
+  const shellNote = (r: AccessResource) =>
+    r.kind === "builtin" ? runCodeNote(t, r.area, agent.brain?.kind, level(r)) : null;
   const asksOf = (r: AccessResource) => asksAt(r, level(r)).map((x) => toolLabel(t, r, x));
   const needle = q.trim().toLowerCase();
   const shown = resources.filter((r) => {
@@ -86,10 +99,12 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
     const name = resourceName(t, r, items);
     const key = `levels:${r.id}`;
     const changed = Boolean(changeOf(key));
+    const note = shellNote(r);
     return (
       <LevelRow
         key={r.id}
         icon={<ResourceIcon resource={r} items={items} name={name} />}
+        area={r.area}
         name={name}
         hint={personalOf(r) ? t("connectors.personal.worksWhenAsked") : levelText(t, r, level(r), g)}
         asks={asksOf(r)}
@@ -105,9 +120,21 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
               <Icon name="lock" size={14} />
               <span>{t("vault.tab.personal")}</span>
             </span>
+          ) : r.kind === "builtin" && r.area === "browser" && noChromeOn && level(r) !== "none" ? (
+            <span className="level-row__owner ac-iconline">
+              <Icon name="alert" size={14} />
+              <span>{t("browser.chrome.notFound", { computer: noChromeOn })}</span>
+            </span>
           ) : undefined
         }
-        extra={changed ? <WasLine changeKey={key} /> : undefined}
+        extra={
+          note || changed ? (
+            <>
+              {note && <span>{note}</span>}
+              {changed && <WasLine changeKey={key} />}
+            </>
+          ) : undefined
+        }
         below={
           isGithub(r) && level(r) !== "none" ? (
             <>
@@ -229,14 +256,10 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                     empty
                   )}
                   {viewer === "admin" && !needle && !noConnectors && (
-                    <Link
-                      className="newag__addrow ac-iconline"
-                      to="/org/$orgId/settings/$section"
-                      params={{ orgId: org.id, section: "connectors" }}
-                    >
+                    <AppStoreLink className="newag__addrow ac-iconline">
                       <Icon name="plug" />
                       {t("newAgent.connectOther")}
-                    </Link>
+                    </AppStoreLink>
                   )}
                 </Card>
               )}
@@ -254,6 +277,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                   )}
                 </Card>
               )}
+              {advanced && !needle && filter === "all" && ownsOrManages(viewer) && <ToolServersCard agent={agent} />}
             </>
           )}
         </div>

@@ -1,92 +1,171 @@
 import type { Dashboard, HomeTile } from "@agenteschat/client";
-import { frozenBoard, useHomeBoard } from "@agenteschat/client";
-import { GroupHeading } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { frozenBoard, homeDashboardPicker, useHomeBoard, useSetHomeDashboard } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { Button, Icon, Select } from "@agenteschat/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useDefaultDashboardAction } from "@/components/dashboards/DefaultDashboard";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
+import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useOpenParam } from "@/lib/open-param";
-import { BoardActionsPill } from "./parts";
-import { BoardTile, type TileOrganize, WidgetBoard } from "./WidgetBoard";
+import { useToast } from "@/lib/toast";
+import { BoardActions } from "./parts";
+import { type MuralTile, WidgetBoard } from "./WidgetBoard";
 import { WidgetPanel } from "./WidgetPanel";
 import "./widgets.css";
 
-/** A fixed tile's content: its title, how many it holds, the action at its head's end, its rows. */
-export interface MuralTile {
-  title: string;
-  count: number;
-  action?: ReactNode;
-  body: ReactNode;
-  /** False when the body draws its own sky (the calm state): no horizon under it. */
-  horizon?: boolean;
-}
-
 /** Where Home's fixed tiles start, until the person's home board has come (ADR 0135 §9). */
 const DEFAULT_TILES: HomeTile[] = [
-  { key: "waiting", position: 0, w: 2, h: 1 },
-  { key: "working", position: 3, w: 2, h: 1 },
+  { key: "waiting", position: 0, w: 4, h: 3 },
+  { key: "working", position: 3, w: 4, h: 3 },
 ];
 
 /**
- * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you" and "Working now" are fixed tiles of the person's home
- * board, among their widgets, in its 4 columns. "Organize" drags and resizes; the header's "+" asks an agent for a
- * widget or pins a chart from the chat; a widget opens in its side panel (`?widget=<id>`). "See all" opens Dashboards.
- * With a board chosen for Início ("Use on Home", ADR 0135 §18) the head takes its title and its widgets follow the
- * fixed tiles; "+" and Organize change that board, when the person edits it.
+ * What Início's mural shows and who may change it (ADR 0135 §9, §18): the person's home board, or the board chosen for
+ * Início with the home's fixed tiles among its widgets; Organize, and the new widget's dialog. Início's page header
+ * holds its actions (`HomeMuralActions`), the mural its grid (`HomeMural`): one title on the page, the greeting.
  */
-export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting: MuralTile; working: MuralTile }) {
+export function useHomeMural(orgId: string) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const home = useHomeBoard(orgId);
-  const [arranging, setArranging] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [widgetId, setWidgetId] = useOpenParam("widget");
+  const [arrangingId, setArrangingId] = useState<string | null>(null);
+  // A live change to the workspace default must not move a widget draft to a different dashboard.
+  const [addingTo, setAddingTo] = useState<string | null | undefined>();
   const own = withTiles(frozenBoard(home.own ?? placeholder(orgId), org));
   const chosen = home.chosen && frozenBoard(home.chosen, org);
-  // While a chosen board loads, only the own home's fixed tiles; its widgets stay in "My Home".
-  const tilesBoard = home.chosenId ? { ...own, widgets: [] } : own;
   const ownEditable = own.canEdit;
-  const editable = chosen ? chosen.canEdit || ownEditable : ownEditable;
-  const title = home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home");
-  const count = home.chosenId ? (chosen?.widgets.length ?? 0) : own.widgets.length;
-  const tile = (it: MuralTile) => (organize: TileOrganize | null) => (
-    <BoardTile title={it.title} count={it.count} action={it.action} horizon={it.horizon} organize={organize}>
-      {it.body}
-    </BoardTile>
-  );
-  const fixed = {
-    tiles: { waiting: tile(waiting), working: tile(working) },
-    tileNames: { waiting: waiting.title, working: working.title },
+  return {
+    home,
+    own,
+    chosen,
+    ownEditable,
+    editable: !!home.board && ownEditable,
+    /** The region's name, for whoever reads it aloud: "My Home", or the chosen board's title. */
+    title: home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home"),
+    arranging: !!home.board && arrangingId === home.board.id,
+    setArranging: (arranging: boolean) => setArrangingId(arranging ? (home.board?.id ?? null) : null),
+    addingTo,
+    setAddingTo,
   };
+}
+
+export type HomeMuralState = ReturnType<typeof useHomeMural>;
+
+/** Switch in place. The full list (including New dashboard) stays reachable even on a workspace's first visit. */
+export function HomeMuralActions({ orgId, mural }: { orgId: string; mural: HomeMuralState }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const choose = useSetHomeDashboard(orgId);
+  const { list, chosenId } = mural.home;
+  const picker = list && list.dashboards.length > 0 ? homeDashboardPicker(t, list) : null;
+  const workspaceDefault = useDefaultDashboardAction(
+    list?.dashboards.find((b) => b.id === chosenId),
+    list,
+  );
+  return (
+    <>
+      {picker && (
+        <Select
+          size="sm"
+          align="end"
+          className="home-board-picker"
+          aria-label={t("dashboards.switch")}
+          disabled={choose.isPending}
+          value={picker.value}
+          renderValue={() => picker.title}
+          options={[
+            ...picker.options,
+            ...(workspaceDefault
+              ? [
+                  {
+                    value: "set-default",
+                    label: workspaceDefault.label,
+                    action: true,
+                    leading: <Icon name="globe" size={16} />,
+                  },
+                ]
+              : []),
+            {
+              value: "all",
+              label: t("dashboards.seeAllBoards"),
+              action: true,
+              leading: <Icon name="grid" size={16} />,
+            },
+          ]}
+          onValueChange={(value) => {
+            if (value === "all") {
+              void navigate({ to: "/org/$orgId/dashboards", params: { orgId } });
+              return;
+            }
+            if (value === "set-default") return workspaceDefault?.ask();
+            mural.setArranging(false);
+            choose.mutate(value === "home" ? null : value, {
+              onError: (error) => toast.show(errorText(t, error), "error"),
+            });
+          }}
+        />
+      )}
+      {workspaceDefault?.dialog}
+      {mural.editable && (
+        <BoardActions
+          arranging={mural.arranging}
+          onArrange={() => mural.setArranging(!mural.arranging)}
+          onAdd={!mural.chosen || mural.chosen.canEdit ? () => mural.setAddingTo(chosenId) : undefined}
+        />
+      )}
+      {!picker && (
+        <Button asChild size="sm">
+          <Link to="/org/$orgId/dashboards" params={{ orgId }}>
+            {t("dashboards.title")}
+          </Link>
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you" and "Working now" are fixed tiles of the person's home
+ * board, among their widgets, in its 4 columns, under no title of its own (the page's greeting is Início's one).
+ * "Organize" (in the page header) drags and resizes; "+ Widget" asks an agent for a widget or pins a chart from the
+ * chat; a widget opens in its side panel (`?widget=<id>`). With a board chosen for Início ("Use on Home", ADR 0135
+ * §18) its widgets follow the fixed tiles; "+" and Organize change that board, when the person edits it.
+ */
+export function HomeMural({
+  orgId,
+  mural,
+  waiting,
+  working,
+}: {
+  orgId: string;
+  mural: HomeMuralState;
+  waiting: MuralTile;
+  working: MuralTile;
+}) {
+  const { home, own, chosen, ownEditable, title, arranging, addingTo, setAddingTo } = mural;
+  const [widgetId, setWidgetId] = useOpenParam("widget");
+  // While a chosen board loads, only the own home's fixed tiles; its widgets stay in "My Home".
+  const tilesBoard = !home.board ? { ...own, widgets: [] } : own;
+  const tiles = { waiting, working };
   return (
     <section className="home-sec home-mural" aria-label={title}>
-      <GroupHeading
-        title={title}
-        count={count > 0 ? count : undefined}
-        aside={
-          <span className="home-sec__acts">
-            <Link className="home-sec__more" to="/org/$orgId/dashboards" params={{ orgId }}>
-              {t("dashboards.seeAll")}
-            </Link>
-            {editable && (
-              <BoardActionsPill
-                label={title}
-                arranging={arranging}
-                onArrange={() => setArranging((v) => !v)}
-                onAdd={!chosen || chosen.canEdit ? () => setAdding(true) : undefined}
-              />
-            )}
-          </span>
-        }
-      />
+      {home.error ? (
+        <ErrorState error={home.error} onRetry={() => void home.refetch()} />
+      ) : (
+        home.loading && <LoadingCards count={1} />
+      )}
       {/* One grid: the fixed tiles among the widgets of what Início shows, so either moves anywhere in it. */}
       {chosen ? (
         <WidgetBoard
+          key={chosen.id}
           orgId={orgId}
           board={chosen}
           arranging={arranging && (chosen.canEdit || ownEditable)}
-          {...fixed}
+          tiles={tiles}
           homeTiles={{ boardId: own.id, tiles: own.tiles }}
           onOpen={(id) => setWidgetId(id)}
         />
@@ -95,16 +174,16 @@ export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting:
           orgId={orgId}
           board={tilesBoard}
           arranging={arranging && ownEditable}
-          {...fixed}
+          tiles={tiles}
           onOpen={(id) => setWidgetId(id)}
         />
       )}
       <WidgetPanel orgId={orgId} widgetId={widgetId} onClose={() => setWidgetId(null)} />
       <NewWidgetDialog
         orgId={orgId}
-        open={adding}
-        onClose={() => setAdding(false)}
-        dashboardId={chosen ? chosen.id : null}
+        open={addingTo !== undefined}
+        onClose={() => setAddingTo(undefined)}
+        dashboardId={addingTo ?? null}
       />
     </section>
   );

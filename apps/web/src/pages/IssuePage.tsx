@@ -1,6 +1,5 @@
 import type { Actor, Issue, IssueActivity, IssuePatch, IssuePriority, WorkView } from "@agenteschat/client";
 import {
-  ApiError,
   keys,
   useChannels,
   useDms,
@@ -8,6 +7,7 @@ import {
   useIssueAction,
   useIssueActivity,
   useIssueColumns,
+  useIssues,
 } from "@agenteschat/client";
 import { canTalk } from "@agenteschat/client/lib/audience";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
@@ -20,16 +20,17 @@ import { handedFinished, issueEventText } from "@agenteschat/client/lib/issues";
 import { can } from "@agenteschat/client/lib/permissions";
 import { foldSteps, shownSteps } from "@agenteschat/client/lib/work";
 import {
-  Alert,
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   CriteriaPixels,
   codeAndBold,
   cx,
   DatePicker,
   DetailsDialog,
   DetailsSection,
+  EmptyState,
   Field,
   Icon,
   InlineName,
@@ -37,17 +38,17 @@ import {
   LimitLine,
   Locked,
   limitShown,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   overLimit,
   Popover,
   SavedNote,
+  SearchSelect,
   Select,
   TabPanel,
   Tabs,
   useAutoGrow,
-  WorkSweep,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -68,11 +69,12 @@ import {
   useIssueFileEntries,
   useIssueFilePaste,
 } from "@/components/IssueFiles";
+import { ErrorState } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
 import { IssueWhoSeesDialog, WhoSeesButton } from "@/components/WhoSees";
-import { useWikiLinkRenderer } from "@/components/WikiLinks";
+import { renderWikiLink } from "@/components/WikiLinks";
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
@@ -88,6 +90,7 @@ import {
   useColumnTitle,
   useStageName,
   useStepText,
+  withoutOwnNumber,
 } from "@/lib/issues";
 import { Markdown } from "@/lib/markdown";
 import { useOpenParam } from "@/lib/open-param";
@@ -108,7 +111,9 @@ export function IssuePage({ number }: { number: number }) {
   const [focus] = useOpenParam("m");
   const [talk, setTalk] = useState(Boolean(focus));
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
-  const i = issue.error instanceof ApiError && issue.error.status === 404 ? undefined : issue.data;
+  const status = (issue.error as { status?: number } | null)?.status;
+  const gone = status === 404 || status === 403;
+  const i = gone ? undefined : issue.data;
   const navigate = useNavigate();
   return (
     <IssueDeleteProvider onDeleted={() => void navigate({ to: "/org/$orgId/issues", params: { orgId: org.id } })}>
@@ -126,7 +131,14 @@ export function IssuePage({ number }: { number: number }) {
               </span>
             )}
           </div>
-          {issue.isError && <Alert>{t("issues.notFound")}</Alert>}
+          {gone ? (
+            // The back link above is its way out; a page in the error's red would say something broke.
+            <EmptyState size="page" icon="issues" title={t("issues.notFoundTitle")}>
+              {t("issues.notFound")}
+            </EmptyState>
+          ) : (
+            issue.isError && !i && <ErrorState error={issue.error} onRetry={() => void issue.refetch()} />
+          )}
           {i && <IssueDetails issue={i} variant="page" onConversation={() => setTalk(true)} />}
         </div>
         {talk && i && (
@@ -246,20 +258,7 @@ function IssueMore({ issue: i, onConversation }: { issue: Issue; onConversation:
   const navigate = useNavigate();
   const { ask, mayDelete } = useIssueDeleting();
   return (
-    <Menu
-      label={t("issues.moreOptions")}
-      align="end"
-      trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="more"
-          aria-label={t("issues.moreOptions")}
-          title={t("issues.moreOptions")}
-        />
-      }
-    >
+    <MoreMenu label={t("issues.moreOptions")}>
       <MenuItem icon="message" onSelect={onConversation}>
         {t("issues.conversation.button")}
       </MenuItem>
@@ -279,7 +278,7 @@ function IssueMore({ issue: i, onConversation }: { issue: Issue; onConversation:
           </MenuItem>
         </>
       )}
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -372,23 +371,27 @@ export function IssueDetails({
           {/* Handed work: the box above follows it step by step, asks and ends; the line would say it twice. */}
           {i.backgroundWork?.how !== "handed" && <IssueWorkBlock issue={i} />}
           {!i.assignees.some((a) => a.type === "agent") && isOpen(i) && <AskAgent issue={i} />}
-          <DetailsSection title={t("issues.description")}>
-            <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
-            {createdFiles.length > 0 && (
-              <div className="artifact-cards issue-description__files">
-                {createdFiles.map((f) => (
-                  <ArtifactCard key={f.id} artifact={{ id: f.id }} />
-                ))}
-              </div>
-            )}
-            {pending.length > 0 && (
-              <div className="issue-files__grid issue-description__pending">
-                {pending.map((f) => (
-                  <PendingTile key={f.key} file={f} onRemove={() => adding.remove(f.key)} />
-                ))}
-              </div>
-            )}
-          </DetailsSection>
+          <WaitingBox issue={i} />
+          {/* A closed task with no description and no files: no empty section on a record. */}
+          {(isOpen(i) || i.description || createdFiles.length > 0 || pending.length > 0) && (
+            <DetailsSection title={t("issues.description")}>
+              <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
+              {createdFiles.length > 0 && (
+                <div className="artifact-cards issue-description__files">
+                  {createdFiles.map((f) => (
+                    <ArtifactCard key={f.id} artifact={{ id: f.id }} />
+                  ))}
+                </div>
+              )}
+              {pending.length > 0 && (
+                <div className="issue-files__grid issue-description__pending">
+                  {pending.map((f) => (
+                    <PendingTile key={f.key} file={f} onRemove={() => adding.remove(f.key)} />
+                  ))}
+                </div>
+              )}
+            </DetailsSection>
+          )}
           <IssueCriteria issue={i} onSaved={flashSaved} />
           <IssueSubIssues issue={i} />
           <DetailsSection title={t("issues.conversation.button")}>
@@ -443,7 +446,6 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
   const { t } = useTranslation();
   const { org } = useOrg();
   const action = useIssueAction(org.id);
-  const wikiLink = useWikiLinkRenderer();
   const [draft, setDraft] = useState<string | null>(null);
   const sent = useSent<string>(i.description);
   const description = sent.pending ?? i.description;
@@ -493,7 +495,7 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
     <EditInPlace label={t("issues.edit.description")} onEdit={() => setDraft(description)}>
       {description ? (
         <div className="issue-description">
-          <Markdown source={description} variant="message" wikiLink={wikiLink} idRef={renderIdRef} />
+          <Markdown source={description} variant="message" wikiLink={renderWikiLink} idRef={renderIdRef} />
         </div>
       ) : (
         // With the files it was created with and no text, the files say it all; the pencil still opens the box.
@@ -524,6 +526,8 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
         return { id: c.id ?? `new-${k}`, text: c.text, done: kept?.done ?? false, doneBy: kept?.doneBy ?? null };
       })
     : i.criteria;
+  // A closed task with none: no empty section on a record.
+  if (!isOpen(i) && shown.length === 0) return null;
   const done = shown.filter((c) => c.done).length;
   const saveList = (list: { id?: string; text: string }[]) => {
     sent.send(list);
@@ -577,14 +581,8 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
               }}
               aria-label={t("issues.criteria")}
             />
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              icon="close"
-              aria-label={t("issues.form.removeCriterion")}
-              title={t("issues.form.removeCriterion")}
-              // Keeps the field focused, so leaving it doesn't save the row first.
+            <CloseButton
+              label={t("issues.form.removeCriterion")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => remove(c.id)}
             />
@@ -682,7 +680,6 @@ function WorkBox({ issue: i }: { issue: Issue }) {
   const qc = useQueryClient();
   const toast = useToast();
   const action = useIssueAction(org.id);
-  const color = useAssigneeColor();
   const stepText = useStepText();
   const stop = useMutation({
     mutationFn: (runId: string) => api.agents.cancelRun(org.id, runId),
@@ -696,7 +693,7 @@ function WorkBox({ issue: i }: { issue: Issue }) {
   const stalled = w.state === "stalled";
   const waiting = w.state === "waiting_approval" || w.state === "waiting_input";
   const when = relativeTime(t, i18n.language, w.since);
-  const steps = shownSteps(w.steps);
+  const steps = shownSteps(w.steps).map((s) => withoutOwnNumber(s, i.number));
   const last = steps.at(-1);
   const lines = foldSteps(steps, stepText);
   return (
@@ -774,7 +771,6 @@ function WorkBox({ issue: i }: { issue: Issue }) {
         )
       )}
       {handed?.question && w.state === "waiting_input" && <HandedAsk work={handed} />}
-      {!stalled && <WorkSweep color={color(i) ?? "sky"} waiting={waiting} />}
     </section>
   );
 }
@@ -847,15 +843,9 @@ function AskAgent({ issue }: { issue: Issue }) {
     );
   };
   const g = agentGrammar(agent.name);
+  // The buttons say it all: no box, no sentence about how an agent works.
   return (
     <section aria-label={t("issues.askSection")} className="issue-ask">
-      <div className="issue-ask__row ac-mediarow ac-mediarow--row">
-        <span className="ac-mediarow__face">{avatar({ type: "agent", id: agent.id }, "sm")}</span>
-        <span className="ac-mediarow__head">
-          <b>{t("issues.askTitle", { context: g.context, name: agent.name })}</b>
-        </span>
-        <span className="ac-mediarow__body small muted">{t("issues.askText", g)}</span>
-      </div>
       <div className="issue-ask__actions">
         <Locked when={action.isPending}>
           <Button variant="agent" icon="agent" size="sm" loading={action.isPending} onClick={() => ask(agent)}>
@@ -864,12 +854,115 @@ function AskAgent({ issue }: { issue: Issue }) {
           {others.slice(0, 3).map((a) => (
             <button key={a.id} type="button" className="issue-ask__other" onClick={() => ask(a)}>
               {avatar({ type: "agent", id: a.id }, "xs")}
-              {a.name}
+              {t("issues.askButton", { context: agentGrammar(a.name).context, name: a.name })}
             </button>
           ))}
         </Locked>
       </div>
     </section>
+  );
+}
+
+/**
+ * A task waiting on another ("Depois de") that nobody started yet: its first agent starts when that one is done, said
+ * with Começar agora and Tirar a ordem.
+ */
+function WaitingBox({ issue: i }: { issue: Issue }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const actors = useActors();
+  const action = useIssueAction(org.id);
+  const after = i.after;
+  const agent = i.assignees.find((a) => a.type === "agent");
+  if (!after || after.status === "done" || !agent || i.status !== "todo" || i.work || i.backgroundWork) return null;
+  const name = actors.name(agent);
+  const g = agentGrammar(name);
+  return (
+    <section aria-label={t("issues.after.label")} className="issue-ask">
+      <div className="issue-ask__row ac-mediarow ac-mediarow--row">
+        <span className="ac-mediarow__face">{actors.avatar(agent, "sm")}</span>
+        <span className="ac-mediarow__head">
+          <b>{t("issues.after.waits", { context: g.context, name, number: after.number })}</b>
+        </span>
+        <span className="ac-mediarow__body small muted">
+          <span>
+            <Link
+              to="/org/$orgId/issues/$number"
+              params={{ orgId: org.id, number: String(after.number) }}
+              className="ac-link"
+            >
+              #{after.number}
+              {after.title ? ` ${after.title}` : ""}
+            </Link>{" "}
+            · {t(`issues.statusLower.${after.status}`)}
+          </span>
+        </span>
+      </div>
+      <div className="issue-ask__actions">
+        <Locked when={action.isPending}>
+          <Button
+            variant="agent"
+            icon="agent"
+            size="sm"
+            loading={action.isPending}
+            onClick={() => action.mutate({ type: "ask", id: i.id, agentId: agent.id })}
+          >
+            {t("issues.after.startNow")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: null } })}
+          >
+            {t("issues.after.clear")}
+          </Button>
+        </Locked>
+      </div>
+    </section>
+  );
+}
+
+/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. */
+function AfterField({ issue: i }: { issue: Issue }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const action = useIssueAction(org.id);
+  const list = useIssues(org.id).data ?? [];
+  const label = t("issues.after.label");
+  const option = (x: { id: string; number: number; title: string | null; status: Issue["status"] }) => ({
+    value: x.id,
+    label: x.title ? `#${x.number} ${x.title}` : `#${x.number}`,
+    leading: <Icon name={STATUS_ICON[x.status]} size={16} />,
+  });
+  const options = () => [
+    ...(i.after ? [{ value: "", label: t("issues.after.clear"), leading: <Icon name="close" size={16} /> }] : []),
+    ...(i.after && !list.some((x) => x.id === i.after?.id) ? [option(i.after)] : []),
+    ...list.filter((x) => x.id !== i.id && (isOpen(x) || x.id === i.after?.id)).map(option),
+  ];
+  return (
+    <SearchSelect
+      className="ac-select--sm"
+      aria-label={label}
+      value={i.after?.id ?? ""}
+      onValueChange={(v) => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: v || null } })}
+      options={options}
+      renderValue={() => (
+        <span>
+          <span className="ac-select__lead" aria-hidden="true">
+            <Icon name="waiting" size={16} />
+          </span>
+          <span className="ac-select__text">
+            {i.after ? t("issues.after.value", { number: i.after.number }) : t("issues.after.placeholder")}
+          </span>
+        </span>
+      )}
+      labels={{
+        search: t("issues.after.search"),
+        searchPlaceholder: t("issues.after.search"),
+        noResults: t("issues.after.noResults"),
+        list: label,
+      }}
+    />
   );
 }
 
@@ -999,8 +1092,8 @@ function useWhoSeesShown(i: Issue) {
 
 /**
  * The task's fields as one strip under who made it, at every width: Projeto, Coluna, Responsável, Prioridade, Prazo and Quem
- * vê, each its icon or face and its value (its name on hover and to a screen reader), then after a hairline its pull
- * requests, labels and GitHub link. With no link yet, "GitHub" opens the field to paste one.
+ * vê, each its icon or face and its value (its name on hover and to a screen reader), then on a line of their own its
+ * pull requests, labels and GitHub link. With no link yet, "GitHub" opens the field to paste one.
  */
 function PropsLine({ issue: i }: { issue: Issue }) {
   const { t } = useTranslation();
@@ -1070,6 +1163,7 @@ function PropsLine({ issue: i }: { issue: Issue }) {
           }
         />,
       )}
+      {isOpen(i) || i.after ? prop(t("issues.after.label"), <AfterField issue={i} />) : null}
       {whoSees &&
         prop(
           t("whoSees.label"),
@@ -1132,16 +1226,7 @@ function GithubLink({ issue: i }: { issue: Issue }) {
           <GitHubMark />
           <span className="ac-chip__text">{githubLinkLabel(i.githubUrl)}</span>
         </a>
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("issues.github.remove")}
-          title={t("issues.github.remove")}
-          disabled={action.isPending}
-          onClick={() => save(null)}
-        />
+        <CloseButton label={t("issues.github.remove")} disabled={action.isPending} onClick={() => save(null)} />
       </span>
     );
   }

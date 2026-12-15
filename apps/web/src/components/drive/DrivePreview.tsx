@@ -2,14 +2,15 @@ import type { Artifact, ArtifactContent, ArtifactFileContent } from "@agentescha
 import { isLiveFileKind, useArtifact } from "@agenteschat/client";
 import { parsePatch, patchCounts } from "@agenteschat/client/lib/artifacts";
 import { previewKind } from "@agenteschat/client/lib/files";
-import { cx } from "@agenteschat/ui";
-import { useEffect, useState } from "react";
+import { cx, useNearScreen } from "@agenteschat/ui";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { FileAudio } from "@/components/artifacts/FileAudio";
 import { MAX_THUMB_BYTES, usePreviewUrl } from "@/components/artifacts/FileView";
 import { MermaidDiagram } from "@/components/artifacts/Mermaid";
 import { PdfCover } from "@/components/artifacts/PdfCover";
+import { VideoCover } from "@/components/artifacts/VideoCover";
 import { LiveCover } from "@/components/live/LiveCover";
 import { useOrg } from "@/components/org-context";
 
@@ -18,39 +19,17 @@ const TABLE_ROWS = 5;
 const TABLE_COLS = 4;
 const DIFF_LINES = 9;
 
-/**
- * Once the element has been on screen (or there's no IntersectionObserver),
- * true for good: cards load their content only when seen.
- */
-function useSeen<T extends Element>() {
-  const [el, setEl] = useState<T | null>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (!el || seen) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setSeen(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setSeen(true);
-      },
-      { rootMargin: "200px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [el, seen]);
-  return [setEl, seen] as const;
-}
+type PreviewSize = "xs" | "sm" | "md" | "lg";
 
 const extensionOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "").slice(0, 4).toUpperCase();
 
 /**
  * A real preview of a Drive item: the first
  * lines of a document, a mini table, the diff's first lines, the diagram,
- * a page's frame, an image's thumbnail, a PDF's sheet or the file's type.
+ * a page's frame, an image's thumbnail, a video's frame, a PDF's sheet or the file's type.
  * Scales with its box (container units). Neutral placeholder until loaded.
  * `player`: an audio file plays right here (only where the preview sits in no button of its own: the Drive's card).
+ * `xs`: a face's size (a side column's row), square, drawn as `sm` is.
  */
 export function DrivePreview({
   artifact,
@@ -58,11 +37,12 @@ export function DrivePreview({
   player = false,
 }: {
   artifact: Artifact;
-  size?: "sm" | "md" | "lg";
+  size?: PreviewSize;
   player?: boolean;
 }) {
   const { org } = useOrg();
-  const [ref, seen] = useSeen<HTMLDivElement>();
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useNearScreen(ref);
   // At its exact version: never stale, and shared by every card of that version. A live file's preview is its head's
   // (ADR 0196 §7), which changes between versions: the latest.
   const live = isLiveFileKind(artifact.kind);
@@ -98,7 +78,7 @@ function PreviewBody({
 }: {
   content: ArtifactContent;
   artifact: Artifact;
-  size: "sm" | "md" | "lg";
+  size: PreviewSize;
   /** Given: an audio file plays here, and this hears that it can't. */
   onAudioFailed?: () => void;
 }) {
@@ -159,7 +139,7 @@ function PreviewBody({
       );
     }
     case "diagram":
-      return size === "sm" ? (
+      return size === "sm" || size === "xs" ? (
         <span className="drive-pv__glyph drive-pv__glyph--diagram" />
       ) : (
         <div className="drive-pv__diagram">
@@ -174,21 +154,7 @@ function PreviewBody({
     case "block":
     case "poll":
     case "choices":
-      return (
-        <div className="drive-pv__sheet drive-pv__browser">
-          <span className="drive-pv__bar">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span className="drive-pv__hero">{artifact.title}</span>
-          <span className="drive-pv__blocks">
-            <i />
-            <i />
-            <i />
-          </span>
-        </div>
-      );
+      return <PageSketch title={artifact.title} />;
     case "file":
       return <FilePreview content={content} artifact={artifact} onAudioFailed={onAudioFailed} />;
     // Live files (ADR 0196 §7), documents too (ADR 0200): drawn from the preview the server keeps.
@@ -196,8 +162,27 @@ function PreviewBody({
     case "spreadsheet":
     case "slides":
     case "canvas":
-      return <LiveCover content={content} fileId={artifact.id} size={size} />;
+      return <LiveCover content={content} fileId={artifact.id} size={size === "xs" ? "sm" : size} />;
   }
+}
+
+/** A page drawn as a browser window with its title: an agent's page, a block, an HTML file. */
+function PageSketch({ title }: { title: string }) {
+  return (
+    <div className="drive-pv__sheet drive-pv__browser">
+      <span className="drive-pv__bar">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="drive-pv__hero">{title}</span>
+      <span className="drive-pv__blocks">
+        <i />
+        <i />
+        <i />
+      </span>
+    </div>
+  );
 }
 
 function FilePreview({
@@ -217,6 +202,13 @@ function FilePreview({
   const { url, failed } = usePreviewUrl(artifact.id, artifact.version, content.contentType, image);
   const ext = extensionOf(content.name) || t("drive.fileBadge");
   if (image && !failed) return url ? <img src={url} alt="" /> : null;
+  if (previewKind(content.contentType, content.name) === "page")
+    return (
+      <>
+        <PageSketch title={artifact.title} />
+        <span className="drive-pv__tag">{ext}</span>
+      </>
+    );
   if (kind === "pdf" || content.text !== undefined) {
     const lines =
       content.text
@@ -261,6 +253,10 @@ function FilePreview({
       <span className="drive-pv__ext">{ext}</span>
     </span>
   );
+  if (kind === "video")
+    return (
+      <VideoCover src={api.artifacts.fileUrl(org.id, artifact.id, { version: artifact.version })} fallback={glyph} />
+    );
   if (!onAudioFailed) return glyph;
   return (
     <>

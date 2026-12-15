@@ -7,7 +7,7 @@ import {
   parseDriveDrag,
 } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { keepWhole, newName, relativeTime } from "@agenteschat/client/lib/format";
 import {
   Button,
   Checkbox,
@@ -20,7 +20,7 @@ import {
   Icon,
   Input,
   Locked,
-  Menu,
+  MoreMenu,
   OptionList,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -108,17 +108,16 @@ function NameDialog({
   useEffect(() => {
     if (open) setName(initial);
   }, [open, initial]);
-  const empty = !name.trim();
+  const next = newName(name, initial);
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} width={420}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} size="sm">
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (empty || busy) return;
-          if (name.trim() === initial.trim()) return onClose();
+          if (!next || busy) return;
           setBusy(true);
-          void onSubmit(name.trim()).finally(() => setBusy(false));
+          void onSubmit(next).finally(() => setBusy(false));
         }}
       >
         <Locked when={busy}>
@@ -139,7 +138,7 @@ function NameDialog({
           <Button onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={empty} loading={busy}>
+          <Button type="submit" variant="primary" disabled={!next} loading={busy}>
             {submitLabel}
           </Button>
         </DialogFooter>
@@ -148,7 +147,7 @@ function NameDialog({
   );
 }
 
-/** "Mover para…": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
+/** "Mover para": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
 function MoveDialog({
   drag,
   from,
@@ -189,7 +188,7 @@ function MoveDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("drive.moveTitle", { count })}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -398,7 +397,7 @@ export function useFolderActions() {
         }
         description={t(one ? "drive.deleteFolderBody" : "drive.deleteItemsBody")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(null)} disabled={removing}>
@@ -514,15 +513,9 @@ function FolderMore({ folder, actions, may, onOpen }: Pick<FolderItemProps, "fol
   const { t } = useTranslation();
   const label = t("drive.folderMore", { name: folder.name });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={
-        <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} title={t("artifacts.moreShort")} />
-      }
-    >
+    <MoreMenu label={label} title={t("artifacts.moreShort")}>
       <MenuEntries entries={folderEntries(t, folder, actions, () => onOpen(folder.id), may)} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -580,8 +573,8 @@ export function FolderRow(props: FolderItemProps) {
           </button>
           <span className="drive-row__sub">
             <span className="drive-row__subtext">
-              {t("drive.folder")}
-              <span className="drive-row__mobile">{` · ${name} · ${when}`}</span>
+              {keepWhole(t("drive.folder"))}
+              <span className="drive-row__mobile">{[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}</span>
             </span>
           </span>
         </span>

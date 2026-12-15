@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "../testing/dom";
 import { canvasPage } from "../testing/frames";
 
@@ -8,6 +8,7 @@ import { cleanup, render } from "@testing-library/react";
 import {
   agentGradient,
   agentTones,
+  bootSky,
   EmptyState,
   EYE,
   glowTones,
@@ -17,6 +18,7 @@ import {
   pixelOf,
   redrawSkies,
   SKY_TONES,
+  type SkyFrame,
   SkyGlow,
   type SkyOptions,
   SPRITE,
@@ -26,7 +28,8 @@ import {
   startSky,
   watchSight,
 } from "../src";
-import { CLEAR_PX } from "../src/sky/engine";
+import * as sky from "../src/sky/engine";
+import { CLEAR_PX, SKY_FILL_MS } from "../src/sky/engine";
 import { type CalmZone, lightToward, opaque, placeSprite, riseColumn, spriteNear } from "../src/sky/math";
 
 afterEach(() => cleanup());
@@ -96,6 +99,29 @@ test("the pointer light follows at the same pace at any frame rate: 5% of the wa
 });
 
 describe("PixelSky", () => {
+  test("the loading sky samples time per frame, including after the options change", () => {
+    const engine = spyOn(sky, "startSky").mockImplementation(() => () => {});
+    try {
+      let elapsed = 0;
+      const view = render(<PixelSky options={() => bootSky(elapsed)} />);
+      const get = engine.mock.calls[0]?.[1] as () => SkyOptions;
+      const first = get();
+      const level = (options: SkyOptions) => options.base(0.5, 0.5, 1);
+      const atStart = level(first);
+      elapsed = SKY_FILL_MS;
+      expect(level(first)).toBe(atStart);
+      const full = level(get());
+      expect(full).toBeGreaterThan(atStart);
+      elapsed *= 2;
+      expect(level(get())).toBe(full);
+      view.rerender(<PixelSky options={() => bootSky(elapsed, true)} />);
+      expect(level(get())).toBeLessThan(full);
+      expect(engine).toHaveBeenCalledTimes(1);
+    } finally {
+      engine.mockRestore();
+    }
+  });
+
   test("a decorative canvas with nothing to read", () => {
     const { container } = render(
       <div>
@@ -202,6 +228,52 @@ describe("the sky's loop", () => {
     }
   });
 
+  test("what it draws over hears whether it holds still, to draw its own clock's things at one fixed moment", async () => {
+    for (const reduced of [true, false]) {
+      await new Promise((r) => setTimeout(r, 100));
+      const page = canvasPage({ width: 40, height: 40, reduced });
+      const seen: boolean[] = [];
+      const stop = startSky(page.canvas, () => ({ ...opts, after: (f) => void seen.push(f.still) }));
+      try {
+        page.frames(200);
+        expect(seen.length).toBeGreaterThan(0);
+        expect(new Set(seen)).toEqual(new Set([reduced]));
+      } finally {
+        stop();
+        page.frames(100);
+        page.close();
+      }
+    }
+  });
+
+  test("what it draws over hears where the pointer is, in its own pixels, and how long since it moved", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 300, height: 150, reduced: false });
+    const seen: NonNullable<SkyFrame["pointer"]>[] = [];
+    const stop = startSky(page.canvas, () => ({
+      palette: SKY_TONES,
+      pixel: 3,
+      base: () => 0.2,
+      after: (f) => {
+        if (f.pointer) seen.push(f.pointer);
+      },
+    }));
+    try {
+      page.frames(100);
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 150, clientY: 60 }));
+      page.frames(500);
+      const last = seen.at(-1);
+      expect(last?.x).toBe(50);
+      expect(last?.y).toBe(20);
+      expect(last?.idle).toBeGreaterThan(0.4);
+      expect(last?.idle).toBeLessThan(0.6);
+    } finally {
+      stop();
+      page.frames(100);
+      page.close();
+    }
+  });
+
   test("moving: about 30 frames a second while on screen, none and no loop off screen", async () => {
     const page = await skyPage(false);
     try {
@@ -239,6 +311,36 @@ describe("the sky's loop", () => {
     }
   });
 
+  test("with still: true and motion allowed: draws one frame and runs no 30fps loop", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 40, height: 40, reduced: false });
+    const stop = startSky(page.canvas, () => ({ ...opts, still: true }));
+    try {
+      expect(page.draws()).toBe(1);
+      page.frames(1000);
+      expect(page.draws()).toBe(1);
+      expect(page.pending()).toBe(0);
+    } finally {
+      stop();
+      page.frames(100);
+      page.close();
+    }
+  });
+
+  test("a new size draws at once, still or moving: the canvas it cleared is never painted blank until a next frame", async () => {
+    for (const reduced of [true, false]) {
+      const page = await skyPage(reduced);
+      try {
+        expect(page.image()?.w).toBe(10);
+        page.resize(80, 40);
+        expect(page.image()?.w).toBe(20);
+        expect(page.draws()).toBe(2);
+      } finally {
+        page.close();
+      }
+    }
+  });
+
   test("hidden and shown again before the observer called (a phone's width and back): on screen, so new options still draw", async () => {
     const page = await skyPage(true);
     try {
@@ -257,6 +359,25 @@ describe("the sky's loop", () => {
       page.frames(1000);
       expect(page.draws()).toBe(3);
     } finally {
+      page.close();
+    }
+  });
+
+  test("behind a full-screen menu: no motion, but asked again (a theme, redrawSkies), it draws that once", async () => {
+    const page = await skyPage(false);
+    const root = document.documentElement;
+    try {
+      page.frames(100);
+      root.dataset.menuOverlay = "";
+      page.frames(100);
+      const held = page.draws();
+      page.frames(1000);
+      expect(page.draws()).toBe(held);
+      redrawSkies();
+      page.frames(1000);
+      expect(page.draws()).toBe(held + 1);
+    } finally {
+      delete root.dataset.menuOverlay;
       page.close();
     }
   });
@@ -287,8 +408,11 @@ describe("the sky's loop", () => {
 });
 
 describe("pixel agents and what stands on the sky", () => {
-  /** A sky of 100×60 sky pixels (4 CSS pixels each) with a face on it at sky pixels 40–60 × 20–40. */
-  async function faceSky(reduced: boolean, extra: Partial<SkyOptions> = {}) {
+  /**
+   * A sky of 100×60 sky pixels (4 CSS pixels each) with a face on it at sky pixels 40–60 × 20–40, or words the agents
+   * pass behind there (`as`).
+   */
+  async function faceSky(reduced: boolean, extra: Partial<SkyOptions> = {}, as: "clear" | "behind" = "clear") {
     await new Promise((r) => setTimeout(r, 50));
     const page = canvasPage({ width: 400, height: 240, reduced });
     const face = document.createElement("span");
@@ -296,7 +420,7 @@ describe("pixel agents and what stands on the sky", () => {
       ({ x: 160, y: 80, left: 160, top: 80, right: 240, bottom: 160, width: 80, height: 80 }) as DOMRect;
     page.host.append(face);
     // Near ones only: solid, in a body color the field never takes, so every agent's pixels can be found.
-    const stop = startSky(page.canvas, () => ({ ...opts, sprites: 24, near: 1, clear: () => [face], ...extra }));
+    const stop = startSky(page.canvas, () => ({ ...opts, sprites: 24, near: 1, [as]: () => [face], ...extra }));
     return Object.assign(page, {
       done() {
         stop();
@@ -364,6 +488,30 @@ describe("pixel agents and what stands on the sky", () => {
     } finally {
       moving.done();
     }
+  });
+
+  test("words they pass behind: none drawn near them, standing or rising, and none kept off their columns", async () => {
+    const still = await faceSky(true, {}, "behind");
+    try {
+      expect(agentPixels(still).length).toBeGreaterThan(0);
+      expect(agentPixels(still).filter(nearFace)).toEqual([]);
+      // Whole ones only: never one cut by the words' edge.
+      expect(agentPixels(still).length % WHOLE).toBe(0);
+    } finally {
+      still.done();
+    }
+    const moving = await faceSky(false, {}, "behind");
+    let over = false;
+    try {
+      for (let i = 0; i < 300; i++) {
+        moving.frames(32);
+        expect(agentPixels(moving).filter(nearFace)).toEqual([]);
+        over ||= agentPixels(moving).some(([x]) => x >= 40 && x < 60);
+      }
+    } finally {
+      moving.done();
+    }
+    expect(over).toBe(true);
   });
 
   test("standing ones never touch: each figure is one agent, before and after the sky grows", async () => {
@@ -441,6 +589,57 @@ describe("pixel agents and what stands on the sky", () => {
     }
   });
 
+  /** A field that drifts with time: a sky's time shows in its pixels. */
+  const drift = { base: (u: number, _v: number, t: number) => (Math.sin(u * 9 + t) + 1) / 2, near: 0.5 };
+
+  test("with reduced motion a sky is the same picture on every load and at a new size, whatever else drew random numbers", async () => {
+    const load = async (others: number) => {
+      for (let i = 0; i < others; i++) Math.random();
+      const page = await faceSky(true, drift);
+      try {
+        const first = page.image()?.pixels;
+        for (let i = 0; i < others; i++) Math.random();
+        // Taller: room for more, placed from the sky's own numbers too.
+        page.resize(400, 320);
+        page.frames(200);
+        return [first, page.image()?.pixels];
+      } finally {
+        page.done();
+      }
+    };
+    const one = await load(3);
+    expect(one[0]?.length).toBe(100 * 60);
+    expect(one[1]?.length).toBe(100 * 80);
+    expect(await load(11)).toEqual(one);
+  });
+
+  test("still, a sky takes no number from Math.random; moving, it takes them as before and its field drifts", async () => {
+    const random = spyOn(Math, "random");
+    try {
+      const still = await faceSky(true, drift);
+      random.mockClear();
+      still.resize(400, 320);
+      redrawSkies();
+      still.frames(200);
+      expect(random).not.toHaveBeenCalled();
+      still.done();
+      random.mockClear();
+      random.mockImplementation(seeded(7));
+      const moving = await faceSky(false, drift);
+      try {
+        // Moving, every number comes from Math.random: a change in this count is a change in what a moving sky shows.
+        expect(random).toHaveBeenCalledTimes(904);
+        const before = moving.image()?.pixels;
+        moving.frames(500);
+        expect(moving.image()?.pixels).not.toEqual(before);
+      } finally {
+        moving.done();
+      }
+    } finally {
+      random.mockRestore();
+    }
+  });
+
   /** A seeded random, so a failure replays the same. */
   const seeded = (seed: number) => () => {
     seed = (seed * 16807) % 2147483647;
@@ -468,5 +667,90 @@ describe("pixel agents and what stands on the sky", () => {
     // A form above the horizon's ceiling (the sign-in page) leaves every column open.
     const xs = Array.from({ length: 200 }, () => riseColumn(rand, 100, 1, 20, [[30, -40, 70, 10]], 3));
     expect(xs.some((x) => x > 30 && x < 70)).toBe(true);
+  });
+});
+
+describe("words over the sky's top part", () => {
+  /** A sky of 100×60 sky pixels whose field is its height (the first tone at the top), and words ending at `bottom()`. */
+  function wordsSky(reduced: boolean, bottom: () => number) {
+    const page = canvasPage({ width: 400, height: 240, reduced });
+    const words = document.createElement("p");
+    words.getBoundingClientRect = () =>
+      ({
+        x: 100,
+        y: 40,
+        left: 100,
+        top: 40,
+        right: 300,
+        bottom: bottom(),
+        width: 200,
+        height: bottom() - 40,
+      }) as DOMRect;
+    page.host.append(words);
+    const stop = startSky(page.canvas, () => ({
+      palette: SKY_TONES,
+      base: (_u, v) => v,
+      light: 0,
+      under: () => words,
+    }));
+    return Object.assign(page, {
+      done() {
+        stop();
+        page.frames(100);
+        page.close();
+      },
+    });
+  }
+  const DEEPEST = pixelOf(SKY_TONES[0] as string);
+  /**
+   * Whether every row down to `row` is drawn in the first tone only, and the rise shows within two rows under it (its
+   * first tenth of a tone stays under most of the dither's thresholds).
+   */
+  const deepTo = (page: ReturnType<typeof wordsSky>, row: number) => {
+    const img = page.image();
+    const at = img?.pixels.findIndex((c) => c !== DEEPEST) ?? 0;
+    const rows = img && at >= 0 ? Math.floor(at / img.w) : 0;
+    return [rows > row, rows <= row + 3];
+  };
+
+  test("down to their last line the field keeps its value at the top; under them it makes its whole rise", () => {
+    const page = wordsSky(true, () => 120);
+    try {
+      // The words end at sky row 30, half way down.
+      expect(deepTo(page, 30)).toEqual([true, true]);
+      const last = page.image()?.pixels.slice(59 * 100) ?? [];
+      const light = [pixelOf(SKY_TONES[6] as string), pixelOf(SKY_TONES[7] as string)];
+      expect(last.length).toBe(100);
+      expect(last.every((c) => light.includes(c))).toBe(true);
+    } finally {
+      page.done();
+    }
+  });
+
+  test("words that grow move the rise down as the light follows the pointer, never a band at once; still, at once", () => {
+    let bottom = 120;
+    const moving = wordsSky(false, () => bottom);
+    try {
+      moving.frames(100);
+      expect(deepTo(moving, 30)).toEqual([true, true]);
+      // The words grow to sky row 45: one frame later the rise has only begun to move.
+      bottom = 180;
+      moving.frames(40);
+      expect(deepTo(moving, 30)).toEqual([true, true]);
+      moving.frames(3000);
+      expect(deepTo(moving, 45)).toEqual([true, true]);
+    } finally {
+      moving.done();
+    }
+    let end = 120;
+    const still = wordsSky(true, () => end);
+    try {
+      end = 180;
+      redrawSkies();
+      still.frames(100);
+      expect(deepTo(still, 45)).toEqual([true, true]);
+    } finally {
+      still.done();
+    }
   });
 });

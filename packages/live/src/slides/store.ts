@@ -231,8 +231,9 @@ export function cleanChart(value: unknown): SlideChart | undefined {
   };
   const subtitle = chartText(o.subtitle, 160);
   if (subtitle) chart.subtitle = subtitle;
-  const unit = chartText(o.unit, 8);
-  if (unit) chart.unit = unit;
+  // A longer unit is a word that cut short would misread ("downloads" as "download"): the chart goes without it.
+  const unit = chartText(o.unit, 9);
+  if (unit && unit.length <= 8) chart.unit = unit;
   if (type === "number") {
     if (typeof o.value !== "number" || !Number.isFinite(o.value)) return undefined;
     chart.value = o.value;
@@ -240,6 +241,12 @@ export function cleanChart(value: unknown): SlideChart | undefined {
     if (delta) chart.delta = delta;
   } else if (series.length === 0) {
     return undefined;
+  }
+  if (type === "bar") {
+    if (o.vertical === true) chart.vertical = true;
+    // A negative part has no place in a stack: those series sit side by side instead.
+    if (o.stacked === true && series.length > 1 && series.every((s) => s.values.every((v) => v >= 0)))
+      chart.stacked = true;
   }
   return chart;
 }

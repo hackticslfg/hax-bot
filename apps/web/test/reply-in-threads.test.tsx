@@ -5,9 +5,9 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { openChannelSettings, renderApp, screen, settle } from "./render";
 
-/** "Agentes respondem em threads" (ADR 0214): the switch in the channel's details, and the channel while they work. */
+/** "Agentes respondem" (ADR 0214): in the channel or in a thread, from the channel's details, and the channel while they work. */
 
 afterEach(() => cleanup());
 
@@ -27,23 +27,21 @@ const rowOf = (text: string) =>
     .queryAllByRole("article")
     .find((a) => a.textContent?.includes(text));
 
-test("the channel's details: a switch that saves replyInThreads", async () => {
+test("the channel's details: both choices on screen, 'No canal' or 'Numa thread', saving replyInThreads", async () => {
   const { state } = await open();
-  await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+  await openChannelSettings();
   await settle(3);
   const dialog = screen().getByRole("dialog", { name: "#eng" });
-  const toggle = within(dialog).getByRole("switch", { name: "Agentes respondem em threads" });
-  expect(toggle.getAttribute("aria-checked")).toBe("false");
-  await click(toggle);
+  const choice = (name: string) => within(dialog).getByRole("radio", { name });
+  expect(choice("No canal").getAttribute("aria-checked")).toBe("true");
+  expect(choice("Numa thread").getAttribute("aria-checked")).toBe("false");
+  await click(choice("Numa thread"));
   await settle(3);
   expect(state.calls.filter((c) => c.method === "chat.update").map((c) => c.args.at(-1))).toEqual([
     { replyInThreads: true },
   ]);
-  expect(
-    within(screen().getByRole("dialog", { name: /^#eng/ }))
-      .getByRole("switch", { name: "Agentes respondem em threads" })
-      .getAttribute("aria-checked"),
-  ).toBe("true");
+  const after = screen().getByRole("dialog", { name: /^#eng/ });
+  expect(within(after).getByRole("radio", { name: "Numa thread" }).getAttribute("aria-checked")).toBe("true");
 });
 
 test("an agent answering in the thread under a message: one line under it says so while it works", async () => {
@@ -136,6 +134,7 @@ const reloaded = (replyInThread: boolean) => {
 test("a reload in a channel that answers in the channel itself: no line says the agent replies in a thread", async () => {
   await open(reloaded(false));
   await settle(4);
+  expect(document.querySelector(".working-tail__face .ac-aura")).toBeTruthy();
   expect(
     screen()
       .queryAllByRole("button", { name: /respondendo na thread/ })
@@ -146,6 +145,7 @@ test("a reload in a channel that answers in the channel itself: no line says the
 test("a reload while a run answers in the thread under its message: the line is still there", async () => {
   await open(reloaded(true));
   await settle(4);
+  expect(document.querySelector(".working-tail__face .ac-aura")).toBeNull();
   expect(
     within(rowOf("o login está devolvendo 401") as HTMLElement).getByRole("button", {
       name: /Ada está respondendo na thread/,

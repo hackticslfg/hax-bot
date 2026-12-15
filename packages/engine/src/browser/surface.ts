@@ -8,6 +8,7 @@ import {
   type ScreenObservation,
   type ScreenSurface,
 } from "../screen";
+import { consentScript } from "./consent";
 
 /**
  * The agent's browser as a screen (ADR 0054): how a plan's actions become
@@ -79,6 +80,31 @@ const settledAgain: BrowserBatchCommand = {
   tolerate: true,
 };
 /**
+ * Settled again, then cookie walls accepted and, on a page just opened, pop-ups closed (`clearConsent`); its reply
+ * (`CLEARED`) says what it did. A click there may send the page elsewhere (Google's consent form): the load wait and
+ * the settle after it wait for that page (on a page that stayed, both return at once).
+ */
+const settledAndCleared = (interruptions: boolean): BrowserBatchCommand[] => [
+  {
+    command: "eval",
+    args: ["-b", b64(`(async () => { await ${settleScript(false)}; return ${consentScript({ interruptions })}; })()`)],
+    // The settle's 2 s, then at most three clicks, none started after 4 s, each waited on up to 3 s.
+    timeoutSeconds: 10,
+    tolerate: true,
+  },
+  loaded,
+  settledAgain,
+];
+/** Where `clearConsent`'s reply sits in `settledAndCleared`. */
+const CLEARED = 0;
+/** What `clearConsent` answered (`accepted a cookie banner`), as the runner relays an eval: under `data.result`. */
+const clearedOf = (r: BrowserReply | undefined): string | undefined => {
+  const v = r?.ok ? (typeof r.data === "string" ? r.data : (r.data as { result?: unknown } | null)?.result) : undefined;
+  return typeof v === "string" && v ? v : undefined;
+};
+/** What runs on a page `web_search` opens before it is read: what an `open` action waits for. */
+export const OPENED_PAGE: BrowserBatchCommand[] = [settle, loaded, ...settledAndCleared(true)];
+/**
  * The look after an action: the whole page, its text and the elements' refs. Not `-c`: on a page of
  * plain paragraphs the compact tree drops the text (measured: 3 lines of 290 on a long cart page).
  */
@@ -94,6 +120,14 @@ const clickAt = (at: { x: number; y: number }): BrowserBatchCommand[] => [
   { command: "mouse", args: ["down", "left"], timeoutSeconds: COMMAND_SECONDS },
   { command: "mouse", args: ["up", "left"], timeoutSeconds: COMMAND_SECONDS },
 ];
+
+/** Which way the wheel turns for each direction: `mouse wheel <dy> <dx>`. */
+const WHEEL: Record<"up" | "down" | "left" | "right", [number, number]> = {
+  up: [-1, 0],
+  down: [1, 0],
+  left: [0, -1],
+  right: [0, 1],
+};
 
 /** Selects what the focused field holds, so typing replaces it (a fill on a point). */
 const SELECT_FOCUSED = "document.activeElement && document.activeElement.select && document.activeElement.select()";
@@ -118,8 +152,15 @@ export function actionCommands(
       return [c("back")];
     case "press":
       return [c("press", action.key)];
-    case "scroll":
-      return [c("scroll", action.direction, String(action.pixels))];
+    case "scroll": {
+      if (!("at" in action)) return [c("scroll", action.direction, String(action.pixels))];
+      // `scroll` moves the window: a list that scrolls inside the page (a chat list) moves only under the wheel.
+      const [dy, dx] = WHEEL[action.direction];
+      const over = isPoint(action.at)
+        ? c("mouse", "move", px(action.at.x), px(action.at.y))
+        : c("hover", ref(action.at));
+      return [over, c("mouse", "wheel", String(dy * action.pixels), String(dx * action.pixels))];
+    }
     case "pause":
       return [{ command: "wait", args: [String(action.ms)], timeoutSeconds: Math.ceil(action.ms / 1000) + 5 }];
     case "click":
@@ -224,7 +265,8 @@ export function browserSurface(options: BrowserSurfaceOptions): ScreenSurface {
         }
       }
       const first = LATE.has(action.kind) ? settleLate : settle;
-      const all = wait ? [...commands, first, loaded, settledAgain, LOOK] : commands;
+      const after = [first, loaded];
+      const all = wait ? [...commands, ...after, ...settledAndCleared(action.kind === "open"), LOOK] : commands;
       const replies = await link.batch(all);
       // The action's own commands must all have gone through.
       for (let i = 0; i < commands.length; i++) {
@@ -236,10 +278,12 @@ export function browserSurface(options: BrowserSurfaceOptions): ScreenSurface {
       }
       if (vault) await vault.typed().catch(() => undefined);
       const last = wait ? replies[all.length - 1] : undefined;
+      const cleared = wait ? clearedOf(replies[commands.length + after.length + CLEARED]) : undefined;
       return {
         ok: true,
         observation: last?.ok ? seen(observationOf(last.data)) : null,
         ...(vault ? { typed: vault.label } : {}),
+        ...(cleared ? { cleared } : {}),
       };
     },
     capture: () => link.capture(),

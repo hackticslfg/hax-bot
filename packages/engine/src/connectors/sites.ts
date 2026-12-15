@@ -47,6 +47,8 @@ export const CONNECTOR_SITES: Record<string, readonly string[]> = {
   canva: ["canva.com"],
   gitlab: ["gitlab.com"],
   neon: ["console.neon.tech"],
+  planetscale: ["app.planetscale.com"],
+  elevenlabs: ["elevenlabs.io"],
   netlify: ["app.netlify.com"],
   vercel: ["vercel.com"],
   railway: ["railway.com"],

@@ -34,7 +34,6 @@ const inView = (view: HTMLElement, text: string) =>
   [...view.querySelectorAll("article")].filter((a) => a.textContent?.includes(text));
 const bar = () => screen().queryByRole("progressbar", { name: "Atualizando" });
 const panel = () => screen().getByRole("complementary", { name: "Thread" });
-const head = (view: HTMLElement) => view.querySelector(".thread-head__meta")?.textContent ?? "";
 
 /** The server's event, which reaches the app only where it listens to that channel. */
 const heard = (socket: FakeSocket, m: Message) =>
@@ -75,10 +74,9 @@ const subscribed = async (socket: FakeSocket, channelId = ENG_ID) => {
 };
 
 describe("a thread open, then the inbox, then back to the channel and the thread", () => {
-  test("a reply said while away: there, the thread's header counts it, and the bar ends", async () => {
+  test("a reply said while away: there, and the bar ends", async () => {
     const { socket, state, go } = await openApp(`/org/${ORG_ID}/c/${ENG_ID}`);
     await openPanel();
-    expect(head(panel())).not.toContain("1 resposta");
     await go("/org/$orgId/notifications");
     const m = message("r-away", "resposta da Ada enquanto fora");
     state.messages.push(m);
@@ -87,7 +85,6 @@ describe("a thread open, then the inbox, then back to the channel and the thread
     await subscribed(socket);
     const side = await openPanel();
     expect(inView(side, "resposta da Ada enquanto fora")).toHaveLength(1);
-    expect(head(side)).toContain("1 resposta");
     expect(bar()).toBeNull();
   });
 
@@ -166,7 +163,7 @@ describe("a conversation shown again", () => {
       return read(orgId, channelId, options);
     };
     const side = await openPanel();
-    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
     await settle(3);
     await openPanel();
     expect(channelReads).toEqual([]);

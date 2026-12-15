@@ -1,9 +1,10 @@
-import type { Widget, WidgetKind, WidgetWait } from "@agenteschat/client";
+import type { Widget, WidgetKind, WidgetStatus, WidgetWait } from "@agenteschat/client";
 import {
   useDesktopStatus,
   useWidgetLacksAi,
+  widgetCardStatus,
   widgetFailureText,
-  widgetNeedsAi,
+  widgetStepActivity,
   widgetWaitFix,
   widgetWaiting,
   widgetWaitText,
@@ -12,12 +13,13 @@ import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { maySetAgentAi, noAiLockedLine, planKeyIntent } from "@agenteschat/client/lib/no-ai";
-import { type AgentColor, Icon, PixelSpinner } from "@agenteschat/ui";
+import { Button, Icon, type WidgetWords } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import type { MouseEvent } from "react";
+import { type MouseEvent, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useAgentBrainOpener } from "@/components/agent-brain-opener";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { useOpenComputer } from "@/components/computer/open";
 import { useConnectAi } from "@/components/connect-ai-context";
@@ -34,9 +36,108 @@ export function useWidgetAgent(agentId: string) {
   return { agent, name: agent?.name ?? t("channel.unknownAgent"), color: colorOf(agent) };
 }
 
-/** The face of the agent who looks after a widget, at the start of its card's title (`WidgetCard`'s `face`). */
-export function WidgetFace({ agentId, name }: { agentId: string; name: string }) {
-  return <AgentAvatar agentId={agentId} name={name} size="xs" />;
+/** The words a few kinds draw with (`WidgetWords`): a funnel's "12% went on", the ends of the days' key. */
+export function useWidgetWords(): WidgetWords {
+  const { t } = useTranslation();
+  return useMemo(
+    () => ({
+      went: (pct: string) => t("widgets.kindWords.went", { pct }),
+      fewer: t("widgets.kindWords.fewer"),
+      more: t("widgets.kindWords.more"),
+    }),
+    [t],
+  );
+}
+
+/**
+ * What a widget's card shows of its agent and its state, on a board and in its panel alike (ADR 0135): the status it
+ * draws (an update asked now counts as updating), the agent's face and name for the foot, when its data was
+ * read, what the agent is doing while it works, after a failure the agent's word on it with the way out
+ * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`).
+ */
+export function useWidgetCardParts(
+  widget: Widget,
+  { now, resolving = false, onResolve }: { now: number; resolving?: boolean; onResolve?: (() => void) | undefined },
+) {
+  const { t, i18n } = useTranslation();
+  const { name, color } = useWidgetAgent(widget.agentId);
+  const words = useWidgetWords();
+  const waiting = resolving ? null : widgetWaiting(widget, now);
+  const shown = widgetCardStatus(widget, now);
+  // An update asked now: the card works at once (a failure's Resolve too).
+  const status: WidgetStatus = resolving && (shown === "ok" || shown === "failed") ? "updating" : shown;
+  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve });
+  return {
+    name,
+    color,
+    status,
+    agent: {
+      // At work on it (making or updating it), its face wears its aura.
+      face: (
+        <AgentAvatar
+          agentId={widget.agentId}
+          name={name}
+          size="xs"
+          framed
+          running={status === "building" || status === "updating"}
+        />
+      ),
+      peek: <AgentAvatar agentId={widget.agentId} name={name} size="sm" framed={false} />,
+      name,
+    },
+    when: widget.refreshedAt ? relativeTime(t, i18n.language, widget.refreshedAt, new Date(now)) : undefined,
+    step: widgetStepActivity(t, widget.step) ?? undefined,
+    working: { building: t("widgets.doing.building"), updating: t("widgets.doing.updating") },
+    words,
+    footer: waiting ? (
+      <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
+    ) : undefined,
+    failure,
+  };
+}
+
+/**
+ * A failed widget's word in its agent's balloon (ADR 0135 §22), short as the phone's: "I couldn't update this" (or
+ * that it needs an AI), never the reason's paragraph; the reason on hover (never built yet for the lack of an AI, that
+ * it builds by itself once there is one, `useBuildOnceAi`; with no way to connect one here, who can) and in the
+ * panel's history; beside the balloon, the way out: Connect while its agent has no AI (`useWidgetLacksAi`,
+ * `useWidgetAiWay`), never Resolve then; else Resolve (an update asked now) for whoever may. Undefined unless it
+ * failed (`failed`: not while a refresh waits or one was just asked).
+ */
+function useFailureSaid(
+  widget: Widget,
+  name: string,
+  { failed, onResolve }: { failed: boolean; onResolve?: (() => void) | undefined },
+): { line: string; detail: string; action?: ReactNode } | undefined {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const needsAi = useWidgetLacksAi(org.id, widget);
+  const shown = failed && widget.status === "failed";
+  const way = useWidgetAiWay(shown && needsAi ? widget.agentId : null, widget.failure?.detail ?? null);
+  if (!shown) return undefined;
+  const words = [failureText(t, widget.failure, name)];
+  if (needsAi && !widget.spec) words.push(t("widgets.needsAi.body", { name }));
+  if (way && "locked" in way) words.push(way.locked);
+  const line = t(needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");
+  const detail = words.join(" ");
+  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : onResolve;
+  if (!press) return { line, detail };
+  return {
+    line,
+    detail,
+    action: (
+      <button
+        type="button"
+        className="wg__resolve"
+        onClick={(e) => {
+          e.stopPropagation();
+          press();
+        }}
+      >
+        {needsAi ? t("noAi.action") : t("widgets.failure.resolve")}
+      </button>
+    ),
+  };
 }
 
 /** What a widget is called until its agent names it: its kind ("Number", "Bars"…), or "New widget" (ADR 0135). */
@@ -58,81 +159,57 @@ export function widgetTitle(t: TFunction, w: Pick<Widget, "title" | "prompt" | "
 /** Why a widget stopped updating, in the reader's words (`widgetFailureText`). */
 export const failureText = widgetFailureText;
 
-/** The words over a widget with no data yet: its agent building it, or waiting for an AI to build it with. */
-export const widgetBodyText = (t: TFunction, widget: Pick<Widget, "status" | "failure">, name: string) =>
-  widgetNeedsAi(widget) ? t("widgets.needsAi.body", { name }) : t("widgets.status.building", { name });
-
 /**
  * What a widget waiting for an AI offers the viewer (the board, its panel, its notice, New widget's test): Connect to
  * whoever may set its agent's AI (for the right hand the workspace's, which a build falls back to when the AI of
  * whoever made the widget can't think; on a plan that can't take it, `reason` a plan line, a key: `planKeyIntent`),
- * else who can. Nothing on a billing hold (an AI comes after the plan, which the hold's own banner says).
+ * else who can. Nothing on a billing hold (an AI comes after the plan, which the hold's own banner says). `overDialog`:
+ * asked inside a modal dialog (New widget), where the agent's panel can't open (it leaves the page inert behind it and
+ * the modal takes the clicks): Connect there, a dialog of its own stacked on top.
  */
 export function useWidgetAiWay(
   agentId: string | null | undefined,
   reason?: string | null,
+  { overDialog = false }: { overDialog?: boolean } = {},
 ): { connect: () => void } | { locked: string } | null {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const connect = useConnectAi();
+  const brainOf = useAgentBrainOpener();
   const held = usePlanHold() !== null;
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   if (!agent || !connect || held) return null;
+  // Who owns or manages it: its own "Who thinks", where an account or a key is added (the right hand: Connect).
+  const toBrain = overDialog ? null : brainOf(agent.id, "switch");
+  if (toBrain) return { connect: toBrain };
   if (maySetAgentAi(agent, me.user.id, org))
     return { connect: () => connect.open({ agentId: agent.id, ...planKeyIntent(agent, reason) }) };
-  const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name : null;
-  return { locked: noAiLockedLine(t, agent.name, owner) };
-}
-
-/** After the reason of a widget waiting for an AI: Connect, or who can connect it (`useWidgetAiWay`). */
-function NeedsAiWay({ agentId, reason }: { agentId: string; reason: string | null }) {
-  const { t } = useTranslation();
-  const way = useWidgetAiWay(agentId, reason);
-  if (!way) return null;
-  if (!("connect" in way)) return way.locked;
-  return (
-    <button
-      type="button"
-      className="wg__resolve"
-      onClick={(e) => {
-        e.stopPropagation();
-        way.connect();
-      }}
-    >
-      {t("noAi.action")}
-    </button>
-  );
+  return { locked: noAiLockedLine(t, agent, dir.ownerName(agent)) };
 }
 
 /**
- * A widget's footer on a board (ADR 0135): who looks after it, when it last updated and how often; while it is built
- * or updated, the agent at it, or what its run waits for, with Continue now on a pause near the limit (greyed for
- * anyone but Continuar agora's people) or what ends the wait sooner (`WaitFix`); failed, why, with Resolve (an update
- * asked now); waiting for an AI, why, with Connect or who can connect it (it builds by itself once one is there,
- * `useBuildOnceAi`); stopped for the lack of one, Connect while there is none, then Resolve (`useWidgetLacksAi`).
+ * A widget's foot in place of its agent's line (ADR 0135), when its run waits: what for, with Continue now on a pause
+ * near the limit (greyed for anyone but Continuar agora's people) or what ends the wait sooner (`WaitFix`). Nothing
+ * otherwise: the card's own foot says who and what, and a failure is its agent's word in its balloon
+ * (`useFailureSaid`).
  */
 export function WidgetFoot({
   widget,
   name,
-  color,
   now,
   onResolve,
   resolving = false,
 }: {
   widget: Widget;
   name: string;
-  color: AgentColor;
   now: number;
-  /** Resolve, or Continue now on a pause: an update asked now (only for whoever may). */
-  onResolve?: () => void;
+  /** Continue now on a pause: an update asked now (only for whoever may). */
+  onResolve?: (() => void) | undefined;
   /** An update asked now is on its way. */
   resolving?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const needsAi = useWidgetLacksAi(org.id, widget);
-  const schedule = t(`widgets.schedulesInline.${widget.schedule}`);
   const waiting = resolving ? null : widgetWaiting(widget, now);
   if (waiting)
     return (
@@ -165,61 +242,7 @@ export function WidgetFoot({
         </span>
       </span>
     );
-  if (widget.status === "building")
-    return (
-      <>
-        <PixelSpinner size={14} color={color} />
-        <span className="wg__when">
-          {name} <span className="wg__dot">·</span> {schedule}
-        </span>
-      </>
-    );
-  if (widget.status === "updating" || resolving)
-    return (
-      <>
-        <PixelSpinner size={14} color={color} />
-        <span className="wg__when">{t("widgets.status.updating", { name })}</span>
-      </>
-    );
-  if (widget.status === "failed") {
-    return (
-      <span className="wg__warn ac-iconline" role="status">
-        <Icon name={needsAi ? "plug" : "alert"} size={14} />
-        <span>
-          {failureText(t, widget.failure, name)}{" "}
-          {needsAi ? (
-            <NeedsAiWay agentId={widget.agentId} reason={widget.failure?.detail ?? null} />
-          ) : (
-            onResolve && (
-              <button
-                type="button"
-                className="wg__resolve"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onResolve();
-                }}
-              >
-                {t("widgets.failure.resolve")}
-              </button>
-            )
-          )}
-        </span>
-      </span>
-    );
-  }
-  // The agent's face leads the card's title (`WidgetCard`'s `face`): the footer only says who and when.
-  return (
-    <span className="wg__when">
-      <b>{name}</b>
-      {widget.refreshedAt && (
-        <>
-          {" "}
-          <span className="wg__dot">·</span> {relativeTime(t, i18n.language, widget.refreshedAt, new Date(now))}
-        </>
-      )}{" "}
-      <span className="wg__dot">·</span> {schedule}
-    </span>
-  );
+  return null;
 }
 
 /**
@@ -265,17 +288,14 @@ function WaitFix({ agentId, wait }: { agentId: string; wait: WidgetWait }) {
 }
 
 /**
- * A board's head controls as one pill (ADR 0135): "Organize" (pressed while organizing, then "Done") and "+ Widget"
- * side by side, a hairline between them. Home's mural and a board's page use it.
+ * A board's actions in a page header (ADR 0135), Início's or a board's: "Organize" (pressed while organizing, then
+ * "Done") and "+ Widget", the header's small buttons, as Share.
  */
-export function BoardActionsPill({
-  label,
+export function BoardActions({
   arranging,
   onArrange,
   onAdd,
 }: {
-  /** The group's name ("My Home", the board's title). */
-  label: string;
   arranging: boolean;
   /** Absent: no Organize (an empty board has nothing to move). */
   onArrange?: () => void;
@@ -284,20 +304,29 @@ export function BoardActionsPill({
 }) {
   const { t } = useTranslation();
   return (
-    // biome-ignore lint/a11y/useSemanticElements: two buttons that read as one control, not a fieldset
-    <span className="wb-pill" role="group" aria-label={label}>
+    <>
       {onArrange && (
-        <button type="button" aria-pressed={arranging} onClick={onArrange}>
-          <Icon name={arranging ? "check" : "grid"} size={16} />
+        <Button
+          size="sm"
+          variant={arranging ? "primary" : "default"}
+          icon={arranging ? "check" : "grid"}
+          aria-pressed={arranging}
+          onClick={onArrange}
+        >
           {arranging ? t("widgets.organize.done") : t("widgets.organize.start")}
-        </button>
+        </Button>
       )}
       {onAdd && (
-        <button type="button" aria-label={t("widgets.add.label")} title={t("widgets.add.label")} onClick={onAdd}>
-          <Icon name="plus" size={16} />
+        <Button
+          size="sm"
+          icon="plus"
+          aria-label={t("widgets.add.label")}
+          title={t("widgets.add.label")}
+          onClick={onAdd}
+        >
           {t("widgets.add.short")}
-        </button>
+        </Button>
       )}
-    </span>
+    </>
   );
 }

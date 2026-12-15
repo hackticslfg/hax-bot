@@ -3,7 +3,7 @@ import type { Database } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import type { MachineCaller, MachineStatus } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
-import { toolMachineId } from "../right-hand-seats";
+import { type RunRef, toolMachineId } from "../right-hand-seats";
 
 /** Why the agent's browser isn't usable, as a code (for the app) and a sentence (for the agent). */
 export type BrowserUnavailable =
@@ -23,6 +23,8 @@ export type AgentBrowserStatus =
       /** The runner's protocol (17 and later: batched commands and images, ADR 0054). */
       protocol: number;
       kind: MachineStatus["kind"];
+      /** It found no Google Chrome there, nor its own Chrome for Testing: each command fails saying so (ADR 0133). */
+      chromeMissing?: boolean;
     }
   | {
       available: false;
@@ -47,6 +49,8 @@ export async function agentBrowserStatus(
   agentId: string,
   /** In a mission's thread: the mission's computer (ADR 0029). */
   machineOverride?: string | null,
+  /** The call behind it: where the right hand's seat for it sits (`toolMachineId`). */
+  run?: RunRef,
 ): Promise<AgentBrowserStatus> {
   const none = (code: BrowserUnavailable, machineId: string | null = null, machineName: string | null = null) => ({
     available: false as const,
@@ -56,7 +60,7 @@ export async function agentBrowserStatus(
     detail: null,
   });
   const agent = await getAgentCached(db, orgId, agentId);
-  const machineId = machineOverride ?? (await toolMachineId(db, agent));
+  const machineId = machineOverride ?? (await toolMachineId(db, agent, run));
   if (!machineId || !hub) return none("no_machine");
   const status = await hub.status(machineId);
   if (!status || status.orgId !== orgId) return none("machine_removed", machineId);
@@ -74,6 +78,7 @@ export async function agentBrowserStatus(
     online: status.online,
     protocol: status.protocol,
     kind: status.kind,
+    ...(info.chromeMissing ? { chromeMissing: true } : {}),
   };
 }
 

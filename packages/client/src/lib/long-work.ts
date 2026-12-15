@@ -131,13 +131,13 @@ export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLin
     };
   const wait = w.state ? waits[w.state] : undefined;
   if (wait) return { ...base, tone: "waiting", text: say(wait), result: null };
-  const next = w.nextUpdateAt ? Date.parse(w.nextUpdateAt) - now.getTime() : null;
-  const parts = [say("work.line.working", { duration: workDuration(t, now.getTime() - since) })];
-  if (next !== null)
-    parts.push(
-      next > 60_000 ? say("work.line.next", { minutes: Math.round(next / 60_000) }) : say("work.line.nextSoon"),
-    );
-  return { ...base, tone: "working", text: parts.join(" · "), result: null };
+  // How long it has been at it, alone: when it says more next is its own cadence, nothing a person needs at a glance.
+  return {
+    ...base,
+    tone: "working",
+    text: say("work.line.working", { duration: workDuration(t, now.getTime() - since) }),
+    result: null,
+  };
 }
 
 /**
@@ -184,22 +184,39 @@ export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): Hande
 const handedWhy = (t: TFunction, w: Pick<WorkView, "errorCode">) =>
   w.errorCode === "run.no_ai" ? loose(t)("work.handed.noAi") : errorWords(t, w.errorCode);
 
-/** A reply's hand-off lines: one per work, but two or more that failed for one reason are one line, where the first was. */
-export type HandedRow = { kind: "one"; work: WorkView } | { kind: "failed"; works: WorkView[]; text: string };
+/**
+ * A reply's hand-off lines: one per work, but two or more that failed for one reason are one line, where the first
+ * was. A work right after done ones handed to the same agent is their line (`earlier`, oldest first): it says the
+ * newest, its dialog offers each. One that failed or was stopped keeps its own line.
+ */
+export type HandedRow =
+  | { kind: "one"; work: WorkView; earlier?: WorkView[] }
+  | { kind: "failed"; works: WorkView[]; text: string };
 
 export function handedRows(t: TFunction, works: readonly WorkView[]): HandedRow[] {
   const failed = new Map<string, WorkView[]>();
   for (const w of works) {
     if (w.status !== "failed") continue;
     const same = failed.get(w.errorCode ?? "");
+    // A second hand-off to the same agent keeps its own row.
+    if (same?.some((x) => x.agentId === w.agentId)) continue;
     if (same) same.push(w);
     else failed.set(w.errorCode ?? "", [w]);
   }
   const out: HandedRow[] = [];
   for (const w of works) {
     const same = w.status === "failed" ? failed.get(w.errorCode ?? "") : undefined;
-    if (!same || same.length < 2) out.push({ kind: "one", work: w });
-    else if (same[0] === w) {
+    if (!same || same.length < 2 || !same.includes(w)) {
+      const prev = out.at(-1);
+      if (
+        prev?.kind === "one" &&
+        prev.work.status === "done" &&
+        prev.work.agentId === w.agentId &&
+        prev.work.handedBy?.agentId === w.handedBy?.agentId
+      )
+        out[out.length - 1] = { kind: "one", work: w, earlier: [...(prev.earlier ?? []), prev.work] };
+      else out.push({ kind: "one", work: w });
+    } else if (same[0] === w) {
       const why = handedWhy(t, w);
       const count = same.length;
       const text = loose(t)(why ? "work.handed.failedGroupWhy" : "work.handed.failedGroup", { count, why });
@@ -238,12 +255,11 @@ export const workIsOver = (w: Pick<WorkView, "status">) =>
 
 /**
  * The anchor's words once the work is over: the promise of the next update goes, since the line under it now says how
- * it ended ("Terminou em 38 min"). The server's own anchor has a version without it; an agent's keeps all but a last
- * sentence that promises a time ("O próximo update deve sair em ~10 min.").
+ * it ended ("Finished in 38 min"). The server's own anchor never promised one; an agent's keeps all but a last sentence
+ * that promises a time ("Next update in ~10 min.").
  */
-export function workAnchorBody(t: TFunction, body: string, meta: Record<string, unknown> | undefined, w: WorkView) {
+export function workAnchorBody(body: string, w: WorkView) {
   if (!workIsOver(w)) return body;
-  if (meta?.bodyCode === "work_auto_moved") return loose(t)("chat.body.work_auto_movedOver", { defaultValue: body });
   const kept = body.replace(/(^|[.!?…]\s+)[^.!?…\n]*~\s?\d+\s?min[^.!?…\n]*[.!?…]?\s*$/i, "$1").trim();
   return kept || body;
 }

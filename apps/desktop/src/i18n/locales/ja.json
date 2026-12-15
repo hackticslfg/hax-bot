@@ -48,7 +48,13 @@
   },
   "windowTitle": {
     "welcome": "ようこそ",
-    "prefs": "環境設定"
+    "prefs": "環境設定",
+    "settings": "設定"
+  },
+  "windowButtons": {
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "元のサイズに戻す"
   },
   "background": {
     "title": "agentes.chatは実行中です",
@@ -67,6 +73,7 @@
     "soon": "近日公開",
     "less": "少なく",
     "more": "もっと",
+    "moreFor": "{{name}} のその他",
     "copy": "コピー",
     "copied": "コピーしました",
     "error": "問題が発生しました。もう一度お試しください。",
@@ -75,7 +82,6 @@
     "hours": "{{count}}時間"
   },
   "status": {
-    "connected": "接続済み",
     "connecting": "接続中",
     "offline": "オフライン",
     "paused": "一時停止中",
@@ -83,7 +89,6 @@
     "outdated": "更新が必要です",
     "starting": "起動中"
   },
-  "orgCount_other": "{{count}}個のワークスペース",
   "tray": {
     "browser": {
       "title": "ブラウザ内の{{agent}}",
@@ -122,26 +127,19 @@
     },
     "label": "agentes.chat",
     "now": "現在",
-    "seeAll": "すべて表示",
     "background": "バックグラウンド",
-    "nothingNow": "今は何もありません",
-    "waitingConnection": "接続を待っています",
     "calmTitle": "すべて落ち着いています",
     "calmBody": "エージェントは必要なときにこの{{device}}を使います。",
     "pausedEmptyTitle": "すべて保留中です",
     "pausedEmptyBody": "再開するまで、新しいことは始まりません。",
     "waiting_other": "{{count}}件があなたの対応待ち",
-    "nothingWaiting": "あなたの対応待ちはありません",
     "pause": "エージェントを一時停止",
     "pause1h": "1時間",
     "pauseTomorrow": "明日の午前9時まで",
     "pauseManual": "再開するまで",
-    "pauseAll": "すべてのワークスペース",
-    "pauseHint": "すでに実行中のものは通常どおり完了します。",
-    "pauseHintServer": "実行中のものは通常どおり終わります。サーバーは動き続けます。",
     "resume": "エージェントを再開",
     "open": "agentes.chatを開く",
-    "prefs": "環境設定…",
+    "thisMac": "この{{device}}の設定",
     "quit": "agentes.chatを終了",
     "pausedFor1h": "1時間一時停止中",
     "pausedTomorrow": "明日の午前9時まで一時停止中",
@@ -149,14 +147,16 @@
     "resumed": "エージェントが再開しました",
     "reconnect": "再接続",
     "reconnecting": "再接続中…",
-    "offlineTitle": "インターネットに接続されていません。再試行しています…",
+    "offlineTitle": "インターネットに接続されていません",
     "offlineBody": "すでに始まった作業はここで続き、接続が戻ると結果を送ります。",
-    "unreachable": "{{host}}に接続できません。再試行しています…",
+    "unreachable": "{{host}}に接続できません",
     "unreachableBody": "すでに始まった作業はここで続き、サーバーが戻ると結果を送ります。",
     "pausedUntil": "{{time}}まで一時停止中",
     "pausedUntilResume": "再開するまで一時停止中",
     "pausedBody": "どのワークスペースのエージェントも、この{{device}}で新しいことを始めません。",
-    "pausedSomeBody": "一時停止中: {{orgs}}。ほかのワークスペースのエージェントは作業を続けます。",
+    "pausedSomeUntil": "{{orgs}}: {{time}}まで一時停止中",
+    "pausedSomeUntilResume": "{{orgs}}: 再開するまで一時停止中",
+    "pausedOthersBody": "ほかのワークスペースのエージェントは作業を続けます。",
     "alsoWorksFor": "{{orgs}}の作業もしています",
     "otherWorkspaces_other": "ほかの{{count}}個のワークスペース",
     "resumeNow": "今すぐ再開",
@@ -169,6 +169,8 @@
     "refusedBody": "再接続すると、同じエージェントと権限で戻れます。",
     "reconnectMac": "この{{device}}を再接続",
     "incompatibleTitle": "アプリを再インストールしてください",
+    "appTooOldLine": "このアプリの新しいバージョンが必要です。",
+    "serverTooOldLine": "このアプリで使うには更新が必要です。",
     "incompatibleBody": "アプリの一部がほかの部分と一致しません。agentes.chatから最新バージョンをダウンロードしてください。",
     "requests": "リクエスト",
     "wantsFolder": "{{agent}}がフォルダを使いたがっています",
@@ -193,38 +195,150 @@
     "pickChoose": "フォルダを選択",
     "quitTitle": "agentes.chatを終了しますか？",
     "quitBody": "アプリを閉じている間、エージェントはこの{{device}}を使えません。すでに実行中のものは完了し、次にアプリを開いたときに結果を送ります。",
-    "quitHereBody": "この{{device}}でagentes.chatが停止します。再びアプリを開くまで、ここでも、あなたやチームメイトのスマートフォンからも、誰も使えません。",
-    "quitConfirm": "終了"
+    "quitHereBody": "この{{device}}でagentes.chatが全員に対して停止します。再びアプリを開くまで、あなたのスマートフォンからもチームからも使えません。",
+    "quitConfirm": "終了",
+    "needsYou_other": "{{count}}件があなたの対応待ち",
+    "thisDevice": "この{{device}}",
+    "settings": "この{{device}}の設定",
+    "essential": {
+      "turnOn": "オンにする",
+      "turnOnAgain": "もう一度オンにする",
+      "fix": "解決する",
+      "launchAtLogin": {
+        "title": "ログイン時にagentes.chatが開きません",
+        "body": "再起動のあと、アプリを開くまでエージェントはこの{{device}}を使えません。"
+      },
+      "notifications": {
+        "title": "macOSで通知がオフになっています",
+        "body": "エージェントがここであなたを必要としても気づけません。"
+      },
+      "screen": {
+        "body": "これがないと、エージェントは画面を見られません。"
+      },
+      "disk": {
+        "body": "フォルダごとにエージェントが止まって確認することがあります。"
+      },
+      "reach": {
+        "approve": {
+          "title": "Tailscaleがワンクリックを待っています",
+          "body": "Tailscaleの管理ページで許可すると、スマートフォンとチームがagentes.chatにアクセスできます。"
+        },
+        "down": {
+          "title": "この{{device}}でTailscaleが接続されていません",
+          "body": "スマートフォンとチームがagentes.chatにアクセスできません。"
+        },
+        "address": {
+          "title": "あなたのアドレスが今ここにつながっていません",
+          "body": "つながるまで、スマートフォンとチームはagentes.chatにアクセスできません。トンネルがオンになっているか確認してください。"
+        }
+      },
+      "backup": {
+        "off": {
+          "title": "夜間のバックアップがオフです",
+          "body": "オンにすると、agentes.chatが毎晩コピーを残します。"
+        },
+        "backup": {
+          "body": "今すぐバックアップして、今日の作業のコピーを残しましょう。"
+        },
+        "copy": {
+          "title": "昨夜のバックアップがコピー先に届きませんでした",
+          "body": "コピー先のフォルダが外れているか、いっぱいかもしれません。"
+        }
+      },
+      "autoUpdate": {
+        "title": "アップデートが自動でインストールされません",
+        "body": "オンにすると、この{{device}}は動き続けるバージョンのままになります。"
+      }
+    }
   },
   "first": {
     "addTitle": "ワークスペースを追加",
-    "addLead": "今あるワークスペースはそれぞれのログインのまま残ります。",
     "addCloud": "agentes.chatでワークスペースを作成",
     "addNew": "新しいワークスペースが必要ですか？",
-    "addNewLink": "作成する"
+    "addNewLink": "作成する",
+    "companyFlow": "サーバー上で",
+    "welcome": {
+      "title": "agentes.chatへようこそ",
+      "google": "Googleで続ける",
+      "apple": "Appleで続ける",
+      "email": "メールアドレスで続ける",
+      "others": "ほかの使い方",
+      "here": "この{{device}}で無料で動かす",
+      "company": "サーバーにサインイン",
+      "foundTailnet": "agentes.chatがあなたのネットワーク上にあります",
+      "foundHere": "この{{device}}でagentes.chatが動いています"
+    },
+    "run": {
+      "step": "この{{device}}で動かす · {{n}}/{{total}}",
+      "flow": "この{{device}}で動かす",
+      "ownerTitle": "オーナーは誰にしますか？",
+      "usage": "匿名の利用統計を送信する",
+      "whereTitle": "どこで使いますか？",
+      "everywhere": "この{{device}}、スマートフォン、チームで",
+      "hereOnly": "この{{device}}だけで",
+      "netTitle": "スマートフォンとチームはどうやってここに来ますか？",
+      "later": "あとで行う",
+      "changeAddress": "アドレスを変更",
+      "askLine": "開いたTailscaleのページで<b>Enable</b>をクリックしてください。",
+      "askOpen": "ページを開く",
+      "askSkip": "これなしで完了する",
+      "doneTitle": "完了です。スマートフォンでも使いましょう",
+      "phone1": "agentes.chatアプリをインストール",
+      "phone2": "Tailscaleをインストールして、同じアカウントでログイン",
+      "phone2Text": "どこからでも、スマートフォンをこの{{device}}につなぎます。",
+      "phone3": "カメラをコードに向ける",
+      "qrLabel": "スマートフォンでログインするためのQRコード",
+      "qrFailed": "コードを読み込めませんでした。",
+      "address": "あなたのアドレス: <b>{{address}}</b>",
+      "open": "agentes.chatを開く"
+    }
+  },
+  "reach": {
+    "label": "スマートフォンとチームがここに来る方法",
+    "tailscale": "Tailscaleを通じて",
+    "address": "自分のアドレスを通じて",
+    "checking": "この{{device}}のTailscaleを確認しています…",
+    "tailscaleOn": "この{{device}}でTailscaleが接続されています。",
+    "download": "Tailscaleをダウンロード",
+    "openApp": "Tailscaleを開いてログイン",
+    "tray": "時計の近くにあるアイコンからTailscaleを開いて、ログインしてください。",
+    "terminal": "ターミナルでTailscaleを接続してください:",
+    "waitNow": "Tailscaleを待っています…",
+    "addressLabel": "あなたのアドレス",
+    "pointAt": "つなぎ先",
+    "problem": {
+      "notHttps": "アドレスは https:// で始める必要があります",
+      "unreachable": "開けませんでした。トンネルがオンで、{{target}} につながっているか確認してください。",
+      "unreachablePlain": "開けませんでした。トンネルがオンで、この{{device}}につながっているか確認してください。",
+      "otherServer": "そのアドレスはこの{{device}}ではなく、別のサーバーにつながっています。",
+      "error": "エラーが返ってきました（{{status}}）。",
+      "errorPlain": "エラーが返ってきました。"
+    },
+    "reason": {
+      "address": "あなたのアドレスがここにつながっていません"
+    },
+    "stage": {
+      "checking": "あなたのアドレスを確認しています…",
+      "done": "準備完了: スマートフォンとチームが開けます。"
+    },
+    "line": {
+      "address": "実行中 · あなたのアドレスで",
+      "addressDown": "実行中 · あなたのアドレスが今ここにつながっていません"
+    }
   },
   "place": {
     "title": "ワークスペースをどこに置きますか？",
     "lead": "エージェントはワークスペースのある場所で働きます。あとから変えられます。",
     "recommended": "おすすめ",
     "cloud": "agentes.chatのクラウド",
-    "cloudText": "いつでもオン。運用はすべておまかせ。あなたは使うだけ。",
     "here": "この{{device}}",
-    "hereText": "アプリを開いている間、エージェントが働きます。",
     "box": "サーバーまたはVPS",
-    "boxText": "このアプリを閉じていても、いつもオン。インストールは一度だけ。",
-    "goCloud": "クラウドで続ける",
-    "goHere": "この{{device}}を準備する",
-    "goBox": "インストール方法を見る",
-    "haveOne": "すでにありますか？",
-    "haveOneLink": "アドレスでサインイン"
+    "goBox": "インストール方法を見る"
   },
   "install": {
     "title": "サーバーまたはVPSにインストール",
-    "lead": "一度だけの作業です。あとはこのアプリを閉じていても動き続けます。",
     "step1": "サーバーでターミナルを開き（またはSSHで接続し）、これを貼り付けます",
     "step2": "最後にリンクが表示されます。ここで開けば完了です。",
-    "noLink": "リンクがない場合",
     "someoneElse": "ほかの人がインストールしますか？",
     "copy": "手順をコピー",
     "copied": "手順をコピーしました",
@@ -234,25 +348,25 @@
     "title": "既存のワークスペースにサインイン",
     "lead": "サーバーのアドレスです。ブラウザで開くものと同じです。",
     "label": "サーバーのアドレス",
-    "placeholder": "agentes.yourteam.ts.net",
+    "placeholder": "agentes.example.com",
     "go": "サインイン",
     "checking": "確認中…",
     "found": "見つかりました",
     "looking": "サーバーを探しています…",
-    "foundTailnet": "チームのネットワーク上",
+    "foundTailnet": "あなたの Tailscale ネットワーク上",
     "foundHere": "ここでagentes.chatが動いています",
     "foundNoOwner": "オーナーのアカウント待ち",
     "use": "使う",
     "setUp": "設定する",
-    "noneFound": "サーバーが見つかりませんでした。",
+    "noneFound": "この{{device}}にもTailscaleネットワークにもサーバーが見つかりませんでした。",
+    "noneFoundHere": "この{{device}}にサーバーが見つかりませんでした。",
     "lookAgain": "もう一度探す",
     "tailnetOff": "この{{device}}のTailscaleがオフのため、Tailscaleネットワーク上のサーバーはここに表示されません。",
-    "addressHint": "httpsのアドレス、または.ts.netで終わるTailscaleのアドレスです。",
     "checkUpdates": "アップデートを確認",
     "noneYet": "まだありませんか？",
-    "invalid": "アドレスを確認してください（例: agentes.yourteam.ts.net）。",
+    "invalid": "アドレスを確認してください（例: agentes.example.com）。",
     "httpRefused": "{{host}}は安全な接続（https）を使っていません。httpsなしで使えるのはこの{{device}}上のサーバーだけです。httpsのアドレスかTailscaleのアドレスを使ってください。",
-    "noOwner": "{{host}}にはまだオーナーがいません。サーバーをインストールした人に、オーナーのアカウントを作るリンクが届いています。そのリンクをこの{{device}}かスマートフォンで開いてください。",
+    "noOwner": "{{host}}にはまだオーナーがいません。インストール時のリンクを、この{{device}}かスマートフォンで開いてください。",
     "unreachable": "{{host}}に接続できません。アドレスとサーバーが起動しているかを確認して、もう一度お試しください。",
     "unreachableTailnet": "Tailscaleネットワーク上の{{host}}に接続できません。この{{device}}でTailscaleを開いて接続し、もう一度お試しください。",
     "unreachableHere": "この{{device}}の{{host}}から応答がありません。ここでagentes.chatを起動してから、もう一度お試しください。",
@@ -263,42 +377,32 @@
   },
   "here": {
     "title": "この{{device}}を準備しましょう",
-    "how": "1分ほどで終わります。すべてここに、あなただけのもとに保存されます。",
     "again": "以前ここで動いていました。データは今も{{path}}にあります。",
-    "ownerNone": "アカウントが1つも残っていません。名前とメールアドレスを入れると、あなたが新しいオーナーになります。",
     "name": "あなたの名前",
     "nameNeeded": "名前を入力してください。",
     "email": "あなたのメールアドレス",
     "emailNeeded": "メールアドレスを入力してください（例: ana@example.com）。",
     "reach": "スマートフォンやチームメイトからアクセスする",
-    "reachText": "Tailscaleはあなたのデバイス用のプライベートネットワークです。あなたのスマートフォンと招待した人だけが参加でき、ほかの誰もagentes.chatにアクセスできません。",
-    "reachOff": "Tailscaleが接続されていません。",
-    "reachOffTerminal": "Tailscaleが接続されていません。ターミナルで接続してください:",
-    "reachTray": "Tailscaleが接続されていません。時計の横のアイコンから接続してください。",
-    "reachMissing": "Tailscale（無料）が必要です。",
-    "reachChecking": "Tailscaleが接続されているか確認しています…",
+    "reachText": "あなたのデバイス用の無料のプライベートネットワークであるTailscale、またはあなた自身のアドレスを通じて、スマートフォンや招待した人がどこからでもagentes.chatを開けます。",
     "reachStage": {
       "sharing": "Tailscaleに共有を依頼しています…",
       "approve": "TailscaleがネットワークでのHTTPSの有効化を求めています。Tailscaleのページで有効にしてください。残りは自動で進みます。",
-      "restarting": "新しいアドレスでagentes.chatを再起動しています…",
-      "signingIn": "新しいアドレスで再ログインしています…"
+      "restarting": "新しいアドレスでagentes.chatを再起動しています…"
     },
     "approveOpen": "Tailscaleのページを開く",
     "approveStop": "待つのをやめる",
     "openTailscale": "Tailscaleを開く",
-    "getTailscale": "Tailscaleを入手",
     "usage": "匿名の利用統計をagentes.chatに送信する",
     "usageText": "人数、エージェント数、マシンのサイズ、使ったAIトークン、エージェントのブラウザが送受信したデータ量、アプリの起動や動作の速さなどの数値です。メッセージ、ファイル、名前、サイトは送りません。",
-    "start": "始める",
     "setting": "すべて準備しています",
-    "rest": "アプリを閉じると、エージェントは休みます。もう一度開けばすぐに戻ってきます。",
+    "settingAlmost": "もうすぐ完了",
+    "settingFailed": "設定が完了しませんでした",
     "step": {
       "database": "データの保存場所を用意しています",
-      "databaseNote": "初回のみ",
       "start": "agentes.chatを起動しています",
       "account": "アカウントを作成しています",
       "computer": "エージェントを呼んでいます",
-      "reach": "スマートフォンからのアクセスをオンにしています"
+      "reach": "どこからでもアクセスできるようにしています"
     },
     "stepState": {
       "active": "進行中",
@@ -310,7 +414,7 @@
       "start": "この{{device}}でagentes.chatが起動しませんでした。",
       "database": "データベースを準備できませんでした。",
       "account": "アカウントを作成できませんでした。",
-      "retry": "環境設定でもう一度試す"
+      "retry": "設定でもう一度試す"
     },
     "reason": {
       "https": "TailscaleネットワークでHTTPSがオフになっています",
@@ -352,8 +456,7 @@
     "notALink": "このリンクはagentes.chatのサーバーのものではありません。",
     "chipTailnet": "Tailscale",
     "chipHere": "この{{device}}",
-    "thisServer": "この{{device}}のagentes.chat",
-    "tailnetHelp": "Tailscaleネットワーク上にあります。同じアカウントでTailscaleに接続しているデバイスでしか開けません。"
+    "thisServer": "この{{device}}のagentes.chat"
   },
   "servers": {
     "title": "サーバー",
@@ -363,19 +466,16 @@
     "ownSub": "自分のサーバー",
     "ownTailnet": "自分のサーバー · Tailscaleネットワーク上",
     "ownHere": "自分のサーバー · この{{device}}上",
-    "hereOnly": "ここで実行 · この{{device}}のみ",
-    "hereTailnet": "ここで実行 · Tailscaleネットワーク上",
     "open": "開く",
     "openNow": "今すぐ開く",
-    "add": "サーバーを追加…",
-    "manage": "サーバーを管理…",
+    "add": "サーバーを追加",
+    "manage": "サーバーを管理",
     "more": "{{host}}のその他の操作",
     "remove": "削除",
     "removeTitle": "このアプリから{{host}}を削除しますか？",
     "removeBody": "サーバーとそこにあるアカウントはそのまま残ります。",
     "removeAgents": "そのワークスペースのエージェントは、この{{device}}で作業しなくなります。",
     "removed": "{{host}}をこのアプリから削除しました",
-    "workspaces_other": "{{count}}個のワークスペース",
     "signedOut": "ログインしていません",
     "offline": "{{time}} からオフライン",
     "signIn": "サインイン",
@@ -413,15 +513,14 @@
     "start": "起動する",
     "stop": "停止",
     "restart": "再起動",
-    "stopHere": "ここでの実行を停止…",
+    "stopHere": "ここでの実行を停止",
     "stopHereTitle": "この{{device}}のagentes.chatを停止しますか？",
     "stopHereBody": "今すぐ停止し、今後はアプリと一緒に起動しなくなります。データは{{path}}に残ります。",
     "stopHereConfirm": "停止する",
     "stopFor1h": "1時間停止",
     "startNow": "今すぐ開始",
     "stopUntilStart": "自分で開始するまで停止",
-    "stopForget": "アプリと一緒に開始しない…",
-    "stopNote": "停止すると、スマートフォンを含め全員がアクセスできなくなります。",
+    "stopForget": "アプリと一緒に開始しない",
     "stopTitle": "この{{device}}の agentes.chat を停止しますか？",
     "stopBody": "戻るまで、スマートフォンとチームはアクセスできません。",
     "stoppedUntil": "停止中 · {{time}} に再開",
@@ -430,7 +529,6 @@
     "reachOffTitle": "デバイスからのアクセスをオフにしますか？",
     "reachOffBody": "スマートフォンとチームはアクセスできなくなります。使い続けられるのはこの{{device}}だけです。",
     "reachOffConfirm": "オフにする",
-    "failingWhy": "詳細に理由が書かれています。手伝ってくれる人のためにコピーするか、ログを確認してください。",
     "showLogs": "ログを表示",
     "help": "ヘルプ",
     "gotIt": "わかりました",
@@ -442,26 +540,21 @@
     "failingBody": "アプリを開いて、何が起きたかを確認し、もう一度お試しください。",
     "restartedBanner": "この{{device}}のagentes.chatが3回再起動しました",
     "restartedBody": "自動で復帰します。続く場合は、アプリを開いて原因を確認してください。",
-    "installedVersion": "インストール済みパッケージのバージョン",
-    "internalVersion": "サーバーの内部バージョン",
     "updatesWithApp": "アプリを更新すると、この{{device}}のagentes.chatも更新されます。",
-    "updateBack": "更新が始まりませんでした。agentes.chatは{{version}}に戻りました。",
-    "updateBackBody": "新しいバージョンは、次回のアプリのアップデートで再度試されます。",
+    "updateBack": "更新が始まりませんでした",
+    "updateBackBody": "agentes.chatは{{version}}に戻りました。",
     "backups": "バックアップ",
     "nightly": "毎晩バックアップ",
     "nightlyLast": "{{at}} · 最新 {{time}}",
-    "nightlyNone": "{{at}} · まだバックアップはありません",
-    "lastBackup": "最新 {{time}}",
     "noBackup": "まだバックアップはありません",
-    "backupFailed": "前回のバックアップは完了しませんでした。今すぐバックアップしてもう一度試してください。",
+    "backupFailed": "前回のバックアップは完了しませんでした。",
     "copyTo": "コピー先",
     "copyToText": "新しいバックアップはこのフォルダにもコピーされます。USB ドライブや iCloud Drive など。新しい 2 つが残ります。",
-    "copyToNone": "この{{device}}のみ",
     "copyToStop": "コピーをやめる",
-    "choose": "選択…",
-    "change": "変更…",
+    "choose": "選択",
+    "change": "変更",
     "copyFailed": "前回のバックアップはこのフォルダに届きませんでした。フォルダがまだあるか確認するか、別のフォルダを選んでください。",
-    "restore": "復元…",
+    "restore": "復元",
     "restoreTitle": "バックアップを復元しますか?",
     "restoreBody": "この{{device}}の agentes.chat がそのバックアップの状態に戻ります。メッセージ、ファイル、設定が対象です。1 分ほど止まります。今のデータはバックアップフォルダに残ります。",
     "restoreWhich": "復元するバックアップ",
@@ -470,7 +563,7 @@
     "restored": "{{time}} のバックアップを復元しました",
     "restoreFailed": "そのバックアップは起動しなかったため、agentes.chat は元の状態に戻りました。もう一方のバックアップを試してください。",
     "restoreUnreadable": "そのバックアップは開けません。もう一方を試してください。",
-    "erase": "消去してやり直す…",
+    "erase": "消去してやり直す",
     "eraseTitle": "この{{device}}のagentes.chatを消去しますか？",
     "eraseBody": "そのワークスペースは、使っている全員がどのデバイスからも使えなくなります。データは{{path}}に移動し、そこに残ります。エージェントがこの{{device}}に保存していたもの（ブラウザやサインインなど）は削除されます。~/agentes にあるエージェントのファイルはあなたのもので、そのままの場所に残ります。そのあと、新しいオーナーでセットアップし直します。",
     "eraseConfirm": "消去する",
@@ -495,20 +588,17 @@
   },
   "pair": {
     "title": "{{org}}のエージェントがこの{{device}}で作業するのを許可しますか？",
-    "body": "{{host}} からのリクエストです。エージェントはコマンド、ブラウザ、ここのコーディングツールを使えます。フォルダーは後で環境設定から追加します。",
+    "body": "{{host}} からのリクエストです。エージェントはここでコマンド、ブラウザ、コーディングツールを使えます。フォルダは後で設定から。",
     "allow": "許可",
     "notNow": "今はしない",
-    "offerTitle": "{{org}}のエージェントにこの{{device}}を使わせますか？",
-    "keepReady": "準備しておく：ログイン時にagentes.chatを開く",
     "offerOnlyIf": "この{{device}}にもエージェントの作業をさせたい場合だけです。「今はしない」を選んでも、ここで{{org}}をいつもどおり使えます。",
     "canDo": "ここでエージェントができること",
-    "foldersLater": "まだあなたのフォルダーはありません。あとで 環境設定 › フォルダ から追加できます。",
     "linkTitle": "この{{device}}を{{org}}に接続しますか？",
-    "askedBy": "依頼者",
-    "from": "接続元",
+    "connectTitle": "この{{device}}を接続しますか？",
     "linkBody": "心当たりがなければ「今はしない」を選んでください。",
     "waiting": "{{by}}が参加を許可するのを待っています…",
     "done": "{{org}}に接続しました",
+    "doneLead": "エージェントがこの{{device}}で作業できるようになりました。",
     "share": "ワークスペースの全員に使わせる",
     "internet": "エージェントがこのコンピューターのインターネットを使う",
     "internetOn": "エージェントがアクセスするサイトやサーバーからあなたの場所が見えます",
@@ -517,15 +607,43 @@
     "internetHintProxy": "ワークスペースのエージェントのブラウザーと、プロキシ設定に従うプログラム（HTTPS の git、curl、ほとんどのコマンドラインツール）は、このコンピューターの接続でインターネットにアクセスします。SSH、データベースクライアントなど、プロキシ設定を無視するプログラムはいつもの接続を使い、エージェントの AI、名前の解決、UDP 通信も同じです。あなた自身のネットワーク上のものには決してアクセスせず、ポート 25 のメールも送りません。このコンピューターがオフラインの間は、すべていつもの接続を使います。",
     "internetOnly": "このコンピューターのインターネットだけを使う",
     "internetOnlyHint": "エージェントは AI も含めてこのコンピューターのインターネットだけを使い、いつもの接続は使いません。このコンピューターがオフラインの間は、戻るまでインターネットを使えません。",
-    "shareOff": "今はあなただけ",
-    "shareHint": "{{org}}の全員のエージェントが、あなたのユーザーとしてここでタスクを実行できます。",
     "addFolders": "フォルダを追加",
-    "expired": "このリンクは期限切れです。デバイスで新しいリンクを作成してください。",
     "openDevices": "デバイスを開く",
-    "denied": "{{by}}は参加を許可しませんでした。何も変わっていません。",
-    "letOrg": "{{org}}のエージェントにこの{{device}}を使わせる",
-    "canUse": "エージェントが使えます",
-    "notUsing": "このワークスペースのエージェントはこの{{device}}を使っていません"
+    "expiredTitle": "このリンクは期限切れです",
+    "expiredLead": "{{server}}の「デバイス」で新しいリンクを作成してください。",
+    "deniedTitle": "{{by}}は参加を許可しませんでした",
+    "deniedLead": "この{{device}}では何も変わっていません。",
+    "unreachableTitle": "{{server}}に接続できません",
+    "unreachableLead": "接続を確認して、もう一度お試しください。",
+    "failedTitle": "この{{device}}を接続できませんでした"
+  },
+  "sheets": {
+    "step": "この{{device}} · {{at}}/{{total}}",
+    "ready": {
+      "title": "この{{device}}を{{org}}のエージェント用に準備しますか？",
+      "browser": "エージェント専用のブラウザ",
+      "browserDesc": "あなたのログイン情報やパスワードは使いません。",
+      "code": "コマンドとコーディングツール",
+      "codeOne": "{{tool}}がすでにあります。あなたのユーザーとして実行されます。",
+      "codeTwo": "{{a}}と{{b}}がすでにあります。あなたのユーザーとして実行されます。",
+      "codeNone": "あなたのユーザーとして実行されます。",
+      "folders": "あなたのフォルダは許可したときだけ",
+      "foldersDesc": "それぞれのリクエストはチャットとアプリのアイコンに表示されます。",
+      "foldersDescMac": "それぞれのリクエストはチャットとメニューバーに表示されます。",
+      "login": "{{device}}の起動時に自動で開く",
+      "loginDesc": "覚えておかなくても、エージェントが戻ってこられます。",
+      "allow": "準備する"
+    },
+    "prepare": {
+      "title": "macOSが3つのことを一度だけ確認します",
+      "notifications": "通知",
+      "notificationsDesc": "エージェントがあなたを必要としたとき。",
+      "screenDesc": "エージェントが画面上で何をしているか見られるように。",
+      "diskDesc": "許可したフォルダを、macOSに何度も確認されずに開けるように。",
+      "waitList": "開いたシステム設定で、リストのagentes.chatをオンにしてください。",
+      "waitNotifications": "開いたシステム設定で、agentes.chatの通知を許可してください。",
+      "later": "あとで行う"
+    }
   },
   "prepare": {
     "title": "この{{device}}を準備する",
@@ -535,6 +653,8 @@
     "screenAgain": "macOSは月に1回ほど改めて確認します。「許可」を選んでください。",
     "disk": "フルディスクアクセス",
     "diskDesc": "フォルダごとにmacOSの確認が出ることなく、エージェントがファイルを開けるようにします。",
+    "notifications": "通知",
+    "notificationsDesc": "エージェントがあなたを必要としたときや、この{{device}}で何かが動かなくなったときに知らせます。",
     "diskHow": "設定のリストでagentes.chatをオンにするか、+で追加してください。",
     "network": "ローカルネットワーク（Wi-Fi経由のスマホ）",
     "networkDesc": "エージェントがWi-Fi上のAndroidスマホを見つけて使えるようにします。",
@@ -548,6 +668,35 @@
     "skip": "今はスキップ",
     "prefsTitle": "アクセス許可",
     "prefsHint": "アプリのアップデート時にmacOSがこれらをオフにすることがあります。ここで再びオンにしてください。"
+  },
+  "essentials": {
+    "tray": "この{{device}}で対応が必要なことがあります",
+    "notify": {
+      "screen": {
+        "title": "画面収録がオフになっています",
+        "body": "macOSがオフにしました。もう一度許可するまで、エージェントはスクリーンショットを撮れません。"
+      },
+      "disk": {
+        "title": "フルディスクアクセスがオフになっています",
+        "body": "もう一度オンにするまで、エージェントはフォルダごとに止まって確認することがあります。"
+      },
+      "reach": {
+        "title": "スマートフォンとチームがagentes.chatにアクセスできません",
+        "body": "デバイスからのアクセスには、この{{device}}での対応が必要です。アプリを開いて解決してください。"
+      },
+      "backup": {
+        "title": "昨夜のバックアップが完了しませんでした",
+        "body": "アプリを開いて、もう一度バックアップしてください。"
+      },
+      "autoUpdate": {
+        "title": "agentes.chatのアップデートが必要です",
+        "body": "このバージョンは使い続けられません。アプリを開いて新しいバージョンをインストールしてください。"
+      },
+      "awake": {
+        "title": "サーバーとして動いている間に、この{{device}}がスリープするかもしれません",
+        "body": "ここでagentes.chatを再起動すると、スマートフォンとチームのために起きたままになります。"
+      }
+    }
   },
   "tools": {
     "claudeName": "Claude Code",
@@ -579,6 +728,7 @@
     "commandsAsk": "{{org}}のコマンドをオンにしますか？",
     "commandsTurnOn": "オンにする",
     "checkAgain": "もう一度確認",
+    "copyInstall": "インストールコマンドをコピー",
     "lookPath": "agentes.chatはログインシェルのPATHを探します。",
     "lookPathWindows": "agentes.chatはPATHを探します。",
     "stillMissing": "{{tool}}はまだ見つかりません。上のコマンドを実行してから、もう一度確認してください。",
@@ -613,7 +763,6 @@
       "label": "セクション",
       "general": "一般",
       "servers": "サーバー",
-      "thisDevice": "この{{device}}",
       "folders": "フォルダ",
       "tools": "ツール",
       "updates": "アップデート",
@@ -622,7 +771,6 @@
     },
     "general": {
       "title": "一般",
-      "thisMac": "この{{device}}",
       "name": "名前",
       "nameLabel": "コンピューター名",
       "save": "保存",
@@ -637,8 +785,6 @@
       "left": "{{org}}の接続を解除しました",
       "behavior": "動作",
       "launchTitle": "ログイン時に開く",
-      "launchDesc": "エージェントがこの{{device}}を使えるのは、アプリが開いている間だけです。",
-      "launchHere": "この{{device}}のagentes.chatは、アプリが開いている間だけ動きます。",
       "launchWork": "エージェントが働くのは、アプリが開いている間だけです。",
       "notifySiteTitle": "メッセージやリクエストを知らせる",
       "notifySiteDesc": "アプリがバックグラウンドにある間の、メンション、ダイレクトメッセージ、あなたの対応待ち。",
@@ -687,9 +833,7 @@
       "placeHere": "この{{device}}で",
       "placeCloud": "agentes.chat Cloud",
       "more": "{{org}}のその他の操作",
-      "otherWorkspace": "別のワークスペース",
-      "otherWorkspaceDesc": "agentes.chat Cloud や別のサーバーのワークスペースにも、この{{device}}を使わせます。サインインはそれぞれ別のままです。",
-      "addWorkspace": "ワークスペースを追加…"
+      "addWorkspace": "ワークスペースを追加"
     },
     "folders": {
       "title": "フォルダ",
@@ -701,9 +845,6 @@
       "whoUses": "{{folder}}を使うエージェント",
       "noAgents": "まだ使っているエージェントはいません",
       "noOrgAgents": "このワークスペースのエージェントは、まだこの{{device}}を使っていません。",
-      "noneTitle": "{{org}}に追加のフォルダはありません",
-      "noneBody": "エージェントは自分のフォルダだけを使います。",
-      "removeLabel": "{{folder}}を外す",
       "removeTitle": "{{folder}}を削除しますか？",
       "removeBody": "エージェントはすぐにこのフォルダを使わなくなります。何も削除されません。",
       "removed": "フォルダを削除しました",
@@ -713,10 +854,6 @@
     "tools": {
       "title": "ツール",
       "lead": "すべてのワークスペースのエージェントが、この{{device}}で実行できるもの。",
-      "connected": "接続済み",
-      "protection": "保護",
-      "protectedTitle": "保護モード",
-      "protectedDesc": "近日公開：許可されたフォルダにだけ書き込み、この{{device}}のほかの場所は読めないコマンド。",
       "commandsOn": "コマンドはオンです"
     },
     "accounts": {
@@ -726,22 +863,16 @@
       "thisMac": "この{{device}}のアカウント",
       "thisMacHint": "{{tool}}のアカウント",
       "noEmail": "メールアドレスのないアカウント",
-      "loggedOutDesc": "このアカウントはログアウトしました。削除して、もう一度追加してください。",
       "help": "各エージェントは自分のページでアカウントを選びます。アカウントはこの{{device}}にだけ保存されます。",
       "helpOrg": "{{org}}の各エージェントは自分のページでアカウントを選びます。アカウントはこの{{device}}にだけ保存されます。",
       "add": "アカウントを追加",
-      "removeLabel": "{{account}}を削除",
       "removeTitle": "{{account}}を削除しますか？",
       "removeBody": "このアカウントを使っているエージェントは、この{{device}}のアカウントに戻ります。アクセスを完全に断つには、{{site}}でもログアウトしてください。",
       "removed": "アカウントを削除しました",
       "signInClaude": "ブラウザでClaudeにログイン",
-      "signInClaudeLead": "追加したいアカウントでログインし、「承認」をクリックしてください。",
       "signInCodex": "ブラウザでChatGPTにログイン",
-      "signInCodexLead": "追加したいアカウントでログインしてください。",
       "codeHint": "開いたページにこのコードを入力してください。",
       "codeAria": "コード {{code}}",
-      "wrongAccount": "勝手に別のアカウントでログインされましたか？ そちらで{{product}}からログアウトして、もう一度お試しください。",
-      "wrongAccountAbout": "別のアカウントについて",
       "opening": "ブラウザを開いています…",
       "waiting": "ログインを待っています…",
       "notOpened": "ブラウザが開きませんか？",
@@ -762,7 +893,6 @@
       "upToDate": "最新です",
       "newer": "バージョン{{version}}が利用できます",
       "required": "使い続けるには更新してください",
-      "lastCheck": "最終確認: {{time}}",
       "neverChecked": "まだ確認していません",
       "checkNow": "今すぐ確認",
       "checkFailed": "今は確認できませんでした。あとでもう一度お試しください。",
@@ -779,9 +909,8 @@
       "step2": "「アプリケーション」フォルダから古いagentes.chatを削除します。",
       "step3": "ダウンロードしたファイルを開き、新しいagentes.chatを「アプリケーション」にドラッグします。",
       "installerNote": "ダウンロードしたファイルを開くと、古いバージョンに上書きして新しいバージョンがインストールされます。",
-      "keepNote": "サーバーと設定はそのまま残ります。",
       "whatsNew": "{{version}}の新機能",
-      "systemDetails": "システムの詳細"
+      "copyDetails": "システムの詳細をコピー"
     },
     "activity": {
       "title": "アクティビティ",
@@ -859,12 +988,92 @@
       "folderDesc": "ワークスペースごとにひとつのフォルダがあり、その中にエージェントごとのフォルダがあります。"
     }
   },
+  "settings": {
+    "nav": {
+      "label": "設定",
+      "thisDevice": "この{{device}}",
+      "overview": "概要",
+      "folders": "フォルダとツール",
+      "server": "この{{device}}のサーバー",
+      "activity": "アクティビティ",
+      "app": "アプリの設定",
+      "needs_other": "{{count}}件があなたの対応待ち"
+    },
+    "away": {
+      "title": "{{name}}に接続できません。",
+      "body": "この{{device}}に関することはそのまま使えます。使える人やエージェントの名前は、接続が戻ると表示されます。"
+    },
+    "overview": {
+      "rename": "名前を変更",
+      "allSet": "すべて順調です",
+      "always": "いつでも準備OK",
+      "who": "この{{device}}を使う人"
+    },
+    "essentials": {
+      "on": "オン",
+      "allOn": "すべてオン",
+      "restOn": "その他すべて",
+      "everythingOn": "すべて",
+      "turnOn": "オンにする",
+      "turnOnAgain": "もう一度オンにする",
+      "permissions": "macOSの許可",
+      "permissionsOff": "まだオフ: {{names}}。",
+      "launchAtLogin": "{{device}}の起動時に開く",
+      "reach": "どこからでもアクセス",
+      "reachDown": "この{{device}}でTailscaleが接続されていません。",
+      "reachApprove": "Tailscaleは、ネットワークでHTTPSがオンになるのを待っています。",
+      "reachAddress": "あなたのアドレスが今ここにつながっていません。",
+      "checkAgain": "もう一度確認",
+      "backup": "毎晩バックアップ",
+      "autoUpdate": "夜間に自動でアップデート",
+      "updateRequired": "このバージョンは使い続けられません。",
+      "awake": "エージェントの作業中はスリープしない",
+      "powerRestart": "停電のあと自動で起動する"
+    },
+    "server": {
+      "wayTailscale": "Tailscale経由、鍵付き",
+      "wayAddress": "あなたのアドレス経由",
+      "changeWay": "変更",
+      "reachOff": "オフにする",
+      "useWay": "これを使う",
+      "phoneDesc": "agentes.chatアプリとTailscaleを同じアカウントでインストールし、カメラを向けてください。自動でログインします。",
+      "phoneDescAddress": "agentes.chatアプリをインストールして、カメラを向けてください。自動でログインします。",
+      "phoneSignedOut": "コードを表示するには、アプリでこの{{device}}のagentes.chatにログインしてください。",
+      "qrLabel": "スマートフォンでログインするためのQRコード",
+      "invite": "チームの人を招待",
+      "inviteDesc": "ワークスペースに招待してから、Tailscaleでこの{{device}}を共有してください。",
+      "inviteDescAddress": "ワークスペースに招待してください。あなたのアドレスで開けます。",
+      "inviteButton": "招待",
+      "share": "Tailscaleで共有",
+      "everyNight": "毎晩{{at}}に",
+      "copyAlso": "コピーの保存先",
+      "backupsOff": "夜間のバックアップはオフです"
+    },
+    "access": {
+      "title": "フォルダとツール",
+      "lead": "すべてのワークスペースで、エージェントがこの{{device}}で使うもの。",
+      "tools": "ツール",
+      "notHere": "この{{device}}ではまだ使えません",
+      "folders": "許可したフォルダ",
+      "addTitle": "別のフォルダを許可",
+      "addFor": "{{org}}用"
+    },
+    "app": {
+      "title": "アプリの設定",
+      "notifications": "通知",
+      "thisApp": "このアプリ",
+      "servers": "サーバーとアカウント",
+      "advanced": "詳細設定",
+      "onlyHere": "この{{device}}だけ",
+      "version": "バージョン{{version}}",
+      "otherServer": "ほかのサーバー"
+    }
+  },
   "iphone": {
-    "lead": "設定はこの{{device}}が行います。iPhoneをタップするのは、手順に求められたときだけです。",
     "account": "XcodeのAppleアカウント",
     "checking": "この{{device}}を確認しています…",
     "checkingStall": "この{{device}}がまだ応答しません。メニューバーのアイコンからagentes.chatを終了して、もう一度開いてください。",
-    "xcodeText": "App StoreからXcodeをインストールしてください。入ると、この手順は自動で進みます。",
+    "xcodeText": "App StoreからXcodeをインストールしてください。",
     "updateXcode": "Xcodeをアップデート",
     "toolsStarting": "ダウンロードを開始しています…",
     "toolsProgress": "{{done}} / {{total}}",
@@ -887,38 +1096,38 @@
   "cover": {
     "offline": "インターネットに接続されていません · 再試行しています…",
     "unreachable": "{{host}}に接続できません · 再試行しています…",
-    "tailnet": "この{{device}}でTailscaleは接続されていますか？",
     "starting": "この{{device}}でagentes.chatを起動しています…",
-    "migrating": "この{{device}}のagentes.chatを更新しています。1分ほどかかることがあります。",
+    "migrating": "この{{device}}のagentes.chatを更新しています…",
     "stopped": "この{{device}}のagentes.chatが停止しました",
     "failing": "この{{device}}でagentes.chatが起動しません",
-    "tailnetOff": "agentes.chatを開くには、この{{device}}でTailscaleを接続してください。",
-    "tailnetUp": "ターミナルで: sudo tailscale up",
-    "tailnetTray": "時計の横のアイコンから開いてください。",
-    "onlyHere": "この{{device}}でのみ使う",
     "start": "起動する",
     "copy": "詳細をコピー",
     "copied": "コピーしました",
     "retry": "もう一度試す",
     "openTailscale": "Tailscaleを開く",
     "otherServer": "別のサーバーを使う",
-    "stuck": "agentes.chatを開けませんでした。もう一度試すか、今の状態のページを表示してください。",
+    "stuck": "ページを開けませんでした。",
+    "notAppTitle": "{{host}}がagentes.chatとして応答していません",
     "showAnyway": "このまま表示",
     "copyFailed": "コピーできませんでした",
     "held": "この{{device}}のagentes.chatは、開始するまで停止しています。",
     "heldUntil": "この{{device}}のagentes.chatは停止中です。{{time}}に自動で再開します。",
     "startNow": "今すぐ開始",
     "openOther": "{{server}}を開く",
-    "onlyHereWorking": "デバイスからのアクセスをオフにしています…",
-    "onlyHereFailed": "デバイスからのアクセスをオフにできませんでした。"
+    "privateTitle": "{{org}}はプライベートネットワーク上にあります",
+    "privateTitleAny": "このワークスペースはプライベートネットワーク上にあります",
+    "privateLine": "この{{device}}ではTailscaleがオフです。",
+    "privateMissing": "この{{device}}にはまだTailscaleがありません。",
+    "privateTray": "この{{device}}ではTailscaleがオフです。タスクバーのアイコンからオンにしてください。",
+    "privateElsewhere": "この{{device}}ではTailscaleがオフです。オンにしてください。",
+    "useOther": "別のワークスペースを使う",
+    "getTailscale": "Tailscaleをダウンロード"
   },
   "report": {
     "button": "レポートを送信",
     "title": "agentes.chat にレポートを送信",
-    "noteLabel": "何が起きましたか？（任意）",
-    "notePlaceholder": "止まったときに何をしていたか",
-    "emailLabel": "返信用のメール（任意）",
-    "emailHelp": "返信が必要な場合のみ。",
+    "noteLabel": "何が起きましたか？",
+    "emailLabel": "返信用のメール",
     "showAll": "送信される内容をすべて見る",
     "copy": "レポートをコピー",
     "copied": "コピーしました",
@@ -934,15 +1143,13 @@
     "errorUnreachable": "agentes.chat から応答がありませんでした。もう一度試すか、レポートをコピーしてください。",
     "errorRefused": "agentes.chat はこのレポートを受け付けませんでした（古いバージョンのものかもしれません）。代わりにレポートをコピーしてください。",
     "emailInvalid": "メールアドレスが正しくないようです。修正するか、空のままにしてください。",
-    "coverLead": "agentes.chat チームに届くのは、このアプリのバージョン、サーバーの準備手順、ログの最後の行です。名前、アドレス、キーは含まれません。",
-    "computerLead": "agentes.chat チームに届くのは、このコンピューターのアプリのバージョン、状態、ログの最後の行です。名前、アドレス、キーは含まれません。",
     "oldApp": "このコンピューターの agentes.chat アプリが古いため、詳細を追加できません。更新してからもう一度試してください。",
     "offApp": "このアプリでは送信がオフです（PROBLEM_REPORT_URL=off）。共有するにはレポートをコピーしてください。"
   },
   "menu": {
     "about": "agentes.chatについて",
-    "updates": "アップデートを確認…",
-    "prefs": "アプリの環境設定…",
+    "updates": "アップデートを確認",
+    "prefs": "アプリの環境設定",
     "orgSettings": "ワークスペースの設定",
     "services": "サービス",
     "hide": "agentes.chatを隠す",
@@ -953,8 +1160,8 @@
     "file": "ファイル",
     "newChannel": "新しいチャンネル",
     "newAgent": "新しいエージェント",
-    "search": "検索または質問…",
-    "print": "プリント…",
+    "search": "検索または質問",
+    "print": "プリント",
     "closeWindow": "ウインドウを閉じる",
     "edit": "編集",
     "undo": "取り消す",

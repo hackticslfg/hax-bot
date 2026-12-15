@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { ApiClient } from "../../api/client";
 import { ApiError } from "../../api/http";
 import type {
+  BundleAgent,
   BundleNote,
   BundleTodo,
   ImportItemKind,
@@ -50,7 +51,23 @@ export const kindsLine = (t: TFunction, count: (kind: ImportItemKind) => number)
 export function todoLine(t: TFunction, todo: BundleTodo, nameOf: (key: string) => string): string {
   const names = todo.agents.map(nameOf);
   const who = names.length > 0 ? joinNames(names, t) : t("onboarding.import.need.someone");
-  return t(`onboarding.import.need.${todo.kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+  const kind = todo.kind === "computer" && ABSOLUTE_PATH.test(todo.label) ? "computerFolder" : todo.kind;
+  return t(`onboarding.import.need.${kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+}
+
+/** A `computer` to-do's folder: a path from the root (`/work/room`, `C:\work\room`); else it names an MCP server. */
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
+
+/**
+ * What a new agent's row says about how much it asks, from the source's approval mode: the level it gets, `dropped`
+ * when the source never asked and the importer may not set that (it follows the workspace), else nothing.
+ */
+export function asksOf(
+  item: ImportItemResult,
+  wanted: BundleAgent["approvals"],
+): "always" | "never" | "dropped" | null {
+  if (item.action !== "create" || !wanted) return null;
+  return item.approvals ?? "dropped";
 }
 
 /** Apps that answer `EXPORT_PROMPT`: the brand, and the `source.app` the prompt suggests it writes. */

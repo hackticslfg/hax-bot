@@ -5,11 +5,12 @@ import { cx, Icon } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useStreams } from "@/realtime/context";
 import { useCodeKey, withKey } from "./shortcuts";
+import "./code-state.css";
 
 /** The quiet mark of a session that waits on me (the requests' own mark). */
 export const WaitMark = () => (
@@ -18,7 +19,6 @@ export const WaitMark = () => (
   </span>
 );
 
-/** One session's state in words, in its color: what the list, the header and the home say. */
 /**
  * Its subagents and workflows at work now, from its conversation's live runs (ADR 0215): "3 subagentes", "workflow 2
  * de 3". Read as one string, so the list redraws only when the words change.
@@ -35,6 +35,7 @@ function useSubagentsLine(channelId: string): string | null {
   });
 }
 
+/** One session's state in words, in its color: what the list, the header and the home say. */
 export function SessionState({ session }: { session: CodeSession }) {
   const { t } = useTranslation();
   const work = session.work;
@@ -46,10 +47,12 @@ export function SessionState({ session }: { session: CodeSession }) {
         <span>{t("codeSessions.state.waiting")}</span>
       </span>
     );
+  // At work, the row's face beside it wears its aura (ADR 0084 §26): no mark, its room kept so every state's words
+  // start on one edge.
   if (work === "working" || work === "preparing")
     return (
       <span className="code-st code-st--work">
-        <AgentSpinner agentId={session.agentId} size={14} />
+        <span className="code-st__slot" aria-hidden="true" />
         <span>
           {t(work === "working" ? "codeSessions.state.working" : "codeSessions.state.preparing")}
           {work === "working" && subagents ? ` · ${subagents}` : ""}
@@ -73,9 +76,16 @@ export function SessionState({ session }: { session: CodeSession }) {
   );
 }
 
-/** The change's size against the base, as git counts it ("+52 −10"); nothing until it was read once. */
-export function StatCount({ session }: { session: CodeSession }) {
-  if (!session.stat.at || session.stat.added + session.stat.removed === 0) return null;
+/** The change has a size to show: git counted it once, and it adds or removes lines. */
+export const statShown = (session: Pick<CodeSession, "stat">) =>
+  Boolean(session.stat.at) && session.stat.added + session.stat.removed > 0;
+
+/**
+ * The change's size against the base, as git counts it ("+52 −10"); nothing until it was read once. Also on the
+ * session's card in the conversation it was opened from (ADR 0215 §11), which has only its `stat`.
+ */
+export function StatCount({ session }: { session: Pick<CodeSession, "stat"> }) {
+  if (!statShown(session)) return null;
   return (
     <span className="code-n tabular">
       <span className="code-add">+{session.stat.added}</span> <span className="code-del">−{session.stat.removed}</span>
@@ -156,13 +166,16 @@ export function CodeList({ activeId }: { activeId: string | null }) {
                       name={agent?.name ?? ""}
                       size="xs"
                       state={s.work === "working" ? "writing" : undefined}
+                      running={s.work === "preparing"}
                     />
                   </span>
                   <span className="code-row__main">
                     <span className="code-row__title">{s.title}</span>
-                    <SessionState session={s} />
+                    <span className="code-row__sub">
+                      <SessionState session={s} />
+                      <StatCount session={s} />
+                    </span>
                   </span>
-                  <StatCount session={s} />
                 </Link>
               );
             })}

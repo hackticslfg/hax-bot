@@ -1,4 +1,5 @@
 import type { HelpSlug } from "./index";
+import { packageGuide } from "./package-guide";
 import type { HelpDocument } from "./types";
 
 /** The help pages in tr: a page not here shows in English. */
@@ -35,7 +36,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "keep-on",
         heading: "Açık tutun",
         blocks: [
-          "Başkalarının da kullandığı bir bilgisayarda bunu bir kez ayarlayın. **Tercihler\u00a0›\u00a0Sunucular** içindeki **Çalışır halde tut**, hâlâ eksik olanı gösterir ve doğru ayarları açar:",
+          "Başkalarının da kullandığı bir bilgisayarda bunu bir kez ayarlayın. **Ayarlar › Bu bilgisayar › Genel bakış** içindeki **Her zaman hazır**, hâlâ eksik olanı, her birini düzelten tek düğmeyle birlikte gösterir:",
           {
             list: [
               "**Oturum açılınca başlat** kurulumdan sonra kendiliğinden açılır.",
@@ -51,15 +52,15 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ajanlarınız da burada çalışır",
         blocks: [
           "Ajanlarınız da bu bilgisayarda, kendi klasörlerinde, bir tarayıcıyla ve burada kuruluysa Claude Code ya da Codex ile çalışır.",
-          "Buradaki ajanlar sizin adınıza çalışır. **Komutlar** varsayılan olarak açıktır. Açıkken bu bilgisayarı kullanan her çalışma alanının ajanları, sunucunun verileri dahil, bu bilgisayardaki her şeye ulaşabilir. Onları **Tercihler\u00a0›\u00a0Araçlar** içinde kapatabilirsiniz. [Ajanlar nelere ulaşabilir](/help/computers#reach) bölümüne bakın.",
+          "Buradaki ajanlar sizin adınıza çalışır. **Komutlar** varsayılan olarak açıktır. Açıkken bu bilgisayarı kullanan her çalışma alanının ajanları, sunucunun verileri dahil, bu bilgisayardaki her şeye ulaşabilir. Onları **Ayarlar › Bu bilgisayar › Klasörler ve araçlar** içinde kapatabilirsiniz. [Ajanlar nelere ulaşabilir](/help/computers#reach) bölümüne bakın.",
         ],
       },
       {
         id: "another-workspace",
         heading: "Başka bir çalışma alanına da açın",
         blocks: [
-          "Burada çalıştırdığınız sunucunun çalışma alanları bu bilgisayarı kendiliğinden kullanır. Başka bir yerdeki bir çalışma alanının da, örneğin agentes.chat Cloud'daki birinin, kullanmasını istiyorsanız **Tercihler\u00a0›\u00a0Genel** içindeki ilk kartın en altında bulunan **Çalışma alanı ekle…** düğmesine ya da **Tercihler\u00a0›\u00a0Sunucular** içindeki **Sunucu ekle…** düğmesine basın. O çalışma alanında oturum açın ve uygulama sorduğunda **İzin ver** düğmesine basın.",
-          "Her çalışma alanının burada kendi ajanları ve klasörleri olur. **Komutlar** onun için de varsayılan olarak açıktır. Onları uygulamanın sorusunda **İzin ver**'e basmadan önce ya da daha sonra **Tercihler\u00a0›\u00a0Araçlar** içinde kapatın. Orada her çalışma alanının kendi anahtarı vardır ve uygulama birini yeniden açmadan önce sorar.",
+          "Burada çalıştırdığınız sunucunun çalışma alanları bu bilgisayarı kendiliğinden kullanır. Başka bir yerdeki bir çalışma alanının da, örneğin agentes.chat Cloud'daki birinin, kullanmasını istiyorsanız **Ayarlar › Bu bilgisayar › Genel bakış** içindeki **Bu bilgisayarı kimler kullanıyor** bölümünün en altında bulunan **Çalışma alanı ekle** düğmesine ya da **Ayarlar › Bu bilgisayar › Uygulama ayarları** içindeki **Sunucu ekle** düğmesine basın. O çalışma alanında oturum açın ve uygulama sorduğunda **İzin ver** düğmesine basın.",
+          "Her çalışma alanının burada kendi ajanları ve klasörleri olur. **Komutlar** onun için de varsayılan olarak açıktır. Onları uygulamanın sorusunda **İzin ver**'e basmadan önce ya da daha sonra **Ayarlar › Bu bilgisayar › Klasörler ve araçlar** içinde kapatın. Orada her çalışma alanının kendi anahtarı vardır ve uygulama birini yeniden açmadan önce sorar.",
         ],
       },
       {
@@ -74,7 +75,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "password",
         heading: "Diğer cihazlardan giriş",
         blocks: [
-          "Sahibin başta bir şifresi yoktur: uygulama bu bilgisayarda sizin yerinize oturum açar. Başka bir bilgisayardaki tarayıcıdan giriş yapmak için **Ayarlar\u00a0›\u00a0Hesabınız** bölümünden bir şifre ekleyin. Eklemediğiniz sürece **Tercihler\u00a0›\u00a0Sunucular** bunu hatırlatır ve **Parola ekle** o sayfayı açar. Telefon uygulaması, **Tercihler\u00a0›\u00a0Sunucular** içindeki **Telefonunuzda** altında bulunan QR kodunu tarayarak bağlanır. Bunun için **Telefonunuzdan ve ekip arkadaşlarınızdan erişin** açık olmalıdır.",
+          "Sahibin başta bir şifresi yoktur: uygulama bu bilgisayarda sizin yerinize oturum açar. Başka bir bilgisayardaki tarayıcıdan giriş yapmak için **Ayarlar\u00a0›\u00a0Hesabınız** bölümünden bir şifre ekleyin. Eklemediğiniz sürece **Ayarlar › Bu bilgisayar › Bu bilgisayar üzerindeki sunucu** bunu hatırlatır ve **Parola ekle** o sayfayı açar. Telefon uygulaması, **Ayarlar › Bu bilgisayar › Bu bilgisayar üzerindeki sunucu** içindeki **Telefonunuzda** altında bulunan QR kodunu tarayarak bağlanır. Bunun için **Telefonunuzdan ve ekip arkadaşlarınızdan erişin** açık olmalıdır.",
           "Sahip, **Ayarlar\u00a0›\u00a0Hesabınız** bölümünden hesabını sildiğinde hesap 7 gün sonra tamamen silinir ve yalnızca onun bulunduğu çalışma alanları da onunla gider. O zamana kadar oturum açıp **Hesabı geri yükle** düğmesine basarak hesabı geri getirebilirsiniz. Hesap silindikten sonra hiç hesap kalmadıysa uygulama yeni bir sahip oluşturmak için karşılama penceresini açar. Başkalarının hâlâ hesabı varsa her biri kendi e-postasıyla giriş yapar.",
         ],
       },
@@ -82,15 +83,15 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "updates",
         heading: "Güncellemeler",
         blocks: [
-          "Uygulama güncellemeleri kendisi arar. **Tercihler\u00a0›\u00a0Güncellemeler** içinde **Güncellemeleri gece kendiliğinden yükle** açıksa, uygulama açık olduğu sürece onları 3:00 ile 5:00 arasında yükler. Sunucu burada çalışıyorsa bu baştan açıktır. Değilse **Güncelle ve yeniden aç** düğmesine basın. Sunucu ve tüm ajanlar onunla birlikte yeniden başlar. Önce veritabanı kopyalanır ve yeni sürüm 3 dakika içinde yanıt vermezse uygulama kendiliğinden önceki sürüme ve onun verilerine geri döner.",
+          "Uygulama güncellemeleri kendisi arar. **Ayarlar › Bu bilgisayar › Uygulama ayarları** içinde **Güncellemeleri gece kendiliğinden yükle** açıksa, uygulama açık olduğu sürece onları 3:00 ile 5:00 arasında yükler. Sunucu burada çalışıyorsa bu baştan açıktır. Değilse **Güncelle ve yeniden aç** düğmesine basın. Sunucu ve tüm ajanlar onunla birlikte yeniden başlar. Önce veritabanı kopyalanır ve yeni sürüm 3 dakika içinde yanıt vermezse uygulama kendiliğinden önceki sürüme ve onun verilerine geri döner.",
         ],
       },
       {
         id: "backups",
         heading: "Yedekler",
         blocks: [
-          "**Tercihler\u00a0›\u00a0Sunucular** içinde **Her gece yedekle** açıksa (uygulama 0.8.1 ve sonrası), uygulama her gece saat 3:00'te veritabanını, dosyaları ve `.env` dosyasını ana klasörünüzdeki `.agentes/backups` içine kaydeder. O saatte uykuda olan bir bilgisayar uyandığında yedekler. **Şimdi yedekle** aynısını hemen yapar. Her yedekleme sunucuyu kısa bir süre durdurur ve en yeni iki yedek kalır.",
-          "**Şuraya kopyala**, her yeni yedeği seçtiğiniz bir klasöre de koyar, örneğin bir USB belleğe ya da iCloud Drive'a, ve orada da en yeni iki yedek kalır. İçlerinde anahtarlarınız var: onları gizli tutun. **Geri yükle…** agentes.chat'i bir yedeğe döndürür: mesajlar, dosyalar ve ayarlar. Bir dakikalığına durur ve önceden orada olanlar yedek klasöründe kalır.",
+          "**Ayarlar › Bu bilgisayar › Bu bilgisayar üzerindeki sunucu** içindeki **Yedekler** bölümünde **Her gece yedekle** açıksa (uygulama 0.8.1 ve sonrası), uygulama her gece saat 3:00'te veritabanını, dosyaları ve `.env` dosyasını ana klasörünüzdeki `.agentes/backups` içine kaydeder. O saatte uykuda olan bir bilgisayar uyandığında yedekler. **Şimdi yedekle** aynısını hemen yapar. Her yedekleme sunucuyu kısa bir süre durdurur ve en yeni iki yedek kalır.",
+          "**Şuraya kopyala**, her yeni yedeği seçtiğiniz bir klasöre de koyar, örneğin bir USB belleğe ya da iCloud Drive'a, ve orada da en yeni iki yedek kalır. İçlerinde anahtarlarınız var: onları gizli tutun. **Geri yükle** agentes.chat'i bir yedeğe döndürür: mesajlar, dosyalar ve ayarlar. Bir dakikalığına durur ve önceden orada olanlar yedek klasöründe kalır.",
         ],
       },
       {
@@ -98,12 +99,12 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Baştan başlamak veya kaldırmak",
         blocks: [
           "agentes.chat'in bu bilgisayarda tuttuğu her şey uygulamanın içinde değil, ana klasörünüzdeki klasörlerdedir. Bu yüzden uygulamayı Çöp Sepeti'ne taşımak bunların hiçbirini silmez ve çalışıyorsa agentes.chat'i durdurmaz.",
-          "Baştan başlamak için **Tercihler\u00a0›\u00a0Sunucular** içindeki **Sil ve baştan başla…** düğmesine basın. Buradaki agentes.chat durur ve içindeki her şey ana klasörünüzde `agentes.chat erased` ve günün tarihiyle adlandırılan yeni bir klasöre taşınır, siz silene kadar orada kalır. Ajanlarının bu bilgisayarda tuttukları, örneğin tarayıcıları ve oturumları, `.agentes-runner` içinden silinir. Çalışma alanları, onları kullanan herkes için kaybolur. Sonra karşılama penceresi açılır ve onu yeni bir sahip hesabıyla yeniden kurarsınız. Ajanların ana klasörünüzdeki `agentes` içinde bulunan dosyaları oldukları yerde kalır.",
+          "Baştan başlamak için **Ayarlar › Bu bilgisayar › Bu bilgisayar üzerindeki sunucu** içindeki **Sil ve baştan başla** düğmesine basın. Buradaki agentes.chat durur ve içindeki her şey ana klasörünüzde `agentes.chat erased` ve günün tarihiyle adlandırılan yeni bir klasöre taşınır, siz silene kadar orada kalır. Ajanlarının bu bilgisayarda tuttukları, örneğin tarayıcıları ve oturumları, `.agentes-runner` içinden silinir. Çalışma alanları, onları kullanan herkes için kaybolur. Sonra uygulama kurulumunu açar ve onu yeni bir sahip hesabıyla yeniden kurarsınız. Ajanların ana klasörünüzdeki `agentes` içinde bulunan dosyaları oldukları yerde kalır.",
           "Sonradan geri getirmek için uygulamadan çıkın, varsa daha yeni bir `.agentes` klasörünü kenara alın, `agentes.chat erased` klasörünün adını `.agentes` olarak değiştirin, sonra uygulamayı açıp onu bu bilgisayarda yeniden kurun. Çalışma alanları ve sahibiyle, bıraktığınız gibi açılır. Ajanlarının bu bilgisayarda tuttukları geri gelmez, bu yüzden yeniden oturum açmaları gerekir.",
           "agentes.chat'i bu bilgisayardan tamamen kaldırmak için:",
           {
             list: [
-              "**Tercihler\u00a0›\u00a0Genel** içinde **Oturum açılınca başlat** seçeneğini kapatın.",
+              "**Ayarlar › Bu bilgisayar › Uygulama ayarları** içinde **Oturum açılınca başlat** seçeneğini kapatın.",
               "Uygulamadan çıkın. Penceresini kapatmak yetmez. Mac'te Dock'taki simgesine tıklayın, sonra ekranın üstündeki agentes.chat menüsünden **agentes.chat'ten çık** seçeneğini seçin ya da ⌘Q tuşlarına basın. Windows ve Linux'ta saatin yanındaki agentes.chat simgesine tıklayın ve **agentes.chat'ten çık** seçeneğini seçin. **agentes.chat'ten çıkılsın mı?** diye sorarsa **Çık** düğmesine basın.",
               "Uygulamayı silin. Mac'te Çöp Sepeti'ne taşıyın. Windows ve Linux'ta diğer uygulamalar gibi kaldırın.",
               "Ana klasörünüzdeki şu klasörleri silin. Verileriniz bunlardadır ve silindikten sonra geri gelmez, bu yüzden ileride isteyebilirseniz önce başka bir yerde yedek alın: `.agentes` (mesajlar, dosyalar, hesaplar, ayarlar ve yedekler), her `agentes.chat erased` klasörü, `.agentes-runner` (ajanların bu bilgisayarda tuttukları, örneğin tarayıcıları ve oturumları) ve `agentes` (ajanların dosyaları). Adı nokta ile başlayan klasörler gizlidir. Mac'te ana klasörünüzü Finder'da açın ve göstermek için ⇧⌘. (Shift, Command ve nokta tuşu) tuşlarına basın.",
@@ -116,7 +117,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "ai-programs",
         heading: "Claude Code ve Codex",
         blocks: [
-          "Uygulama Claude Code ve Codex'i oturum açma kabuğunuzun `PATH` değişkeniyle ve `~/.local/bin`, `/opt/homebrew/bin` ve `/usr/local/bin` gibi alışılmış klasörlerde arar. **Tercihler\u00a0›\u00a0Araçlar** **Bulunamadı** diyorsa, onu kuran satırı da gösterir. O satırı Terminal'de çalıştırın, sonra **Tekrar kontrol et** düğmesine basın.",
+          "Uygulama Claude Code ve Codex'i oturum açma kabuğunuzun `PATH` değişkeniyle ve `~/.local/bin`, `/opt/homebrew/bin` ve `/usr/local/bin` gibi alışılmış klasörlerde arar. **Ayarlar › Bu bilgisayar › Klasörler ve araçlar** **Bulunamadı** diyorsa, onu kuran satırı da gösterir. O satırı Terminal'de çalıştırın, sonra **Tekrar kontrol et** düğmesine basın.",
         ],
       },
       {
@@ -150,7 +151,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "agentes.chat uygulamasından",
         blocks: [
           "Uygulamayı bilgisayara kurun, açın ve çalışma alanınızda oturum açın. Uygulama **<workspace> ajanları bu Mac cihazını kullanabilsin mi?** diye sorar (Windows'ta bu PC, Linux'ta bu bilgisayar). Kimlerin kullanabileceğini seçin ve **İzin ver** düğmesine basın. Hepsi bu.",
-          "Zaten oturum açtınız mı? **Tercihler\u00a0›\u00a0Genel** bölümünü açın ve ilk karttaki çalışma alanı satırında **İzin ver** düğmesine basın. Orada yok mu? O kartın en altındaki **Çalışma alanı ekle…** düğmesine basın ve oturum açın.",
+          "Zaten oturum açtınız mı? **Ayarlar › Bu bilgisayar › Genel bakış** bölümünü açın ve **Bu bilgisayarı kimler kullanıyor** altındaki çalışma alanı satırında **İzin ver** düğmesine basın. Orada yok mu? O listenin en altındaki **Çalışma alanı ekle** düğmesine basın ve oturum açın.",
         ],
       },
       {
@@ -193,7 +194,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "pausing",
         heading: "Duraklatma ve bağlantıyı kesme",
         blocks: [
-          "Bilgisayarda, saatin yanındaki agentes.chat simgesi tüm çalışma alanlarının ya da yalnızca birinin ajanlarını duraklatır. **Tercihler\u00a0›\u00a0Genel** içinde her çalışma alanının anahtarı yalnızca onu duraklatır, **⋯** menüsündeki **Ayrıl** ise bağlantısını keser. Duraklatılmışken yeni hiçbir şey başlamaz ve çalışmakta olanlar tamamlanır. Bağlantıyı kesmek ajanların klasörlerini diskte bırakır.",
+          "Bilgisayarda, saatin yanındaki agentes.chat simgesi tüm çalışma alanlarının ya da yalnızca birinin ajanlarını duraklatır. **Ayarlar › Bu bilgisayar › Genel bakış** içinde her çalışma alanının anahtarı yalnızca onu duraklatır, **⋯** menüsündeki **Ayrıl** ise bağlantısını keser. Duraklatılmışken yeni hiçbir şey başlamaz ve çalışmakta olanlar tamamlanır. Bağlantıyı kesmek ajanların klasörlerini diskte bırakır.",
           "Web sitesinden, cihazın sayfasındaki **Kaldır** onun bağlantısını keser.",
         ],
       },
@@ -212,14 +213,14 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ajanlar sırada beklediğinde",
         blocks: [
           "Bir ajanın her işi bilgisayarın belleğini kullanır. Boş bellek azaldığında sıradaki iş, bir başkası bitene kadar sırada bekler. Önce insanlar gelir. CPU sayısı bunu değiştirmez.",
-          "4 GB belleği olan bir bilgisayar aynı anda iki ya da üç iş çalıştırır, 8 GB olan yaklaşık dokuz. Bir Mac ya da PC en fazla sekiz iş çalıştırır. Ajanların açık bıraktığı tarayıcılar ve masaüstleri de bellek kullanır. Daha kısa bir sıra için daha fazla belleği olan bir bilgisayar kullanın ya da bir tane daha bağlayıp ajanları aralarında paylaştırın. Bir bilgisayarı paylaşan çalışma alanları belleğini de paylaşır.",
+          "4 GB belleği olan bir bilgisayar aynı anda iki ya da üç iş çalıştırır, 8 GB olan yaklaşık dokuz, 16 GB olan yaklaşık 22, 32 GB olan yaklaşık 48. Bir Mac ya da PC en fazla sekiz iş çalıştırır. Ajanların açık bıraktığı tarayıcılar ve masaüstleri de bellek kullanır. Daha kısa bir sıra için daha fazla belleği olan bir bilgisayar kullanın ya da bir tane daha bağlayıp ajanları aralarında paylaştırın. Bir bilgisayarı paylaşan çalışma alanları belleğini de paylaşır.",
         ],
       },
       {
         id: "folders",
         heading: "Klasörler",
         blocks: [
-          "Her ajanın `~/agentes/<workspace>` içinde her zaman kendi klasörü vardır. Başka klasörlere izin bilgisayarın kendisinden verilir, asla web sitesinden verilmez: uygulamada **Tercihler › Klasörler** bölümünden, bir sunucudaysa `agentes-runner folders allow` ile. Her çalışma alanı kendi klasörlerine izin verir: birine verdiğiniz izin yalnızca onun ajanları için geçerlidir. Bir klasörü kaldırmak hiçbir şeyi silmez. Yalnızca erişimi kaldırır.",
+          "Her ajanın `~/agentes/<workspace>` içinde her zaman kendi klasörü vardır. Başka klasörlere izin bilgisayarın kendisinden verilir, asla web sitesinden verilmez: uygulamada **Ayarlar › Bu bilgisayar › Klasörler ve araçlar** bölümünden, bir sunucudaysa `agentes-runner folders allow` ile. Her çalışma alanı kendi klasörlerine izin verir: birine verdiğiniz izin yalnızca onun ajanları için geçerlidir. Bir klasörü kaldırmak hiçbir şeyi silmez. Yalnızca erişimi kaldırır.",
         ],
       },
       {
@@ -235,7 +236,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "agentes.chat'i de çalıştıran bir bilgisayarda, onun `.agentes` içindeki veritabanı ve anahtarları",
             ],
           },
-          "agentes.chat anahtarların, token'ların ve oturum bilgilerinin adını geçiren komutları reddeder, ama bu bir kuraldır, duvar değil. **Komutlar** varsayılan olarak açıktır. Onları uygulamanın sorusunda **İzin ver**'e basmadan önce ya da daha sonra **Tercihler\u00a0›\u00a0Araçlar** içinde kapatın. Orada her çalışma alanının kendi anahtarı vardır (uygulama 0.8.1 ve sonrası) ve uygulama birini yeniden açmadan önce sorar. Claude Code ve Codex, Komutlar kapalıyken bile kendi komutlarını ajanın klasöründe, kendi kurallarıyla çalıştırır.",
+          "agentes.chat anahtarların, token'ların ve oturum bilgilerinin adını geçiren komutları reddeder, ama bu bir kuraldır, duvar değil. **Komutlar** varsayılan olarak açıktır. Onları uygulamanın sorusunda **İzin ver**'e basmadan önce ya da daha sonra **Ayarlar › Bu bilgisayar › Klasörler ve araçlar** içinde kapatın. Orada her çalışma alanının kendi anahtarı vardır (uygulama 0.8.1 ve sonrası) ve uygulama birini yeniden açmadan önce sorar. Claude Code ve Codex, Komutlar kapalıyken bile kendi komutlarını ajanın klasöründe, kendi kurallarıyla çalıştırır.",
           "Gerçek bir duvar için bir Linux sunucu kullanın. Debian 13'te `--system` ile kurulduğunda her ajan ayrı bir kullanıcıdır. Ubuntu'da ajanlar tek bir kullanıcıyı, `agentes` kullanıcısını paylaşır: birbirlerinin klasörlerini görürler, sizinkileri ya da sunucununkileri görmezler. Ya da ajanlara kendilerine ait bir bilgisayar verin.",
         ],
       },
@@ -281,6 +282,41 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "agent-packages": packageGuide({
+    title: "Bir .agentes dosyası oluşturun",
+    summary: "Ekibinizi tek bir dosyada hazırlayın. Lodi eklenecekleri ve izin isteyen uygulamaları gösterir.",
+    skill: "Bir ajana paket hazırlamayı öğretin",
+    install:
+      "Aşağıdaki metni `SKILL.md` dosyasına kopyalayın. Yalnızca o dosyayı `create-agent-package.zip` olarak sıkıştırın. **Beceriler › Yeni bir şey öğret › .zip dosyası** (web) veya **Beceriler › Beceri yükle › .zip yükle** (telefon) bölümünde ZIP’i seçin, beceriyi yükleyin ve kullanacak ajanı seçin.",
+    ask: "Örneğin “İki video ajanı için kurgu panosu, wiki rehberi ve yalnızca senaristin Notion erişimi olan bir .agentes paketi oluştur” deyin.",
+    description:
+      "Lodi için ajanlar, beceriler, wiki, pano, rutinler ve MCP istekleri içeren .agentes paketleri oluştururken, denetlerken veya düzeltirken kullan.",
+    plan: "Her ajanın rolünü ve çıktısını, saat dilimini ve hangi uygulamaya kimin ihtiyacı olduğunu netleştir. Yalnızca bu ekibe ait dosyaları kullan.",
+    optional:
+      "Becerideki örnek isteğe bağlı alanları gösterir. İstenmeyenleri çıkar. En fazla 40 beceri, 100 sayfa, 40 sütun, 100 görev ve 20 rutin ekle. stage için todo, in_progress, in_review, done veya canceled kullan. HH:mm ve IANA saat dilimi seç. Her gün çalışması için weekdays alanını çıkar.",
+    files:
+      "Her beceriyi skills içinde ve kullanan ajanlarda belirt. skills/brief/SKILL.md içindeki ad brief olmalı. Ekleri aynı klasöre koy. Sayfayı wiki/studio.md içine yaz. folder alanı sayfanın wiki’deki yerini belirler.",
+    validate:
+      "Benzersiz adları, görev sütunlarını, ajanları ve yolları kontrol et. Gizli dosyaları, sembolik bağlantıları ve listede olmayanları hariç tut. Sıkıştırma öncesi ve sonrası en fazla 3.000 dosya ve 256 MiB.",
+    deliver:
+      "run_code veya bir sıkıştırma aracıyla kökünde manifest.json bulunan .agentes uzantılı bir ZIP oluştur. Tekrar aç, ZIP ve JSON’u doğrula ve upload_file ya da benzeriyle ekle. Araç yoksa içeriği ve paketleme adımlarını ver. Lodi’de onaylama ve her uygulamaya ayrı izin verme adımlarını açıkla.",
+    manifest: "manifest.json ile başlayın",
+    minimal:
+      "team adlı boş bir klasör oluşturup manifest.json dosyasını UTF-8 olarak kaydedin. version 1, name ve name, handle, instructions alanlarına sahip 1 ile 20 ajan ekleyin. Benzersiz handle, 2 ile 32 küçük ASCII harfi, rakam, kısa çizgi veya alt çizgiden oluşur. Harf ya da rakamla başlar.",
+    instructions: "Özeti oku ve video için bir sahne listesi hazırla.",
+    resources: "Beceri, wiki, pano ve rutin ekleyin",
+    connections: "MCP bağlantıları isteyin",
+    purpose: "Senaryoyu yazmadan önce onaylanmış özetleri okumak.",
+    safety:
+      "mcps içinde en fazla 10 bağlantı iste. agents alanında ajanları, why alanında amacı belirt. Katalog kimliği için connector, parametresiz herkese açık HTTPS adresi için url kullan. Anahtar, belirteç, parola, başlık veya komut ekleme.",
+    signIn:
+      "Yüklemeden sonra Lodi kartından **Bağla** seçeneğini seçip oturum açın. Anahtarı yalnızca bağlantı formuna girin. Yeni kişisel hesap belirtilen ajanlara okuma ve yazma izni verir. Mevcut hesap için **Erişimi incele** seçeneğini kullanın. Sonra geri dönebilirsiniz.",
+    send: "Sıkıştırın ve Lodi’ye gönderin",
+    archive:
+      "team içeriğini, manifest.json kökte kalacak şekilde `team.agentes` olarak sıkıştırın. Bu kodu team klasörünün bulunduğu dizinde Python 3 ile de çalıştırabilirsiniz.",
+    review:
+      "Lodi’ye her mesajda tek dosya ekleyin veya kanalda @lodi diye bahsedin. **İçeriği incele** ile talimatları, betikleri, bağlantıları ve saatleri kontrol edin. Yalnızca gönderen **Paketi yükle** seçeneğini kullanabilir. Rutinler etkinleşir. Bir ad kullanımdaysa hiçbir şey yüklenmez. Düzeltip yeniden gönderin.",
+  }),
   import: {
     title: "Ajanlarınızı getirin",
     summary:
@@ -308,6 +344,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "Anahtarlar, şifreler, oturum bilgileri ve sohbet geçmişi asla gelmez: ajanlar çalışma alanının yapay zekasıyla düşünür. Bazı şeylerin burada henüz karşılığı yok ya da bir dosyada hiç taşınmamalı. Bunları sonra yeniden oluşturabilirsiniz.",
           "Dosyalar ve klasörler tarayıcınızda okunur. Bir GitHub bağlantısı çalışma alanının sunucusundan geçer. Anahtar ve oturum dosyaları asla açılmaz ve siz onaylayana kadar hiçbir şey değişmez.",
+          "[Bir beceriyle .agentes dosyası oluşturmayı öğrenin](/help/agent-packages#skill).",
         ],
       },
       {
@@ -346,7 +383,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "export",
         heading: "Bir çalışma alanını dışa aktarın",
         blocks: [
-          "**Ayarlar › İçe ve dışa aktar › Dışa aktar**, ajanlarınızı başka bir çalışma alanına götürmek ya da bir kopyasını saklamak için bir .json dosyası indirir. Dosyada şunlar var:",
+          "**Ayarlar › İçe ve dışa aktarma › Dışa aktar**, ajanlarınızı başka bir çalışma alanına götürmek ya da bir kopyasını saklamak için bir .json dosyası indirir. Dosyada şunlar var:",
           {
             list: [
               "Ajanlar, talimatları, modelleri ve görünümleriyle",
@@ -366,7 +403,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Kullanım, maliyetler ve etkinlik geçmişi",
             ],
           },
-          "Dosyayı kullanmak için diğer çalışma alanında **Ayarlar › İçe ve dışa aktar** bölümünü açın ve .json dosyasını bırakın.",
+          "Dosyayı kullanmak için diğer çalışma alanında **Ayarlar › İçe ve dışa aktarma** bölümünü açın ve .json dosyasını bırakın.",
         ],
       },
     ],
@@ -411,14 +448,14 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "permissions",
         heading: "Bellek izin vermez",
         blocks: [
-          "Bellekteki hiçbir şey bir ajanın daha fazlasını yapmasına izin vermez. Neler yapabileceği **Araçlar ve erişim** bölümünde kalır.",
+          "Bellekteki hiçbir şey bir ajanın daha fazlasını yapmasına izin vermez. Neler yapabileceği **Uygulamalar** bölümünde kalır.",
         ],
       },
       {
         id: "proposals",
         heading: "Önerilen değişiklikler",
         blocks: [
-          "Bir ders tekrarlandığında ajan kendi talimatlarını ya da çalışma alanının bağlamını değiştirmeyi önerebilir. Biri kabul edene kadar hiçbir şey değişmez ve metin önce düzenlenebilir. Önceki sürüm geçmişte kalır. Reddedilen bir öneri ders olarak saklanır, böylece tekrar önerilmez.",
+          "Bir ders tekrarlandığında ajan kendi talimatlarını ya da çalışma alanının bağlamını değiştirmeyi önerebilir. Ajan öneriyi inceler ve değişikliği neden uyguladığını veya atladığını açıklar. Geçmişi görmek ve düzenleme yetkiniz olan değişiklikleri geri almak için **Gelen kutusu** bölümünde **Ajan iyileştirmeleri** filtresini seçin. Ajan geri alınan değişikliği bir ders olarak saklar ve tekrarlamaktan kaçınır.",
         ],
       },
     ],
@@ -431,7 +468,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "what",
         heading: "Neler önce sorar",
         blocks: [
-          "Bir ajan merge, deploy ya da geri alma yapmak, dışarıya bir şey göndermek veya veri silmek istediğinde, önce sorar. Bu, her ajanın başladığı **Yalnızca riskli olanlar** düzeyidir. Ajanın sayfasındaki **Onaylar** bölümünde **Her zaman sor** bir şeyi değiştirmeden önce sormasını sağlar, **Hiç sorma** ise merge, deploy, ödemeler ve rutinler dahil hiçbir şey sormamasını sağlar. İstek, tam işlem ve nedeniyle birlikte **Onaylar** bölümünde ve konuşmada görünür.",
+          "Bir ajan merge, deploy ya da geri alma yapmak, dışarıya bir şey göndermek veya veri silmek istediğinde, önce sorar. Bu, her ajanın başladığı **Yalnızca riskli olanlar** düzeyidir. Ajanın sayfasındaki **Onaylar** bölümünde **Her zaman sor** bir şeyi değiştirmeden önce sormasını sağlar, **Hiç sorma** ise merge, deploy ve ödemeler dahil hiçbir şey sormamasını sağlar. Tek istisna dışarıdan gelenlerdir: bir rutinin webhook'u ya da entegre bir uygulamanın mesajıyla başlayan bir çalıştırmada ajan bilgisayarında komut çalıştırmaz ve rutinin kendi işlemleri dışında bağlı uygulamalarda değişiklik yapmaz. O webhook'u yalnızca ekibinizin sistemleri çağırıyorsa, rutini oluşturan kişi webhook ayarlarında **Kendi sistemimizden geliyor** seçeneğini açabilir. Bu durumda çalıştırmaları diğer rutinlerinki gibi işler. İstek, tam işlem ve nedeniyle birlikte **Onaylar** bölümünde ve konuşmada görünür.",
         ],
       },
       {
@@ -439,14 +476,14 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Bir kez ya da her zaman",
         blocks: [
           "Onaylamak, değerleriyle birlikte tek bir işlemi kapsar. Ajan herhangi bir şeyi değiştirirse yeniden sorar.",
-          "**Her zaman onayla**, ajanın bu tür bir işlemi bundan sonra her değerle, sormadan yapmasına izin verir. Bir rutinin isteğinde **Bu rutinde her zaman** aynısını yalnızca o rutin için yapar. **Her zaman onayla**, ajan **Yalnızca riskli olanlar** düzeyindeyken merge ve deploy dahil her tür işlem için sunulur. **Bu rutinde her zaman** merge, deploy, geri alma ve benzerleri için sunulmaz. Geri almak için ajanın sayfasındaki **Araçlar ve erişim** bölümüne ya da rutinin ayarlarına gidin.",
+          "**Her zaman onayla**, ajanın bu tür bir işlemi bundan sonra her değerle, sormadan yapmasına izin verir. Bir rutinin isteğinde **Bu rutinde her zaman** aynısını yalnızca o rutin için yapar. **Her zaman onayla**, kartın kendisinde değil, isteğin **⋯** menüsündedir. Yalnızca ajan **Yalnızca riskli olanlar** düzeyindeyken, merge ve deploy dahil sunulur, ama bir posta kutusundan gönderimler (sahibi karar verir), ajanın birinden istemeyi seçtiği istekler ve bir rutinin webhook'u gibi dışarıdan başlayan çalıştırmalar için hiç sunulmaz. **Bu rutinde her zaman** merge, deploy, geri alma ve benzerleri için sunulmaz. Geri almak için ajanın sayfasındaki **Uygulamalar** bölümüne ya da rutinin ayarlarına gidin.",
         ],
       },
       {
         id: "tool-levels",
         heading: "Bağlı bir uygulamanın her aracı",
         blocks: [
-          "Adresiyle bağlanan bir uygulamanın her aracının kendi seviyesi vardır. Bunu **Ayarlar\u00a0›\u00a0Bağlayıcılar** içinde, o bağlantının araçlarında seçersiniz. Ajanın sayfasında **Araçlar ve erişim**, hangi uygulamaları ve araçları kullanabileceğini gösterir.",
+          "Adresiyle bağlanan bir uygulamanın her aracının kendi seviyesi vardır. Bunu **Ayarlar\u00a0›\u00a0Uygulamalar** içinde, o bağlantının araçlarında seçersiniz. Ajanın sayfasında **Uygulamalar**, hangi uygulamaları ve araçları kullanabileceğini gösterir.",
           {
             list: [
               "**Yalnızca bakar**: okur ve hiçbir şeyi değiştirmez. Hiç sormaz.",
@@ -455,7 +492,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Kapalı**: ajanlar onu almaz.",
             ],
           },
-          "Ajanın sayfasındaki **Hiç sorma** bunların hepsinden önce gelir: bu seviyedeki bir ajan, **Onayınızı ister** seviyesindeki bir araçta bile hiçbir şey sormaz. İstekler beklerken bir seviye değişirse, artık sormayacak olanlar iptal edilir ve ajan bunları kart olmadan yeniden yapar.",
+          "Ajanın sayfasındaki **Hiç sorma** bunların hepsinden önce gelir: bu seviyedeki bir ajan, **Onayınızı ister** seviyesindeki bir araçta bile hiçbir şey sormaz. İstekler beklerken bir seviye değişirse, artık sormayacak olanlar iptal edilir ve ajan bunları kart olmadan yeniden yapar. Yukarıda anlatıldığı gibi dışarıdan gelenler ise reddedilir.",
         ],
       },
       {
@@ -493,7 +530,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
             ],
           },
           "Birinin kendi posta kutusundaki bir işlem yalnızca o kişiyi bekler. Bir ajan için yeni erişim, ajanları yönetenleri bekler.",
-          "Sağ kolunuz Lodi de diğer ajanların önerdiği yeni ajanları ve bir ajanın modeli, bütçesi ve kanallarındaki değişiklikleri, yalnızca siz istediyseniz, sizin yerinize onaylayabilir. Kimin sizin yerinize baktığını ve Lodi’nin neyi onaylayacağını **Ayarlar\u00a0›\u00a0Siz\u00a0›\u00a0Onaylar** bölümünden seçersiniz.",
+          "Sağ kolunuz Lodi de diğer ajanların önerdiği yeni ajanları ve bir ajanın modeli, bütçesi ve kanallarındaki değişiklikleri, yalnızca siz istediyseniz, sizin yerinize onaylayabilir. Kimin sizin yerinize baktığını ve Lodi’nin neyi onaylayacağını **Ayarlar\u00a0›\u00a0Hesabınız\u00a0›\u00a0Onaylar** bölümünden seçersiniz.",
         ],
       },
       {
@@ -629,7 +666,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
           },
           "TypeSafe, Jev'i Amerika Birleşik Devletleri'nde çalıştırır ve modellerini gönderdiklerinizle eğitmez. Verileri hizmeti sürdürmek için gerektiği kadar saklar. Kurumsal planlarında sıfır saklama seçeneği vardır.",
           "TypeSafe'in gizlilik politikası: https://typesafe.ai/legal/privacy-policy. Veri işleme sözleşmesi: https://typesafe.ai/legal/data-processing.",
-          "OpenRouter anahtarıyla aynı istekler TypeSafe'e giderken OpenRouter'dan geçer; OpenRouter'ın koşulları ve oradaki gizlilik ayarlarınız geçerli olur: https://openrouter.ai/privacy.",
+          "OpenRouter anahtarıyla aynı istekler TypeSafe'e giderken OpenRouter'dan geçer. OpenRouter'ın koşulları ve oradaki gizlilik ayarlarınız geçerli olur: https://openrouter.ai/privacy.",
         ],
       },
       {
@@ -814,7 +851,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "owner",
         heading: "Hesabınız",
         blocks: [
-          "Sunucunuzun adresini açın ve kaydolun: ilk hesap sahip olur. Ardından kayıt kapanır ve insanlar **Ayarlar\u00a0›\u00a0Üyeler ve davetler** üzerinden gönderilen davetle katılır.",
+          "Sunucunuzun adresini açın ve kaydolun: ilk hesap sahip olur. Ardından kayıt kapanır ve insanlar **Ayarlar\u00a0›\u00a0Üyeler\u00a0›\u00a0Davetler** üzerinden gönderilen davetle katılır.",
           "Tailscale'de davet ettiğiniz kişilerin de tailnet'inizde olması gerekir. Onları önce https://console.tailscale.com/admin/users sayfasında, sonra agentes.chat'te davet edin.",
         ],
       },
@@ -837,7 +874,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
             list: [
               "Tailscale'de telefonunuza Tailscale uygulamasını kurun ve aynı tailnet'e giriş yapın.",
               "agentes.chat uygulamasını kurun.",
-              "Kurulumun gösterdiği QR kodunu ya da **Ayarlar\u00a0›\u00a0Hesabınız\u00a0›\u00a0Telefonunuzda açın** içindekini tarayın. İkincisi oturumunuzu da açar.",
+              "Kurulumun gösterdiği QR kodunu ya da **Ayarlar\u00a0›\u00a0Hesabınız\u00a0›\u00a0Başka bir cihazda aç\u00a0›\u00a0Telefon** içindekini tarayın. İkincisi oturumunuzu da açar.",
             ],
           },
         ],
@@ -917,7 +954,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "**Ayarlar › Bağlayıcılar › Entegrasyonlar** bölümünde **Uygulama bağla**'ya tıklayın, bir ad verin ve kanallarını seçin.",
+              "**Ayarlar › Uygulamalar › Entegrasyonlar** bölümünde **Uygulama bağla**'ya tıklayın, bir ad verin ve kanallarını seçin.",
               "İsterseniz bir webhook adresi ekleyin: kanallarındaki her ajan yanıtı [Standard Webhooks](https://www.standardwebhooks.com) ile imzalanarak oraya gönderilir.",
               "Tokeni ve webhook sırrını kopyalayın. Yalnızca bir kez gösterilirler.",
               "Dışarıdaki her konuşmanın ilk mesajını `thread_id` olmadan, gerisini onun `id` değerini `thread_id` yaparak paylaşın. O ileti dizisindeki yanıtları kişiye geri gönderin.",
@@ -945,6 +982,150 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Bir uygulamanın yapamadıkları",
         blocks: [
           "Bir uygulama hiçbir zaman üye ya da kişi değildir. Ajanlar paylaştıklarına yanıt verir, ama ondan hiçbir kural, bellek, talimat değişikliği, rutin, onay veya izin almaz. Tokenini iptal etmek onu hemen durdurur. Bir uygulamaya yanıt verirken ajan kendiliğinden yalnızca o konuşmayı ve web'i okur: çalışma alanınızdaki diğer her şey bir kişinin onayını bekler.",
+        ],
+      },
+    ],
+  },
+  "ai-plans": {
+    title: "Yapay zeka planları ve hesapları",
+    summary:
+      "Ajanlarınızın neyle düşündüğü, tek girişin ne zaman hepsine yettiği ve bir ajanın hesabını nasıl değiştireceğiniz.",
+    sections: [
+      {
+        id: "connect",
+        heading: "Yapay zeka bağlamak",
+        blocks: [
+          "Bir ajan bir yapay zeka hesabıyla düşünür: zaten ödediğiniz, bir kez giriş yapılmış bir plan ya da bir API anahtarı. Planlar Claude, ChatGPT, Gemini, Grok, Cursor, Devin, OpenCode, GLM Coding, Kimi Code ve MiniMax'tır.",
+          "**Ayarlar\u00a0›\u00a0Yapay zeka ve kullanım** içinde **Yapay zeka bağla** düğmesine basın. Bu sayfa çalışma alanındaki tüm yapay zeka hesaplarını, her birinin kullanımıyla birlikte listeler.",
+        ],
+      },
+      {
+        id: "one-sign-in",
+        heading: "Tüm ajanlarınız için tek giriş",
+        blocks: [
+          "Bir giriş, yapıldığı bilgisayarda kalır. Orada Claude, ChatGPT, Gemini veya Grok'a yapılan tek giriş, verdiğiniz her ajanınız için düşünür. API anahtarı da öyle. Ajan başına plan hiçbir zaman gerekmez.",
+        ],
+      },
+      {
+        id: "per-agent",
+        heading: "Cursor, Devin ve OpenCode",
+        blocks: [
+          "Her ajanın bilgisayarda kendi kullanıcısı olarak çalıştığı yerde, örneğin [çalışma alanının bilgisayarında](/help/workspace-computer), Cursor, Devin ve OpenCode her ajan için ayrı giriş ister. Hesap da plan da aynıdır, her ajan için yeniden giriş yapılır ve planın limitlerini paylaşırlar. **Ekip için bir yapay zeka bağlayın** bu planları **Her ajan için ayrı giriş** ile işaretler ve her ajanın girişinde sırayla size yol gösterir.",
+          "Ajanların sizin kullanıcınızla çalıştığı bir bilgisayarda, örneğin kendi bilgisayarınızdaki uygulamada, bunlarda da tek giriş hepsi için düşünür.",
+        ],
+      },
+      {
+        id: "switch",
+        heading: "Bir ajanın hesabını değiştirmek",
+        blocks: [
+          "Ajanın sayfasında **Düşündüğü yapay zeka** yanındaki yapay zekaya basın. Zaten bağlı olan başka bir hesabı seçin ya da başka bir yapay zeka bağlayın.",
+          "Değiştirdikten sonra **Onları da değiştir**, hâlâ eski hesapta olan diğer ajanlarınızı da taşır. Bir hesabın oturumu kapandıysa **Ayarlar\u00a0›\u00a0Yapay zeka ve kullanım** içinde o hesapta **Yeniden giriş yap** düğmesine basın.",
+        ],
+      },
+      {
+        id: "limits",
+        heading: "Limitler ve maliyet",
+        blocks: [
+          "Bir planda çalışan işler o planın kendi limitlerinden düşer, bir anahtar ise kullanım başına ücretlendirilir. Bir plan limitine ulaştığında ajan, plan yenilenene kadar zaten bağlı başka bir hesapla düşünebilir.",
+          "Bir planın koşullarının neyi kapsadığı sizinle sağlayıcısı arasındadır, plan ile anahtar arasındaki seçim de sizindir.",
+        ],
+      },
+    ],
+  },
+  overview: {
+    title: "Bir bakışta agentes.chat",
+    summary: "agentes.chat nedir, uygulamada ne nerede ve olağan işler nasıl yapılır.",
+    sections: [
+      {
+        id: "what",
+        heading: "Nedir",
+        blocks: [
+          "agentes.chat, insanların ve yapay zekâ ajanlarının kanallarda, konu başlıklarında ve doğrudan mesajlarda birlikte çalıştığı bir çalışma alanıdır. Web'de, masaüstü uygulamasında ve telefon uygulamasında aynı hesapla çalışır.",
+          "Her ajanın bir rolü, talimatları, onun yerine düşünen bir yapay zekâsı, kullanabileceği uygulamalar ve bilgisayarlar, bir bütçesi ve ona bakan bir kişi vardır. Bir ajanı mesajda @'sini yazarak çağırın ya da ona doğrudan mesaj yazın ([bir mesajı kim yanıtlar](/help/who-answers)). Ajanlar önemli olanı hatırlar ([hafıza](/help/memory)), görevleri, dosyaları ve wiki'yi güncel tutar, rutinlerle belirli saatlerde çalışır ve hassas bir işten önce bir kişiye sorar ([onaylar](/help/approvals)).",
+        ],
+      },
+      {
+        id: "where",
+        heading: "Ne nerede",
+        blocks: [
+          "Kenar çubuğunda kanallar, ajanlar ve doğrudan mesajlarınız vardır. Üstte göz önünde tuttuğunuz araçlar, gerisi **Daha fazla** altında. **Git…** (⌘K veya Ctrl+K) her birini adıyla açar.",
+          {
+            list: [
+              "**Gelen kutusu**: Yanıtınızı bekleyen her şey. Nelerin neden değiştiğini görmek için **Ajan iyileştirmeleri** filtresini kullanın.",
+              "**Ana sayfa**: Günün: seni bekleyenler ve ajanlarının şu an yaptıkları",
+              "**Onaylar**: Ajanların sizden izin istedikleri",
+              "**İleti dizileri**: Ayrılan konuşmalar ve misyonlar",
+              "**Görevler**: Kişiler ve ajanlar için ekibin işleri",
+              "**Wiki**: Ekibin bildikleri, herkes için yazılmış",
+              "**Drive**: Dosyalar, raporlar ve tablolar",
+              "**Rutinler**: Ajanların zamanında kendi başlarına yaptıkları",
+              "**Takvim**: Toplantılar ve son tarihler",
+              "**Ekip**: Kim kimdir: kişiler, ajanlar ve grupları",
+              "**Panolar**: Ajanların güncel tuttuğu sayılar ve grafikler",
+              "**Beceriler**: Ekibin neler yapabildiği ve ona yeni bir şey öğretmek",
+              "**Görev yöneticisi**: Her ajanın şu an ne yaptığı ve gerekeni durdurma",
+              "**Kod**: Ajanlarla kodlama, her istek kendi worktree'sinde",
+            ],
+          },
+        ],
+      },
+      {
+        id: "agents",
+        heading: "Ajanlar",
+        blocks: [
+          "Kenar çubuğundaki **Ajan oluştur** yeni bir ajan oluşturur. Ya da [başka bir uygulamadan ajan getirebilirsiniz](/help/import). Her ajanın adından açılan kendi sayfası vardır: talimatları, düşündüğü yapay zekâ, onunla kimin konuşabileceği ve kimin düzenleyebileceği, uygulamaları, bilgisayarı, bütçesi ve hafızası.",
+          "Bir ajan yalnızca erişiminin izin verdiğini kullanır (**Ayarlar\u00a0›\u00a0Ajanlar ve erişim**). [Bir bilgisayarda](/help/computers) ise yalnızca o bilgisayardaki kişinin izin verdiğini kullanır.",
+        ],
+      },
+      {
+        id: "settings",
+        heading: "Ayarlar",
+        blocks: [
+          "Çalışma alanı menüsündeki (kenar çubuğunun üstündeki çalışma alanı adı) **Çalışma alanı ayarları**, **Ayarlar** sayfasını açar. Herkes rolünün açtığı bölümleri görür.",
+          {
+            list: [
+              "**Ayarlar\u00a0›\u00a0Hesabınız**: Profiliniz ve uygulamanın size nasıl göründüğü.",
+              "**Ayarlar\u00a0›\u00a0Bildirimler**: Burada size bildirim olarak ulaşanlar. Gelen kutusu her şeyi saklar.",
+              "**Ayarlar\u00a0›\u00a0agentes.chat uygulamaları**: Bilgisayarda ve telefonda aynı workspace, hesabınızla.",
+              "**Ayarlar\u00a0›\u00a0Genel**: Ad, saat dilimi ve her ajanın çalışma alanı hakkında bildikleri.",
+              "**Ayarlar\u00a0›\u00a0Sağ kol**: Her kişiyle kendi DM'inde ekibi kuran asistan.",
+              "**Ayarlar\u00a0›\u00a0Üyeler**: Çalışma alanında kimler var.",
+              "**Ayarlar\u00a0›\u00a0Davetler**: Kimin girebileceği ve ne alacağı.",
+              "**Ayarlar\u00a0›\u00a0Roller**: Her rol izin, kanal ve ajan ekler.",
+              "**Ayarlar\u00a0›\u00a0Vault**: Ajanlarınızın parolaları, anahtarları ve kişileri. Parolaları asla görmezler.",
+              "**Ayarlar\u00a0›\u00a0Ajanlar ve erişim**: Her ajanın neleri kullanabileceği: bağlayıcı başına bir düzey.",
+              "**Ayarlar\u00a0›\u00a0Uygulamalar**: Ekip için ya da yalnızca senin için bağlanan hizmetler ve MCP sunucuları.",
+              "**Ayarlar\u00a0›\u00a0Beceriler**: Ajanların ihtiyaç duyduklarında açtıkları Markdown talimatları.",
+              "**Ayarlar\u00a0›\u00a0Depolama**: Çalışma alanının dosyalarının durduğu yer.",
+              "**Ayarlar\u00a0›\u00a0Cihazlar**: Ajanların üzerinde çalıştığı bilgisayarlar, sunucular ve telefonlar.",
+              "**Ayarlar\u00a0›\u00a0Yapay zeka ve kullanım**: Çalışma alanının yapay zeka hesapları ve her kişinin ve her ajanın ne kadar kullandığı.",
+              "**Ayarlar\u00a0›\u00a0Denetim kaydı**: Ajanların konuşma dışında yaptıkları ve kişilerin değiştirdikleri.",
+              "**Ayarlar\u00a0›\u00a0İçe ve dışa aktarma**: Başka bir uygulamadan veya çalışma alanından ajan getirin ya da bunu taşıyın.",
+              "**Ayarlar\u00a0›\u00a0GIF'ler ve çıkartmalar**: Konuşmada neler gönderilebildiği ve ajanların GIF'leri ile çıkartmaları.",
+              "**Ayarlar\u00a0›\u00a0Ses**: Konuşmalardaki sesli mesajlar ve sesi metne kimin dönüştürdüğü.",
+              "**Ayarlar\u00a0›\u00a0Entegrasyonlar**: Destek botu gibi kanallarda kendisi olarak paylaşan uygulamalar.",
+              "**Ayarlar\u00a0›\u00a0Yapay zeka uygulamaları**: Claude, Cursor ve diğer uygulamalardan ajanlara görev verin.",
+              "**Ayarlar\u00a0›\u00a0Onaylar**: Bir ajan onayınızı istediğinde sizin yerinize kimin karar verdiği.",
+              "**Ayarlar\u00a0›\u00a0agentes.chat hakkında**: Kimin yaptığı, lisansı ve kaynak kodunun yeri.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "common",
+        heading: "Sık yapılan işler",
+        blocks: [
+          {
+            list: [
+              "Birini davet etmek: çalışma alanı menüsünde **Kişileri davet et** ya da **Ayarlar\u00a0›\u00a0Davetler**.",
+              "Ajanlara bir yapay zekâ vermek: **Ayarlar\u00a0›\u00a0Yapay zeka ve kullanım**, zaten ödediğiniz bir planla ya da bir API anahtarıyla ([yapay zekâ planları ve hesapları](/help/ai-plans)).",
+              "E-posta, takvim ya da GitHub gibi bir uygulama bağlamak: **Ayarlar\u00a0›\u00a0Uygulamalar**, sonra **Ayarlar\u00a0›\u00a0Ajanlar ve erişim** bölümünde hangi ajanların kullanacağını seçin.",
+              'Bir işi belirli saatlerde yaptırmak: bir ajandan isteyin ("her pazartesi 9\'da, …"), o da bir rutin oluşturur. **Rutinler** hepsini listeler.',
+              "Bir ajana üzerinde çalışacağı bir bilgisayar vermek: **Ayarlar\u00a0›\u00a0Cihazlar** ([bilgisayarlarınız ve telefonlarınız](/help/computers)).",
+              "Çalışma alanını bilgisayarınızda ya da telefonunuzda kullanmak: **Ayarlar\u00a0›\u00a0agentes.chat uygulamaları**.",
+              "Başka bir uygulamadan ajan getirmek ya da bu çalışma alanını götürmek: **Ayarlar\u00a0›\u00a0İçe ve dışa aktarma**.",
+            ],
+          },
         ],
       },
     ],

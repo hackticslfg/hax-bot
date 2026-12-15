@@ -14,7 +14,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   bell: "notifications",
   search: "search",
   plus: "add",
-  send: "arrow_upward",
+  send: "send",
   back: "arrow_back",
   more: "more_vert",
   check: "check",
@@ -34,6 +34,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   sound: "volume_up",
   target: "adjust",
   list: "format_list_bulleted",
+  filter: "filter_list",
   reply: "chat",
   copy: "content_copy",
   link: "link",
@@ -95,6 +96,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   text: "notes",
   eye: "visibility",
   down: "arrow_downward",
+  download: "download",
   wifi: "wifi",
   members: "group",
   person: "person",
@@ -110,6 +112,7 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   calendar: "calendar_today",
   message: "chat_bubble",
   plug: "power",
+  apps: "dashboard_customize",
   audienceEveryone: "groups",
   audienceOwner: "admin_panel_settings",
   spreadsheet: "table_chart",
@@ -137,13 +140,19 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   curve: "conversion_path",
   elbow: "turn_right",
   heading: "format_size",
+  call: "call",
+  callEnd: "call_end",
+  micOff: "mic_off",
+  video: "videocam",
+  videoOff: "videocam_off",
+  captions: "closed_caption",
 };
 
-/** The tab bar's glyphs on Android (`tabGlyphs.ts`): Agentes keeps our agent. */
+/** The tab bar's glyphs on Android (`tabGlyphs.ts`): Agentes keeps our agent; the Drive is the folder (as `drive`). */
 export const TAB_MATERIAL = {
   chats: "forum",
-  threads: "chat",
+  drive: "folder",
   agents: null,
-  activity: "notifications",
+  activity: "inbox",
   search: "search",
 } as const;

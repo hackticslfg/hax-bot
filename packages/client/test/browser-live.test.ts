@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
 import {
   BROWSER_DRAG_FLUSH_MS,
   BROWSER_FPS,
@@ -7,11 +6,14 @@ import {
   BROWSER_INPUT_BATCH,
   BROWSER_UNWATCH_DELAY_MS,
   type BrowserInputEvent,
+  browserCardAt,
   browserFps,
   browserHandoffOf,
+  browserShownAt,
   browserSiteUrl,
   browserSteps,
   clickEvents,
+  copiesSelection,
   createBrowserLiveConnection,
   createBrowserWatches,
   createTouchInput,
@@ -19,14 +21,12 @@ import {
   fitFrame,
   frameMetadata,
   framePoint,
-  handoffFuse,
-  handoffTimeLeft,
-  handoffWantsWords,
   inputProblem,
   jpegSize,
   keyboardEvents,
   keyEvents,
   modifiersOf,
+  noteLooksSecret,
   pagePoint,
   parseBrowserLiveMessage,
   parseBrowserPointer,
@@ -38,6 +38,7 @@ import {
 } from "../src/browser";
 import { PASTE_MAX_BYTES, pasteBytes } from "../src/desktop";
 import { toolActivity } from "../src/lib/activity";
+import { type CopySlot, nextCopy } from "../src/lib/next-copy";
 import { shownAddress } from "../src/lib/sites";
 
 const AGENT = "11111111-1111-4111-8111-111111111111";
@@ -103,6 +104,47 @@ describe("agent browser input (ADR 0040)", () => {
       "mousePressed",
       "mouseReleased",
     ]);
+  });
+
+  test("a character made with AltGr or the Mac's Option is typed, not sent as a chord", () => {
+    const altGr = (key: string) => ({
+      key,
+      ctrlKey: true,
+      altKey: true,
+      getModifierState: (m: string) => m === "AltGraph",
+    });
+    // Windows reports AltGr as Ctrl+Alt: "@" on a Portuguese keyboard, and the others on AltGr.
+    for (const key of ["@", "€", "[", "]", "{", "}", "\\", "|", "~"]) {
+      expect(keyboardEvents(altGr(key), false)).toEqual([{ kind: "text", text: key }]);
+    }
+    // A real Ctrl+Alt shortcut, with no AltGraph, stays a chord.
+    expect(keyboardEvents({ key: "t", ctrlKey: true, altKey: true, getModifierState: () => false }, false)).toEqual(
+      keyEvents("t", 3),
+    );
+    // Option alone on the person's Mac makes characters ("@" on a German Mac); elsewhere Alt+F stays a shortcut.
+    expect(keyboardEvents({ key: "@", altKey: true }, false, true)).toEqual([{ kind: "text", text: "@" }]);
+    expect(keyboardEvents({ key: "f", altKey: true }, false, false)).toEqual(keyEvents("f", 1));
+    expect(keyboardEvents({ key: "c", altKey: true, metaKey: true }, false, true)).toEqual(keyEvents("c", 3));
+  });
+
+  test("the next copy is the text handed in; nothing selected rejects, and the slot is free again", async () => {
+    const slot: CopySlot = { current: null };
+    const first = nextCopy(slot);
+    slot.current?.("Order 1234");
+    expect(await first).toBe("Order 1234");
+    expect(slot.current).toBeNull();
+    const empty = nextCopy(slot);
+    slot.current?.("");
+    expect(await empty.catch(() => "rejected")).toBe("rejected");
+    expect(slot.current).toBeNull();
+  });
+
+  test("copy and cut keys are told apart from other chords", () => {
+    expect(keyEvents("c", 2).map(copiesSelection)).toEqual([true, false]);
+    expect(keyEvents("X", 4).map(copiesSelection)).toEqual([true, false]);
+    expect(keyEvents("c", 3).some(copiesSelection)).toBe(false);
+    expect(keyEvents("v", 2).some(copiesSelection)).toBe(false);
+    expect(copiesSelection({ kind: "text", text: "c" })).toBe(false);
   });
 
   test("a click on a letterboxed frame lands on the page; the bands around it don't", () => {
@@ -406,6 +448,24 @@ describe("agent browser live connection (ADR 0040)", () => {
 
   test("messages are checked", () => {
     expect(parseBrowserLiveMessage({ type: "browser.frame", agentId: AGENT, seq: 1 })).toBeNull();
+    expect(parseBrowserLiveMessage({ type: "browser.copied", agentId: AGENT, text: "Order 1234" })).toEqual({
+      type: "browser.copied",
+      agentId: AGENT,
+      text: "Order 1234",
+    });
+    expect(parseBrowserLiveMessage({ type: "browser.copied", agentId: AGENT })).toBeNull();
+    const copied: string[] = [];
+    const live = createBrowserLiveConnection({
+      send: () => {},
+      agentId: AGENT,
+      onFrame: () => {},
+      onStatus: () => {},
+      onCopied: (text) => copied.push(text),
+    });
+    live.start();
+    live.handleMessage({ type: "browser.copied", agentId: AGENT, text: "" });
+    expect(copied).toEqual([""]);
+    live.close();
     expect(parseBrowserLiveMessage({ type: "error", agentId: AGENT, code: "forbidden" })).toEqual({
       type: "error",
       agentId: AGENT,
@@ -515,15 +575,6 @@ describe("agent browser requests (ADR 0040)", () => {
     expect(browserHandoffOf(null)).toBeNull();
   });
 
-  test("time left and the fuse", () => {
-    const now = new Date("2026-10-19T10:05:00.000Z").getTime();
-    const t = ((key: string, o?: { count?: number }) => `${o?.count} ${key}`) as unknown as TFunction;
-    expect(handoffTimeLeft(t, base, now)).toBe("5 format.inMinutes");
-    expect(handoffFuse(base, now)).toBeCloseTo(0.5);
-    expect(handoffTimeLeft(t, { expiresAt: null }, now)).toBeNull();
-    expect(handoffTimeLeft(t, base, now + 6 * 60_000)).toBeNull();
-  });
-
   test("the watching log keeps the browser calls only", () => {
     expect(
       browserSteps([
@@ -550,6 +601,36 @@ describe("agent browser requests (ADR 0040)", () => {
         },
       ]).map((s) => s.tool),
     ).toEqual(["browser_open"]);
+  });
+
+  test("the card stays where it showed: what people send while it browses goes under it", () => {
+    const at = (iso: string) => Date.parse(iso);
+    const step = (since?: number) => ({
+      kind: "call" as const,
+      id: "c1",
+      tool: "browser_open",
+      connector: null,
+      detail: null,
+      code: null,
+      output: [],
+      running: true,
+      ...(since === undefined ? {} : { since }),
+    });
+    const rows = [
+      { id: "ask", createdAt: "2026-12-04T10:00:00.000Z" },
+      { id: "also", createdAt: "2026-12-04T10:00:30.000Z" },
+      { id: "more", createdAt: "2026-12-04T10:00:40.000Z" },
+    ];
+    const run = { shownAt: browserShownAt([step(at("2026-12-04T10:00:10.000Z"))]), triggerMessageId: "ask" };
+    expect(browserCardAt(rows, run, (r) => r)).toBe(1);
+    // Nothing since it showed, or no step says when: at the end, as it always was.
+    expect(browserCardAt(rows.slice(0, 1), run, (r) => r)).toBe(1);
+    expect(browserCardAt(rows, { shownAt: browserShownAt([step()]), triggerMessageId: "ask" }, (r) => r)).toBe(3);
+    // A device clock behind the server's never puts it above the message that started it.
+    const behind = { shownAt: at("2026-12-04T09:59:00.000Z"), triggerMessageId: "ask" };
+    expect(browserCardAt(rows, behind, (r) => r)).toBe(1);
+    // Rows that aren't messages (a day's line) are passed over.
+    expect(browserCardAt([null, ...rows], run, (r) => r)).toBe(2);
   });
 });
 
@@ -845,6 +926,7 @@ describe("input in bursts, not one message per event", () => {
 
 describe("the agent is in its browser", () => {
   test("its current tool, or its latest call, is a browser tool (also through the computer's bridge)", () => {
+    expect(usesBrowser({ tool: "personal_browser" })).toBe(false);
     expect(usesBrowser({ tool: "browser_click" })).toBe(true);
     expect(usesBrowser({ tool: "mcp__agentes__browser_read" })).toBe(true);
     const call = (id: string, tool: string) => ({ kind: "call", id, tool, detail: null, running: false });
@@ -857,6 +939,8 @@ describe("the agent is in its browser", () => {
 
   test("the bar says 'usando o navegador', not 'consultando o browser'", () => {
     expect(toolActivity("browser_open")).toEqual({ kind: "browsing" });
+    expect(toolActivity("personal_browser")).toEqual({ kind: "browsing" });
+    expect(toolActivity("mcp__agentes__personal_browser")).toEqual({ kind: "browsing" });
     expect(toolActivity("mcp__agentes__browser_click")).toEqual({ kind: "browsing" });
   });
 });
@@ -914,18 +998,21 @@ describe("the frame's real size", () => {
   });
 });
 
-describe("handoffWantsWords", () => {
-  test("a request that asks the person something, or to tell it something, opens the hand back with its note", () => {
-    const ask = (instructions: string) => handoffWantsWords({ kind: "ask", instructions });
-    expect(ask("Entrar no painel com a conta de teste")).toBe(false);
-    expect(ask("Faça login no Stripe. Qual plano aparece?")).toBe(true);
-    expect(ask("Entre no banco e me diga o saldo")).toBe(true);
-    expect(ask("Sign in and let me know which plan shows")).toBe(true);
-    expect(ask("Inicia sesión y dime el código")).toBe(true);
-    expect(ask("ログインしてください。どのプランですか？")).toBe(true);
-    // The person's own take over asked nothing.
-    expect(handoffWantsWords({ kind: "takeover", instructions: "Qual?" })).toBe(false);
-    expect(handoffWantsWords(null)).toBe(false);
+describe("noteLooksSecret", () => {
+  test("a hand-back note shaped like a one-time code or a password, not words or an address", () => {
+    for (const secret of ["482913", "4829 13", "482-913", "A1B2C3", "Hunter2!x", "s3nh@forte"])
+      expect(noteLooksSecret(secret)).toBe(true);
+    for (const words of [
+      "",
+      "Pronto",
+      "Obrigado!",
+      "coloquei o código 482913",
+      "123",
+      "12345678901",
+      "https://example.com/a1",
+      "ana1@example.com",
+    ])
+      expect(noteLooksSecret(words)).toBe(false);
   });
 });
 

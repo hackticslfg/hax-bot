@@ -66,12 +66,13 @@ const pairMac = (api: ReturnType<typeof createFakeApi>, browser: boolean) =>
 describe("Como trabalha under the name", () => {
   test("where, who thinks and the browser, in three cells (where first); each opens its dialog", async () => {
     await open();
-    expect(sentence().textContent).toContain("ComputadorNenhum computador");
+    // "Trabalha no" with no computer too: the computer's own entry above it is the one named "Computador".
+    expect(sentence().textContent).toContain("Trabalha noNenhum computador");
     expect(sentence().textContent).toContain("Pensa com");
     // On the API: its model, then that it pays per use.
     expect(brainCell()).toEqual({ label: "Pensa com", value: "Claude Sonnet 5.5", sub: "Pela API" });
     expect(sentence().textContent).toContain("Navegadornão navega em sites");
-    expect(sentence().textContent?.indexOf("Computador")).toBeLessThan(
+    expect(sentence().textContent?.indexOf("Trabalha no")).toBeLessThan(
       sentence().textContent?.indexOf("Pensa com") ?? 0,
     );
     for (const word of ["Mudar quem pensa", "Mudar onde trabalha", "Mudar o navegador"])

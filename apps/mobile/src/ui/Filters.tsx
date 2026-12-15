@@ -1,15 +1,23 @@
-import { type ReactNode, useEffect, useRef } from "react";
-import { Pressable, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
+import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
+import { Platform, Pressable, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { Count } from "./Count";
+import { filterSurface } from "./field-surface";
+import { FILTER_CHIP as CHIP, revealFilter } from "./filter-layout";
 import { haptics } from "./haptics";
+import { Icon } from "./Icon";
 import type { IconName } from "./icons.data";
+import { InSectionSheet } from "./inSectionSheet";
+import { controlRadius } from "./radius";
 import { SCREEN_X, TOOL_H, TOUCH } from "./rhythm";
+import { rippleOf } from "./ripple";
 import { systemText } from "./Text";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE, weights } from "./type-scale";
 
-/** How much of the pill before stays in sight when the row follows the selected one. */
-const PEEK = 40;
+const ANDROID = Platform.OS === "android";
+const CHIP_RADIUS = controlRadius(TOOL_H);
+const SLOP = (TOUCH - TOOL_H) / 2;
+const LABEL_LARGE = { ...systemText("subhead", weights.medium), letterSpacing: 0.1 };
 
 export interface FilterItem {
   key: string;
@@ -30,50 +38,121 @@ export interface FiltersProps {
   onChange: (key: string) => void;
 }
 
-/** Horizontal pills over a list; the selected one is ink, and the row follows it when it changes from outside. */
+/**
+ * Horizontal filters over a list; the selected one is ink, and the row follows it when it changes from outside. On
+ * Android they are Material's filter chips: outlined, the chosen one in the tonal fill with a check.
+ */
 export function Filters({ items, value, onChange }: FiltersProps) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion, fieldEdges } = useTheme();
+  const inSheet = useContext(InSectionSheet);
   const row = useRef<ScrollViewInstance>(null);
-  const lefts = useRef(new Map<string, number>());
-  useEffect(() => {
-    const left = lefts.current.get(value);
-    if (left !== undefined) row.current?.scrollTo({ x: Math.max(0, left - PEEK), animated: true });
-  }, [value]);
+  const boxes = useRef(new Map<string, { x: number; width: number }>());
+  const offset = useRef(0);
+  const viewport = useRef(0);
+  const reveal = useCallback(
+    (animated: boolean) => {
+      const box = boxes.current.get(value);
+      if (!box) return;
+      const x = revealFilter(box, offset.current, viewport.current, SCREEN_X);
+      if (x === null) return;
+      offset.current = x;
+      row.current?.scrollTo({ x, animated: animated && !reducedMotion });
+    },
+    [value, reducedMotion],
+  );
+  useEffect(() => reveal(true), [reveal]);
+  const measure = (key: string, box: { x: number; width: number }) => {
+    boxes.current.set(key, box);
+    if (key === value) reveal(false);
+  };
   return (
     <ScrollView
       ref={row}
       horizontal
+      onLayout={(e) => {
+        viewport.current = e.nativeEvent.layout.width;
+        reveal(false);
+      }}
+      onScrollEndDrag={(e) => {
+        offset.current = e.nativeEvent.contentOffset.x;
+      }}
+      onMomentumScrollEnd={(e) => {
+        offset.current = e.nativeEvent.contentOffset.x;
+      }}
       showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
+      // The horizontal list must pass the first tap on a filter through too (LargeTitleScreen).
+      keyboardShouldPersistTaps={inSheet ? "always" : "handled"}
       // A ScrollView grows and shrinks by default: in a screen's column beside another one, the chips took half the
       // height, and under a list that fills the rest (the tasks board) they were squeezed and cut at the bottom.
-      style={{ flexGrow: 0, flexShrink: 0 }}
-      contentContainerStyle={{ gap: 8, paddingHorizontal: SCREEN_X, paddingBottom: 4 }}
+      // A touch never reaches past its scroll view, so the row takes in the pills' whole target above and below
+      // (`SLOP`) and gives it back in its margins: it sits and spaces the screen as the 32 pills with 4 under them.
+      style={{ flexGrow: 0, flexShrink: 0, marginTop: -SLOP, marginBottom: 4 - SLOP }}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: SCREEN_X, paddingVertical: SLOP }}
     >
       {items.map((item) => {
         const on = item.key === value;
+        const pick = () => onChange(item.key);
+        if (ANDROID) {
+          const ink = on ? colors.ink : colors.muted;
+          return (
+            // The clip carries the chip's corners (a ripple fills its view's box) and the slop, so the touch reaches in.
+            <View
+              key={item.key}
+              hitSlop={{ top: SLOP, bottom: SLOP }}
+              onLayout={(e) => measure(item.key, e.nativeEvent.layout)}
+              style={{ borderRadius: CHIP_RADIUS, overflow: "hidden" }}
+            >
+              <Pressable
+                onPress={pick}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                hitSlop={{ top: SLOP, bottom: SLOP }}
+                android_ripple={rippleOf(colors.ripple)}
+                style={{
+                  minHeight: TOOL_H,
+                  paddingHorizontal: (on ? CHIP.checkSide : CHIP.side) - CHIP.outline,
+                  borderRadius: CHIP_RADIUS,
+                  borderWidth: CHIP.outline,
+                  ...filterSurface(colors, fieldEdges, "android", on),
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: CHIP.gap,
+                }}
+              >
+                {on ? <Icon name="check" size={CHIP.check} color={colors.ink} /> : null}
+                <RNText maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[LABEL_LARGE, { color: ink }]}>
+                  {item.label}
+                </RNText>
+                {item.count !== undefined ? (
+                  <Count value={item.count} size={14} weight={weights.medium} color={ink} />
+                ) : null}
+              </Pressable>
+            </View>
+          );
+        }
         const color = on ? colors.bg : colors.muted;
         return (
           <Pressable
             key={item.key}
-            onLayout={(e) => lefts.current.set(item.key, e.nativeEvent.layout.x)}
+            onLayout={(e) => measure(item.key, e.nativeEvent.layout)}
             onPress={() => {
               if (!on) haptics.selection();
-              onChange(item.key);
+              pick();
             }}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             // The slop makes the pill's target the 44 a finger needs without spacing the row out.
-            hitSlop={{ top: (TOUCH - TOOL_H) / 2, bottom: (TOUCH - TOOL_H) / 2 }}
+            hitSlop={{ top: SLOP, bottom: SLOP }}
             style={({ pressed }) => (pressed && !on ? { opacity: 0.6 } : null)}
           >
             <View
               style={{
                 minHeight: TOOL_H,
+                minWidth: TOUCH,
+                justifyContent: "center",
                 paddingHorizontal: 14,
-                borderRadius: 999,
-                // Off, the search field's fill: `sunken` is darker than the dark page, and the pill vanished.
-                backgroundColor: on ? colors.ink : colors.plate,
+                borderRadius: CHIP_RADIUS,
+                ...filterSurface(colors, fieldEdges, "ios", on),
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,

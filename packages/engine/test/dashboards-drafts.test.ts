@@ -3,7 +3,7 @@ import { orgTopic, type PubSub, type RealtimeEvent, userTopic } from "@agentesch
 import { type Database, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import type { FakeReply } from "@agenteschat/providers/testing";
-import { WIDGET_SCHEDULE_CRON } from "@agenteschat/ui/widgets/spec";
+import { noteLimitFor, WIDGET_SCHEDULE_CRON } from "@agenteschat/ui/widgets/spec";
 import {
   askWidgetChange,
   confirmWidget,
@@ -173,7 +173,7 @@ describe("test before creating (ADR 0135 §16)", () => {
     const draft = await testWidget(dash(), f.owner.id, f.org.id, sales.id, ask());
     const confirm = {
       dashboardId: other.id,
-      size: "s" as const,
+      size: "2x2" as const,
       schedule: "hour" as const,
       alert: { enabled: true, condition: "drops 20%" },
     };
@@ -192,7 +192,7 @@ describe("test before creating (ADR 0135 §16)", () => {
       title: "Visitas no site",
       schedule: "hour",
       alert: { enabled: true, condition: "drops 20%" },
-      layout: { w: 1, h: 1 },
+      layout: { w: 2, h: 2 },
     });
     const onBoard = await getDashboard(dash(), f.owner.id, f.org.id, other.id);
     expect(onBoard.widgets.map((w) => w.id)).toEqual([draft.id, expect.any(String)]);
@@ -227,7 +227,7 @@ describe("test before creating (ADR 0135 §16)", () => {
     });
     const draft = await testWidget(dash(), nina.id, f.org.id, b.id, ask());
     await drainOutbox(f.db, f.handlers);
-    const input = { size: "m" as const, schedule: "manual" as const, alert: { enabled: false, condition: "" } };
+    const input = { size: "4x2" as const, schedule: "manual" as const, alert: { enabled: false, condition: "" } };
     await expect(
       confirmWidget(dash(), f.owner.id, f.org.id, draft.id, { ...input, dashboardId: b.id }),
     ).rejects.toMatchObject({ code: "widget.not_found" });
@@ -299,7 +299,7 @@ describe("test before creating (ADR 0135 §16)", () => {
     await expect(
       confirmWidget(dash(), f.owner.id, f.org.id, draft.id, {
         dashboardId: b.id,
-        size: "m",
+        size: "4x2",
         schedule: "manual",
         alert: { enabled: false, condition: "" },
       }),
@@ -386,7 +386,7 @@ describe("who names a widget (ADR 0135 §17)", () => {
     expect((await widgetOf(w.id))?.title).toBe("Minhas visitas");
   });
 
-  test("a note longer than one short sentence is a tool error the agent fixes", async () => {
+  test("a note longer than its card's one line is a tool error the agent fixes", async () => {
     const results: string[] = [];
     await setupWidgets((req, call) => {
       const last = JSON.stringify(req.messages.at(-1)?.content);
@@ -401,7 +401,8 @@ describe("who names a widget (ADR 0135 §17)", () => {
     const b = await board();
     const draft = await testWidget(dash(), f.owner.id, f.org.id, b.id, ask());
     await drainOutbox(f.db, f.handlers);
-    expect(results[0]).toContain("at most 140 characters");
+    // One line of the card's foot: the limit of the draft's width, said to the agent.
+    expect(results[0]).toContain(`at most ${noteLimitFor(draft.layout.w)} characters`);
     expect((await widgetOf(draft.id))?.spec).toMatchObject({ note: "1.012 visitantes" });
   });
 });

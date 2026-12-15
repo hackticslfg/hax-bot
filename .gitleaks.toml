@@ -23,9 +23,9 @@ condition = "AND"
 paths = ['''(^|/)test/''']
 regexes = ['''^(abc123def456ghi789|9f8e7d6c5b4a3210|sk-ant-api03-abcdefghijklmnop)$''']
 
-# A Himetrica site key only names the site to the analytics tracker, which sends it from every page.
+# A website analytics tag's site key only names the site to its tracker, which sends it from every page.
 [[allowlists]]
-description = "Himetrica site keys (public by design)"
+description = "Analytics site keys (public by design)"
 regexes = ['''^hm_[0-9a-f]{48}$''']
 
 # A test's made-up key for a server row once had a restricted Stripe key's shape ("rk_test_" and ten letters), in one
@@ -43,6 +43,15 @@ commits = ["4ab7eabf182cbd7da2e1cf0fad078b0dcfcd87c0"]
 description = "Made-up private keys read as one in a test, in one past commit"
 targetRules = ["private-key"]
 commits = ["cfab1cb463a3470c8303f3b2efac9c17959d5e2b"]
+
+# The agent plugins' tests built made-up private keys at run time between PEM markers that sat close enough for the
+# private-key rule to read two as one key, in one commit of their branch. History stays as it is, so that commit is
+# allowed for this rule only; the tests now join the label at run time, and a real key in any other commit still fails
+# the scan.
+[[allowlists]]
+description = "Made-up private keys read as one in the plugins' tests, in one past commit"
+targetRules = ["private-key"]
+commits = ["ab8d5d4de0a5f55f6790ce2ff429b6617838d0ad"]
 
 # The characters the runner draws a desktop's VNC passwords from (letters and digits without look-alikes) sit
 # in a constant whose name says "password", so the generic rule reads the alphabet as a key. Only that exact
@@ -83,3 +92,14 @@ targetRules = ["jwt"]
 condition = "AND"
 paths = ['''^packages/adapters/test/bad-actor\.test\.ts$''']
 regexes = ['''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJyZXBseSJ9\.c2lnbmF0dXJlLWhlcmU$''']
+
+# The emails pictured in the catalog once carried a made-up link token of a key's shape, in one commit of their
+# branch. History stays as it is, so only that exact token in that file in that commit is allowed; the file now uses an
+# obviously made-up word.
+[[allowlists]]
+description = "A made-up link token in the catalog's emails, in one past commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["ff66cc3e573edde698f4b2f7d865dd2912462a99"]
+paths = ['''^scripts/catalog/emails\.ts$''']
+regexes = ['''^Xk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue$''']

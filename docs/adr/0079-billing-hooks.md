@@ -176,3 +176,69 @@ link is under 5 KB, well inside the 8 KB request line servers and proxies take; 
 
 Deploy order: the billing service first, reading the three fields as optional so a server from before them still opens
 every page, then this server. The shared test vector (§3) carries them.
+
+## Amendment (2026-12-03): what a referral takes off, on the plan step (§3, §6)
+
+The onboarding's plan step shows the discount the workspace's referral gives before Checkout takes it off, in the look
+the site's prices and the billing service's own pages give it: the plan's own price struck before the lowered one, a
+green chip that says how much and for how long, and the fine line that Checkout applies it. This server still names no
+plan nor price. The chip, the struck price and Checkout's coupon come from one decision, the billing service's, for this
+workspace and this person:
+
+- **`GET /api/app/organizations/{orgId}/billing-offer`** (owners and admins, `manage_billing`, as the billing link)
+  answers `{ url, expiresAt }`: `url` is `<BILLING_URL>/offer.json?t=<token>`, the token sealed as a link's (§3: the
+  same AES-256-GCM under the key derived from `BILLING_LINK_SECRET`, by `sealLinkToken`, its claims `BillingOfferClaims`
+  in `packages/engine/src/billing-link.ts`): `aud: "agentes-billing-offer"`, which no link has, so it never opens a
+  session, `iat` and `exp` (`iat + 300`), `orgId` and `userId`. The billing service opens it under §3's checks of tag,
+  clock and lifetime, refuses any other `aud`, and may read it more than once while it lasts: it has no `jti`, since it
+  only reads. 404 `billing.off` without a billing service, so a self-hosted server never asks.
+- **The browser reads `url`** with `locale` added (the app's language, as `plans.json` takes it) and its cookies
+  (`credentials: "include"`). Before its first billing link a workspace is nobody's referral yet: only the billing
+  service's own cookie knows the link the person came by. The billing service answers as the next billing link would
+  decide with that click, so the plan step and Checkout agree. They agree within one browser only: the desktop app's
+  window never holds that cookie (a referral link and the billing link both open in the person's browser), so there the
+  step shows the plan's own price while Checkout, in the browser, may still take the discount off. Reading it writes
+  nothing: the workspace is still attributed at its billing link, as before.
+- **It answers** `{ "offer": { "discount_percent", "months", "prices": { "<plan key>": "<price>" } } }`, or
+  `{ "offer": null }` whenever Checkout would take nothing off: the percent Checkout's coupon takes off on the plan
+  list's period, its months, and each plan's price meanwhile, written as `plans.json` writes prices, with no tax words
+  (the plan list's own prices carry none either, so a strike never runs through them). It never names whose link it
+  was. Headers: `access-control-allow-origin` this server's origin alone, never `*` nor any other origin,
+  `access-control-allow-credentials: true`, `cache-control: no-store`. It is rate limited as the billing service's
+  other public addresses are. Any failure leaves the step at the plan's own price.
+- **One fixture, both sides**: `packages/engine/test/fixtures/billing-offer.v1.json` holds the claims, key, nonce and
+  token (the same bytes on both sides) and the answers for a workspace a 10% referral brought, in English and
+  Portuguese, and for one with none. This server's tests seal and open the token and read the answers
+  (`planDiscountOf`), the billing service's open the token and give the answers.
+
+Deploy order: either. Until the billing service answers the address, the step shows the plan's own price.
+
+## Amendment (2026-12-08): paying from an outside chat (§3)
+
+- `from` also takes `surface`: the plan view a person opens from an outside chat while the workspace is on a billing
+  hold (ADR 0187 §12). Its `return` is exactly `/v`, the page they came from, outside any workspace, never anything
+  else. The app's own `returnTo` can't name it (`linkReturnPath` still takes `/org/{orgId}/…` alone).
+- The billing service accepts `/v` as a `return` besides the workspace's paths, and sends the person back there with
+  `?paid=1` as it does elsewhere. Deploy order: the billing service first, then this server.
+
+## Amendment (2026-12-12): a bigger computer while agents wait for room (§3, §4)
+
+- `PUT /orgs/{orgId}/limits` takes `biggerComputer` (`{ cpus, memoryGb }`, null or left out: none): not a limit, the
+  computer another plan gives. The billing service sets it for a paying workspace whose plan has a smaller one. This
+  server still names no plan or price, only the computer's numbers.
+- A computer's line says `full` when it is a provider's computer, not away, and a run waits because its memory is
+  short, never for a sign-in's limit, the spacing between agents' asks, or a line held by either. Each waiting row
+  says `since`, when it started waiting for room.
+- While `full` and `biggerComputer` is set, the web app's line dialog says it: whoever pays gets the way there (`from`
+  `computer_full`), other owners and admins read whom to ask, anyone else reads the fact. On a waiting agent's turn,
+  past 60 seconds of waiting, whoever pays gets a link on one wait a day, hidden for 14 days by "Not now", kept in
+  that browser. The phone says nothing of it (App Store 3.1.1), and a self-hosted server never has it.
+- Deploy order: the billing service first (it accepts `computer_full` and sends `biggerComputer`, which an older
+  server drops), then this server.
+
+## Amendment (2026-12-13): a bigger disk once the computer's disk is almost full
+
+- `PUT /orgs/{orgId}/limits` takes `biggerDisk` (`{ gb }`, null or left out: none): not a limit, the computer's disk another plan gives, in GB. The billing service sets it for a paying workspace whose plan has a smaller one. This server still names no plan or price.
+- Once the workspace's own computer's disk passes 95% (ADR 0115), its email says it, and the web app's Storage gives whoever pays the way there (`from` `disk_full`, back to Settings › Storage) and tells other owners and admins whom to ask. The phone says nothing of it (App Store 3.1.1), and a self-hosted server never has it.
+- Deploy order: this server first (an older one drops `biggerDisk`), then the billing service, which accepts `disk_full`
+  in the same release that starts sending `biggerDisk`, so no link to it is offered before it can open one.

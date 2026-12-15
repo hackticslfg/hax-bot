@@ -9,6 +9,7 @@ import {
   appBadgeCount,
   buildConversations,
   closedUnread,
+  favoritesFirst,
   hiddenAgentIds,
   homeViewOf,
   isListedThread,
@@ -42,7 +43,6 @@ import {
   waitingCount,
   waitingInThreads,
   waitingItems,
-  waitingMinutes,
   waitingStack,
   waitingVerbKey,
 } from "../../src/features/chats/waiting";
@@ -135,7 +135,7 @@ describe("the list", () => {
   });
 });
 
-describe("a personal workspace's group conversations by their agents (ADR 0159, amendment of 2026-11-26)", () => {
+describe("a channel's face: who is in it (ADR 0159, amendments of 2026-11-26 and 2026-11-29)", () => {
   const rows = (personal: boolean, c: Partial<Channel>) =>
     buildConversations({ channels: [{ ...channel("c1", "Viagem pra Lisboa"), ...c }], dms: [], threads: [], personal });
   const face = (personal: boolean, c: Partial<Channel>) => {
@@ -144,13 +144,30 @@ describe("a personal workspace's group conversations by their agents (ADR 0159, 
   };
 
   test("a server that lists the channel's agents: they are its face, with how many it has", () => {
-    expect(face(true, { agentIds: ["a1", "a2"], agentCount: 5 })).toEqual({ agentIds: ["a1", "a2"], count: 5 });
-    expect(face(true, { agentIds: [], agentCount: 0 })).toEqual({ agentIds: [], count: 0 });
+    expect(face(true, { agentIds: ["a1", "a2"], agentCount: 5 })).toEqual({
+      agentIds: ["a1", "a2"],
+      personIds: [],
+      count: 5,
+    });
+    expect(face(true, { agentIds: [], agentCount: 0 })).toEqual({ agentIds: [], personIds: [], count: 0 });
   });
 
-  test("an older server (no agentIds) or a team's workspace: a channel with its #", () => {
+  test("a team's channel too, its people after its agents: never a #", () => {
+    expect(face(false, { agentIds: ["a1"], agentCount: 1, personIds: ["p1", "p2"], personCount: 3 })).toEqual({
+      agentIds: ["a1"],
+      personIds: ["p1", "p2"],
+      count: 4,
+    });
+    expect(face(false, { agentIds: [], agentCount: 0, personIds: ["p1"], personCount: 1 })).toEqual({
+      agentIds: [],
+      personIds: ["p1"],
+      count: 1,
+    });
+  });
+
+  test("an older server (no agentIds): no face, the quiet tile", () => {
     expect(face(true, {})).toBeUndefined();
-    expect(face(false, { agentIds: ["a1"], agentCount: 1 })).toBeUndefined();
+    expect(face(false, {})).toBeUndefined();
   });
 });
 
@@ -358,7 +375,7 @@ describe("the home's Recentes", () => {
     expect(recentRows([])).toEqual([]);
   });
 
-  test("Recentes leaves out the agents whose DM wouldn't open for me, and who manages one keeps it", () => {
+  test("Recentes leaves out an empty DM whose agent wouldn't open for me; one it wrote me lists and counts", () => {
     // The server's flags are each viewer's own: A answers neither of them, and only the manager manages it.
     const forMember = [
       { id: "a-A", canTalk: false },
@@ -369,8 +386,13 @@ describe("the home's Recentes", () => {
       { id: "a-B", canTalk: true },
     ];
     const dms = [dm("d0", "A", 1, 5), dm("d1", "B", 0, 9), person("p1", "Ana", 1)];
-    const member: OrgSummary = { id: "o1", name: "Acme", role: "member", permissions: ["read", "talk_to_agents"] };
-    const manager: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "manage_agents"] };
+    const member: OrgSummary = {
+      id: "o1",
+      name: "Acme",
+      role: "member",
+      permissions: ["read", "talk_to_agents", "dm_agents"],
+    };
+    const manager: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "dm_agents", "manage_agents"] };
     const hiddenOf = { member: hiddenAgentIds(member, forMember), manager: hiddenAgentIds(manager, forManager) };
     expect([...hiddenOf.member]).toEqual(["a-A"]);
     expect([...hiddenOf.manager]).toEqual([]);
@@ -378,13 +400,20 @@ describe("the home's Recentes", () => {
     // 0085 addendum of 2026-11-17): its DM stays off the lists.
     const editedOnly = { id: "a-A", canTalk: false, canManage: false, canEdit: true };
     expect([...hiddenAgentIds(manager, [editedOnly])]).toEqual(["a-A"]);
-    const recentOf = (hidden: ReadonlySet<string>) =>
-      recentRows(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hidden })).map((r) => r.key);
-    expect(recentOf(hiddenOf.member)).toEqual(["d:p1", "d:d1"]);
-    expect(recentOf(hiddenOf.manager)).toEqual(["d:p1", "d:d0", "d:d1"]);
-    // The tab's badge counts what the home lists: A's unread stays out for the member.
-    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.member })).toBe(0);
+    const recentOf = (hidden: ReadonlySet<string>, list = dms) =>
+      buildConversations({ channels: [], dms: list, threads: [], hiddenAgents: hidden }).map((r) => r.key);
+    // A wrote them (ADR 0085 addendum of 2026-11-29): listed and counted for both, whoever it answers.
+    expect(
+      recentRows(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hiddenOf.member })).map(
+        (r) => r.key,
+      ),
+    ).toEqual(["d:p1", "d:d0", "d:d1"]);
+    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.member })).toBe(1);
     expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.manager })).toBe(1);
+    // An empty DM with A: off the member's list, the manager's still.
+    const empty = [dm("d0", "A", 0, null)];
+    expect(recentOf(hiddenOf.member, empty)).toEqual([]);
+    expect(recentOf(hiddenOf.manager, empty)).toEqual(["d:d0"]);
   });
 
   test("the Threads tab: threads and missions by latest activity", () => {
@@ -437,6 +466,14 @@ describe("the home's Recentes", () => {
     expect(toggleCollapsed(parseCollapsed(raw, null), "b1", null)).toEqual(["a1"]);
     expect(parseCollapsed('["a1",2,null]', null)).toEqual(["a1"]);
   });
+
+  test("with Favoritos' strip hidden, the favorites lead Recentes in their order by activity, then the rest", () => {
+    const recent = recentRows(rows);
+    // Ana (a person), the channel and E are favorites; a key for a conversation that isn't listed changes nothing.
+    const keys = favoritesFirst(recent, ["channel:c1", "agent:a-E", "person:u-Ana", "agent:a-Z"]).map((r) => r.key);
+    expect(keys).toEqual(["d:p1", "d:d4", "c:c1", "d:d0", "d:d1", "d:d2", "d:d3", "d:d5", "d:d6"]);
+    expect(favoritesFirst(recent, []).map((r) => r.key)).toEqual(recent.map((r) => r.key));
+  });
 });
 
 describe("the Esperando você strip", () => {
@@ -487,10 +524,6 @@ describe("the Esperando você strip", () => {
       "mobile.chats.wait.verb.question",
     ]);
     expect(waitingChipKey("question")).toBe("mobile.chats.wait.chip.question");
-  });
-
-  test("'expira em' only for a request, in minutes", () => {
-    expect(items.map((i) => waitingMinutes(i, now))).toEqual([46, null, null]);
   });
 
   test("the copies behind show only while more waits; 'e mais N' and the next agents' faces", () => {
@@ -703,11 +736,11 @@ describe("unread marks, as on the web", () => {
     });
   });
 
-  test("the app icon's number: DM messages and mentions of me, DMs the home hides left out", () => {
+  test("the app icon's number: DM messages and mentions of me, an agent's that won't answer me included", () => {
     const channels = [channel("c1", "geral", true, { unreadCount: 30, mentionCount: 2 })];
-    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Hidden", 5, 1)];
+    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Private", 5, 1)];
     expect(appBadgeCount({ channels, dms })).toBe(10);
-    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Hidden"]) })).toBe(5);
+    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Private"]) })).toBe(10);
   });
 });
 
@@ -788,7 +821,7 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     const row = readFileSync(join(import.meta.dir, "../../src/features/chats/ConversationRowView.tsx"), "utf8");
     expect(row).toContain("const role = facts.role;");
     expect(readFileSync(join(import.meta.dir, "../../src/features/chats/rowFacts.ts"), "utf8")).toContain(
-      "role: agentDm ? dir.agentById.get(r.with.id)?.role?.trim() || null : null,",
+      "role: (id) => ctx.roleName?.(id),",
     );
     // Beside the name as a tag, as the web's lists show it (not a line of its own).
     expect(row).toContain("{...(role ? { titleAside: <Tag label={role} /> } : {})}");
@@ -799,15 +832,18 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
 });
 
 describe("an agent's role as the web's tag", () => {
-  test("a soft plate as wide as its words, the small corner, muted words on an 18-point line, one line", () => {
+  test("quiet words in the time's tone, no plate, whole or not shown, never ending in an ellipsis", () => {
     const tag = readFileSync(join(import.meta.dir, "../../src/ui/Tag.tsx"), "utf8");
-    expect(tag).toContain("plate: { flexShrink: 1, minWidth: 0, paddingHorizontal: 6, borderRadius: RADIUS.sm },");
-    expect(tag).toContain("backgroundColor: colors.plateSoft");
-    expect(tag).toContain("words: { lineHeight: 18 },");
-    expect(tag).toContain("numberOfLines={1}");
-    // Beside the title on its line, the title keeping its words and the tag ending in "…" first.
+    expect(tag).toContain('variant="footnote"');
+    expect(tag).toContain('tone="faint"');
+    expect(tag).not.toContain("plateSoft");
+    expect(tag).toContain("style={{ flexShrink: 0 }}");
+    // Beside the title on its line; short of room it wraps onto a line the row's height hides.
     const row = readFileSync(join(import.meta.dir, "../../src/ui/ListRow.tsx"), "utf8");
-    expect(row).toContain('titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },');
+    expect(row).toContain(
+      'titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, overflow: "hidden" },',
+    );
+    expect(row).toContain("styles.titleRow, { height: titleLine }");
   });
 });
 
@@ -817,6 +853,6 @@ describe("a handed work's bubble", () => {
     expect(line).toContain(
       '<IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />',
     );
-    expect(line).toContain("handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: 1 },");
+    expect(line).toContain("handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: SPACE[1] },");
   });
 });

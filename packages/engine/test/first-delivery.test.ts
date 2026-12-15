@@ -3,18 +3,23 @@ import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   adoptFirstAgent,
   armFirstDelivery,
+  createAgent,
   createRoutine,
   deliverySummary,
   drainOutbox,
   dropFirstAgentRest,
+  enableProductEvents,
   enqueueFirstDeliveryChecks,
   FIRST_DELIVERY_JOB,
   FIRST_DELIVERY_KEPT_MS,
   fireFirstDeliveries,
   firstDeliveryWindowMs,
+  forgetActivationSeen,
   joinOrganization,
   keepFirstDelivery,
   openPersonAgentDm,
+  PRODUCT_EVENT_JOB,
+  type ProductEventPayload,
   pickFirstAgent,
   postPersonMessage,
   readFirstAgentRest,
@@ -23,6 +28,7 @@ import {
   saveFirstAgents,
   setBillingHold,
   startFirstAgent,
+  WELCOME_REPLY_DAYS,
 } from "../src";
 import { isAgentOnlyNotice, noticeText } from "../src/notices";
 import { addUser, everyoneWithout, type Fixture, setup } from "./fixtures";
@@ -248,7 +254,7 @@ describe("keeping it", () => {
 
   test("the agent taken back: its channel archived while only it and the person are in it, its card undone", async () => {
     f = await setup({ rightHand: true });
-    // Only the right hand, as a new workspace has: the first card makes the right hand's weekly check.
+    // Only the right hand, as a new workspace has.
     await f.db.delete(schema.agents).where(eq(schema.agents.id, f.agent.id));
     const first = await start(f, f.owner.id, support());
     const second = await start(
@@ -269,25 +275,8 @@ describe("keeping it", () => {
     expect((await channelRow(f, second.channelId)).archivedAt).toBeNull();
     expect((await cardOf(f, second.agentId))?.state).toBe("undone");
     expect((await agentRow(f, third.agentId)).archivedAt).toBeNull();
-    // The right hand's weekly check, made with the first card, stays: the next cards don't make it again.
-    expect(await weeklyChecks(f)).toBe(1);
-  });
-
-  test("the right hand's weekly check comes once with the team's first agent, however many areas are picked", async () => {
-    f = await setup({ rightHand: true });
-    // Only the right hand, as a new workspace has: the onboarding's pick is the team's first agent.
-    await f.db.delete(schema.agents).where(eq(schema.agents.id, f.agent.id));
-    const first = await start(f, f.owner.id, support());
-    await start(f, f.owner.id, support({ area: "finance", name: "Caio", role: "Financeiro", replace: first.agentId }));
-    const [lodi] = await f.db
-      .select({ id: schema.agents.id })
-      .from(schema.agents)
-      .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, "right_hand")));
-    const weekly = await f.db
-      .select({ name: schema.routines.name })
-      .from(schema.routines)
-      .where(eq(schema.routines.agentId, lodi?.id as string));
-    expect(weekly).toHaveLength(1);
+    // No routine of the right hand's: its weekly card is its one weekly message.
+    expect(await weeklyChecks(f)).toBe(0);
   });
 
   test("keepFirstDelivery: one per person and workspace, a new agent takes a waiting one's place, a fired one stays", async () => {
@@ -834,6 +823,75 @@ describe("its reply", () => {
     const later = after.filter((m) => !m.meta.notice && m.id !== reply?.id);
     expect(later.length).toBeGreaterThan(0);
     expect(later.every((m) => m.meta.firstDelivery === undefined)).toBe(true);
+  });
+});
+
+describe("activation events (ADR 0274)", () => {
+  afterEach(() => {
+    enableProductEvents(false);
+    forgetActivationSeen();
+  });
+
+  /** The analytics events queued, by name, with who and the agent: ids only. */
+  const events = async (fx: Fixture) => {
+    const rows = await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, PRODUCT_EVENT_JOB));
+    return rows.flatMap((r) => {
+      const payload = r.payload as unknown as ProductEventPayload;
+      return payload.items
+        .filter((i) => i.event.startsWith("welcome_"))
+        .map((i) => ({ event: i.event, userId: payload.userId, props: i.props }));
+    });
+  };
+
+  test("the welcome sent, once; the person's answer in its conversation, once; another DM's message is none", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Oi! Li os e-mails da semana: 12 pedem resposta."] }) });
+    enableProductEvents();
+    await keepFirstDelivery(f.db, { orgId: f.org.id, userId: f.owner.id, agentId: f.agent.id, ...ARMED });
+    // A DM with no welcome in it before the welcome went out: nothing.
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+    await drainOutbox(f.db, f.handlers);
+    const welcome = { workspace: f.org.id, agent: f.agent.id };
+    expect(await events(f)).toEqual([{ event: "welcome_sent", userId: f.owner.id, props: welcome }]);
+
+    const send = (body: string) =>
+      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body });
+    await send("Obrigada! Pode responder os de hoje.");
+    await drainOutbox(f.db, f.handlers);
+    await send("E os de ontem?");
+    await drainOutbox(f.db, f.handlers);
+    expect(await events(f)).toEqual([
+      { event: "welcome_sent", userId: f.owner.id, props: welcome },
+      { event: "welcome_replied", userId: f.owner.id, props: welcome },
+    ]);
+    // Nothing anyone wrote goes in them.
+    expect(JSON.stringify(await events(f))).not.toContain("Obrigada");
+  });
+
+  test("an answer after WELCOME_REPLY_DAYS, or in a DM without the welcome, is not one", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Oi! Tudo pronto."] }) });
+    enableProductEvents();
+    await keepFirstDelivery(f.db, { orgId: f.org.id, userId: f.owner.id, agentId: f.agent.id, ...ARMED });
+    await drainOutbox(f.db, f.handlers);
+    const second = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      {
+        name: "Ops",
+        handle: "ops",
+        role: "Operations",
+        instructions: "Answer briefly.",
+        credentialId: f.agent.credentialId,
+      },
+      { model: "claude-sonnet-5-5" },
+    );
+    const other = await openPersonAgentDm(f.db, f.org.id, f.owner.id, second.id);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, other.id, { body: "Oi" });
+    const late = new Date(Date.now() - (WELCOME_REPLY_DAYS + 1) * 86_400_000);
+    await f.db.update(schema.firstDeliveries).set({ firedAt: late });
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "Voltei" });
+    expect((await events(f)).map((e) => e.event)).toEqual(["welcome_sent"]);
   });
 });
 

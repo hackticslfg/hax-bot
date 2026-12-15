@@ -110,7 +110,7 @@ export function BrowserTrailCard({
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
     <div
-      className={open ? "brw-ac brw-trail brw-mf-end is-open" : "brw-ac brw-trail brw-mf-end"}
+      className={open ? "brw-ac ac-msgcard brw-trail brw-mf-end is-open" : "brw-ac ac-msgcard brw-trail brw-mf-end"}
       role="group"
       aria-label={group}
       style={{ "--mf-a": top, "--mf-b": bottom } as CSSProperties}
@@ -124,11 +124,7 @@ export function BrowserTrailCard({
         onClick={() => setOpen((o) => !o)}
       >
         {profile && <Chip>{profile}</Chip>}
-        {hosts[0] ? (
-          <SiteIcon host={hosts[0]} letterOnly={screen !== "browser"} />
-        ) : (
-          <Icon name={screenIcon(screen)} size={14} />
-        )}
+        {hosts[0] ? <SiteIcon host={hosts[0]} /> : <Icon name={screenIcon(screen)} size={14} />}
         <b>{title}</b>
         <span className="brw-grow" />
         <BrowserStrip kinds={steps.map(browserTrailKind)} color={color} rows={7} />

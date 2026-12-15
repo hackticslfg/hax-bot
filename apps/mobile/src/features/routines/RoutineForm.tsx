@@ -17,6 +17,7 @@ import { upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { splitAddresses } from "@agenteschat/client/lib/mail";
 import { routineReachWarnings } from "@agenteschat/client/lib/reach";
+import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
 import {
   blankLeft,
   ownWords,
@@ -27,6 +28,7 @@ import { busyOnComputer, eventWebhook, runsPerDay } from "@agenteschat/client/li
 import {
   connectionReader,
   mailboxReader,
+  routineZoneNote,
   timezoneName,
   triggerChoices,
   zoneDisplayName,
@@ -65,6 +67,7 @@ import { pickOne } from "../shared/PickerSheet";
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { EventWebhookSetup } from "./EventWebhookSetup";
+import { GitHubFilterFields } from "./GitHubFilterFields";
 import { useFailed, useMyZone, useSay, useTargetLabel } from "./hooks";
 import {
   draftChanges,
@@ -282,7 +285,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
     ? every
       ? t("recurrence.s.minutely", { count: every })
       : cron.description
-    : ruleSentence(t, i18n.language, d.rule, new Date(), false);
+    : `${ruleSentence(t, i18n.language, d.rule, new Date(), false)}${routineZoneNote(d.rule.timezone, i18n.language)}`;
   const phraseError = (() => {
     if (!phraseFailed || !parsed.data || parsed.data.ok) return null;
     const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
@@ -474,8 +477,10 @@ function Form({ routine }: { routine: Routine | undefined }) {
       : null;
 
   const promptHidden = routine !== undefined && routine.prompt === null;
+  // What's typed in a GitHub routine's filters is something it takes.
+  const [githubOk, setGithubOk] = useState(true);
   const scheduleOk =
-    d.kind === "event" ||
+    (d.kind === "event" && (!isGitHubPrEvent(d.event) || githubOk)) ||
     d.kind === "webhook" ||
     (d.kind === "connector"
       ? Boolean(d.connector.connectionId) && !msFromBad
@@ -544,7 +549,9 @@ function Form({ routine }: { routine: Routine | undefined }) {
             toast({
               ...toastParts(
                 next
-                  ? t("routines.form.saved", { next: t("routines.next", { when: nextLabel(i18n.language, next) }) })
+                  ? t("routines.form.saved", {
+                      next: t("routines.next", { when: nextLabel(i18n.language, next, zoneOf(saved as Routine)) }),
+                    })
                   : t("routines.form.savedNoNext"),
               ),
               agentId: d.agentId,
@@ -792,7 +799,17 @@ function Form({ routine }: { routine: Routine | undefined }) {
               />
             ))}
           </GroupedList>
-          {eventWebhook(d.event) ? <EventWebhookSetup provider={eventWebhook(d.event) ?? "github"} /> : null}
+          {/* A pull request's events also come without a webhook: its page shows the setup when none reaches. */}
+          {isGitHubPrEvent(d.event) ? (
+            <GitHubFilterFields
+              event={d.event}
+              value={d.github}
+              onChange={(next) => edit((x) => ({ ...x, github: next(x.github) }))}
+              onValid={setGithubOk}
+            />
+          ) : eventWebhook(d.event) ? (
+            <EventWebhookSetup provider={eventWebhook(d.event) ?? "github"} />
+          ) : null}
         </>
       ) : null}
       {d.kind === "email" ? (
@@ -806,7 +823,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
               size="sm"
               icon="bolt"
               label={t("mail.routine.openConnectors")}
-              onPress={() => router.push("/connectors")}
+              onPress={() => router.push("/connectors/store")}
             />
           </View>
         ) : (

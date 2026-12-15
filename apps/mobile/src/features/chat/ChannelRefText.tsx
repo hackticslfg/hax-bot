@@ -116,7 +116,7 @@ function ChannelCardSheet({
       <>
         <SheetTitle
           leading={<Icon name={archivedHere ? "archive" : "hash"} size={20} />}
-          title={`#${name}`}
+          title={name}
           {...(card.isError ? { subtitle: t("channelRefs.gone") } : {})}
         />
         {card.isError || archivedHere ? null : (
@@ -131,7 +131,7 @@ function ChannelCardSheet({
     <>
       <SheetTitle
         leading={<Icon name={c.archived ? "archive" : c.visibility === "private" ? "lock" : "hash"} size={20} />}
-        title={`#${c.name}`}
+        title={c.name}
         subtitle={c.archived ? `${t("channelRefs.archived")} · ${channelCardFacts(t, c)}` : channelCardFacts(t, c)}
       />
       {c.topic ? <Text variant="body">{c.topic}</Text> : null}

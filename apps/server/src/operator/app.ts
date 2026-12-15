@@ -1,7 +1,13 @@
 import type { BlobStore, HumanCheck, PubSub, RateLimiter } from "@agenteschat/adapters";
 import type { Config } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
-import { type MachineHub, type SessionScreening, SURFACE_PREFIX, safeEqual } from "@agenteschat/engine";
+import {
+  type CallsEngine,
+  type MachineHub,
+  type SessionScreening,
+  SURFACE_PREFIX,
+  safeEqual,
+} from "@agenteschat/engine";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { EventLoopLag } from "../event-loop-lag";
@@ -10,9 +16,11 @@ import { apiError, domainErrorResponse, routeOf, validationHook } from "../http/
 import type { Logger } from "../logger";
 import type { AppDeps } from "../routes/app/context";
 import { createSurfaceApp } from "../surface/app";
+import { createVoiceBridgeApp, VOICE_PREFIX } from "../voice-bridge/app";
 import { registerOperatorAccess } from "./access";
 import { registerOperatorAnalytics } from "./analytics";
 import { registerOperatorClaudeAuth } from "./claude-auth";
+import { registerOperatorDbHealth } from "./db-health";
 import { registerOperatorEvents } from "./events";
 import { registerOperatorHosts } from "./hosts";
 import { registerOperatorJobs } from "./jobs";
@@ -57,6 +65,8 @@ export interface OperatorDeps {
   sessions?: Pick<SessionScreening, "segment"> | null;
   /** What the chat surface bridge (ADR 0187) posts and reads with; served only with `SURFACE_BRIDGE_TOKEN`. */
   surface?: AppDeps;
+  /** Calls (ADR 0298): what the voice bridge works with; served only with `VOICE_BRIDGE_TOKEN`. */
+  calls?: CallsEngine;
 }
 
 /**
@@ -118,6 +128,7 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
   registerOperatorSupport(api, deps);
   registerOperatorReveal(api, deps);
   registerOperatorHosts(api, deps);
+  registerOperatorDbHealth(api, deps);
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
     info: {
@@ -155,21 +166,22 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
  * operator API, each only with its own token set (absent: 404). Null when neither token is set.
  */
 export function operatorFetch(deps: OperatorDeps): ((req: Request) => Response | Promise<Response>) | null {
-  const { OPERATOR_API_TOKEN: token, SURFACE_BRIDGE_TOKEN: bridgeToken } = deps.config;
-  if (!token && !bridgeToken) return null;
+  const { OPERATOR_API_TOKEN: token, SURFACE_BRIDGE_TOKEN: bridgeToken, VOICE_BRIDGE_TOKEN: voiceToken } = deps.config;
+  if (!token && !bridgeToken && !voiceToken) return null;
   const { OPERATOR_API_READ_TOKEN, OPERATOR_API_REVEAL_TOKEN } = deps.config;
   const operator = token ? createOperatorApp(deps, token, OPERATOR_API_READ_TOKEN, OPERATOR_API_REVEAL_TOKEN) : null;
   const surface = bridgeToken && deps.surface ? createSurfaceApp(deps.surface, bridgeToken, deps.version) : null;
+  const voice = voiceToken && deps.calls ? createVoiceBridgeApp(deps.calls, voiceToken, deps.version, deps.log) : null;
   const missing = () => Response.json({ error: { code: "not_found", message: "Route not found" } }, { status: 404 });
+  const under = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
   return (req) => {
     const { pathname } = new URL(req.url);
-    const bridge = pathname === SURFACE_PREFIX || pathname.startsWith(`${SURFACE_PREFIX}/`);
-    const app = bridge ? surface : operator;
+    const app = under(pathname, SURFACE_PREFIX) ? surface : under(pathname, VOICE_PREFIX) ? voice : operator;
     return app ? app.fetch(req) : missing();
   };
 }
 
-/** The operator listener, only when `OPERATOR_API_TOKEN` or `SURFACE_BRIDGE_TOKEN` is set: without both nothing listens. */
+/** The operator listener, only when `OPERATOR_API_TOKEN`, `SURFACE_BRIDGE_TOKEN` or `VOICE_BRIDGE_TOKEN` is set. */
 export function serveOperatorApi(deps: OperatorDeps, port = deps.config.OPERATOR_API_PORT) {
   const fetch = operatorFetch(deps);
   if (!fetch) return null;

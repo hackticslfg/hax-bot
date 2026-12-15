@@ -80,6 +80,10 @@ describe("Rotinas: started by a webhook", () => {
     const first = page.textContent?.match(url)?.[0];
     expect(page.textContent).toContain("Desligada: o agente recebe qualquer chamada ao endereço.");
     expect(page.textContent).toContain("Nenhuma chamada ainda.");
+    // A call's run works for nobody: the page says what it can't reach.
+    expect(page.textContent).toContain(
+      "Execuções iniciadas por uma chamada funcionam sem o e-mail, o Cofre e a memória de quem criou a rotina",
+    );
 
     await click(within(page).getByRole("button", { name: "Exigir assinatura" }));
     await settle(4);
@@ -243,6 +247,7 @@ describe("Rotinas: started by a webhook", () => {
                     signed: false,
                     methods: ["POST" as const],
                     groupBy: null,
+                    trusted: false,
                   },
                 }
               : r,
@@ -252,7 +257,57 @@ describe("Rotinas: started by a webhook", () => {
     await open(webhookRoutine, api);
     const page = await details("Pedidos pagos");
     expect(page.textContent).toContain("Só quem pode mudar a rotina vê o endereço.");
+    expect(page.textContent).toContain(
+      "Execuções iniciadas por uma chamada funcionam sem o e-mail, o Cofre e a memória de quem criou a rotina",
+    );
     expect(within(page).queryByRole("button", { name: "Testar" })).toBeNull();
     expect(page.textContent).not.toContain("/api/hooks/");
+  });
+
+  test("Vem de um sistema nosso: its creator turns it on, the page then says its runs reach the creator's things", async () => {
+    const state = seedState();
+    const base = createFakeApi(state);
+    const meId = state.me?.user.id ?? "";
+    const api: ApiClient = {
+      ...base,
+      routines: {
+        ...base.routines,
+        list: async (orgId) => (await base.routines.list(orgId)).map((r) => ({ ...r, createdByUserId: meId })),
+      },
+    };
+    await open(webhookRoutine, api);
+    const page = await details("Pedidos pagos");
+    const toggle = within(page).getByRole("switch", { name: "Vem de um sistema nosso" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.hasAttribute("disabled")).toBe(false);
+    expect(hintOf("Vem de um sistema nosso", page).text).toContain("Ligue só se quem chama este endereço");
+    expect(hintOf("Vem de um sistema nosso", page).text).toContain("Deixe desligado se o texto pode vir de clientes");
+    await click(toggle);
+    await settle(6);
+    const update = state.calls.find((c) => c.method === "routines.update");
+    expect(update?.args[1]).toEqual({ trigger: { type: "webhook", trusted: true } });
+    expect(within(page).getByRole("switch", { name: "Vem de um sistema nosso" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(page.textContent).toContain("As chamadas vêm dos sistemas do próprio workspace");
+  });
+
+  test("Vem de um sistema nosso: off and disabled, with why, for whoever manages it but didn't create it", async () => {
+    const state = seedState();
+    const base = createFakeApi(state);
+    const api: ApiClient = {
+      ...base,
+      routines: {
+        ...base.routines,
+        list: async (orgId) =>
+          (await base.routines.list(orgId)).map((r) => ({ ...r, createdByUserId: "u-someone-else" })),
+      },
+    };
+    await open(webhookRoutine, api);
+    const page = await details("Pedidos pagos");
+    const toggle = within(page).getByRole("switch", { name: "Vem de um sistema nosso" });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(page.textContent).toContain("Só quem criou a rotina pode ligar.");
+    expect(toggle.getAttribute("aria-describedby")).toBeTruthy();
   });
 });

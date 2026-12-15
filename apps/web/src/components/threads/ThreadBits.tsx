@@ -1,16 +1,25 @@
 import type { ThreadAction, ThreadInfo } from "@agenteschat/client";
-import { keys, useThreadMutation } from "@agenteschat/client";
+import { keys, liveThreadWorker, useThreadMutation } from "@agenteschat/client";
 import { type ThreadWorkState, threadWorkState, threadWorkWord } from "@agenteschat/client/lib/agent-work";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { type ThreadStatus, threadStatus, threadTitle } from "@agenteschat/client/lib/threads";
+import {
+  hasThreadWork,
+  stopThreadWork,
+  type ThreadStatus,
+  threadStatus,
+  threadTitle,
+} from "@agenteschat/client/lib/threads";
 import { Button, Chip, Dialog, DialogFooter, type IconName } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { useStreams } from "@/realtime/context";
 
 /**
  * Pieces every thread screen shares: the
@@ -18,9 +27,26 @@ import { useToast } from "@/lib/toast";
  * question when an agent is still working there).
  */
 
-const STATUS_ICON: Record<ThreadStatus, IconName> = {
+/** A thread's own work, including a run heard before its list refreshes. The same worker lights every view of it. */
+export function useThreadWork(thread?: ThreadInfo) {
+  const live = useStreams((s) => (thread?.state === "open" ? liveThreadWorker(s, thread.channelId, thread.id) : null));
+  if (thread?.state !== "open") return null;
+  const state = threadWorkState(thread, Boolean(live));
+  if (!state) return null;
+  // While the list still shows a wait, its worker and time belong to that wait.
+  const listed = thread.working && !thread.wait;
+  const worker = (listed ? thread.worker : null) ?? live ?? thread.mission?.agentId ?? null;
+  return {
+    state,
+    agentId: state === "working" ? worker : null,
+    since: state === "later" || (state === "working" && !listed) ? null : (thread.since ?? null),
+    laterAt: thread.laterAt ?? null,
+  };
+}
+
+/** At work, no icon: its agent's face says it (ADR 0084 §26), beside the chip or leading it (`face`). */
+const STATUS_ICON: Record<Exclude<ThreadStatus, "working">, IconName> = {
   needsYou: "waiting",
-  working: "spinner",
   open: "thread",
   closed: "check",
   archived: "archiveBox",
@@ -37,14 +63,17 @@ const WAIT_ICON: Partial<Record<ThreadWorkState, IconName>> = {
 
 /**
  * "Esperando você", "Trabalhando", what its work waits on ("Esperando aprovação", "Na fila"), "Aberta", "Fechada",
- * "Arquivada": an icon and a word, never a dot.
+ * "Arquivada": an icon and a word, never a dot. "Trabalhando" is the word alone where the face of the agent at it is
+ * beside the chip; `face` where none is: its small face at work leads it.
  */
 export function ThreadStatusChip({
   thread,
   className,
+  face = false,
 }: {
-  thread: Pick<ThreadInfo, "state" | "working" | "needsYou" | "wait" | "laterAt">;
+  thread: Pick<ThreadInfo, "state" | "working" | "needsYou" | "wait" | "laterAt" | "worker">;
   className?: string;
+  face?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const status = threadStatus(thread);
@@ -59,7 +88,12 @@ export function ThreadStatusChip({
     );
   }
   return (
-    <Chip icon={STATUS_ICON[status]} tone={status === "needsYou" ? "waiting" : "neutral"} className={className}>
+    <Chip
+      icon={status === "working" ? undefined : STATUS_ICON[status]}
+      lead={status === "working" && face ? <WorkingFace agentId={thread.worker} /> : undefined}
+      tone={status === "needsYou" ? "waiting" : "neutral"}
+      className={className}
+    >
       {t(`threads.status.${status}`)}
     </Chip>
   );
@@ -92,18 +126,12 @@ export function useThreadControls() {
   const qc = useQueryClient();
   const toast = useToast();
   const mutation = useThreadMutation(org.id);
+  const dir = useDirectory(org.id);
   const [asking, setAsking] = useState<{ threads: ThreadInfo[]; action: "close" | "archive" } | null>(null);
 
   /** Stops the agent runs still going in these threads (the same "Parar" as the chat's). */
   const stopWork = async (threads: ThreadInfo[]) => {
-    for (const thread of threads.filter((x) => x.working)) {
-      const runs = (await api.agents.activeRuns(org.id, thread.channelId).catch(() => null)) ?? [];
-      await Promise.all(
-        runs
-          .filter((r) => r.threadId === thread.id)
-          .map((r) => api.agents.cancelRun(org.id, r.runId).catch(() => undefined)),
-      );
-    }
+    await stopThreadWork(api, org.id, threads);
     void qc.invalidateQueries({ queryKey: keys.threads(org.id) });
   };
 
@@ -126,7 +154,7 @@ export function useThreadControls() {
     const back = UNDO[action];
     toast.show(
       one
-        ? t(`threads.toast.${action}`, { title: threadTitle(one), channel: one.channelName })
+        ? t(`threads.toast.${action}`, { title: threadTitle(one, dir.mentionName), channel: one.channelName })
         : t(`threads.toast.${action}Many`, { count: done.length }),
       "info",
       back ? { label: t("threads.undo"), run: () => void run(done, back, { undo: false }) } : undefined,
@@ -136,26 +164,20 @@ export function useThreadControls() {
 
   /** Asks first when someone is still working in a thread that would close or be archived. */
   const request = (threads: ThreadInfo[], action: ThreadAction) => {
-    if ((action === "close" || action === "archive") && threads.some((x) => x.working)) {
+    if ((action === "close" || action === "archive") && threads.some(hasThreadWork)) {
       setAsking({ threads, action });
       return;
     }
     void run(threads, action);
   };
 
-  const working = asking?.threads.filter((x) => x.working) ?? [];
+  const working = asking?.threads.filter(hasThreadWork) ?? [];
   const dialog = (
     <Dialog
       open={Boolean(asking)}
       onOpenChange={(o) => !o && setAsking(null)}
-      title={
-        working.length === 1 && working[0]
-          ? t("threads.work.titleOne", { title: threadTitle(working[0]) })
-          : t("threads.work.titleMany", { count: working.length })
-      }
-      description={t(`threads.work.text.${asking?.action ?? "close"}`)}
+      title={t("threads.work.titleMany", { count: working.length })}
       closeLabel={t("common.close")}
-      width={520}
     >
       <DialogFooter>
         <Button onClick={() => setAsking(null)}>{t("common.cancel")}</Button>

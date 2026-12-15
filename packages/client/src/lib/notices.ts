@@ -28,6 +28,8 @@ export const NOTICE_KINDS = [
   "left",
   "member_joined",
   "first_delivery",
+  "code_session",
+  "video_result",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -61,6 +63,8 @@ export const AGENT_ONLY_NOTICES: ReadonlySet<string> = new Set<NoticeKind>([
   "member_joined",
   // The brief of a person's first delivery (ADR 0264 addendum): the agent's reply is what they read.
   "first_delivery",
+  // A clip it started ended (ADR 0293): the clip posts by itself; a failure, the agent tells.
+  "video_result",
 ]);
 
 /** A message that is a notice only its agent reads: left out of the conversation. */
@@ -273,6 +277,18 @@ export function noticeView(
       const key = r.number ? "chat.notice.github.checkFailed" : "chat.notice.github.checkFailedCommit";
       return line(key, values, said ? { content: said } : null);
     }
+    // A code session's milestone, told in the conversation it was opened from (ADR 0215 §19): its pull request opened
+    // or merged, or the session closed. A session's newest one may show as its card (`newestCodeSessionNotices`).
+    case "code_session": {
+      const r = notice.refs;
+      const key =
+        r.milestone === "pr_merged"
+          ? "chat.notice.codeSession.prMerged"
+          : r.milestone === "closed"
+            ? "chat.notice.codeSession.closed"
+            : "chat.notice.codeSession.prOpened";
+      return line(key, { title: r.title ?? "", number: r.number ?? "" });
+    }
     // Another agent's request, in the DM of the agent it went to (the apps draw it as its pair row, `handOffOf`).
     case "hand_off": {
       const handle = noticeAgentHandle(notice);
@@ -305,6 +321,7 @@ export function noticeView(
     case "talker_reply":
     case "run_stopped":
     case "first_delivery":
+    case "video_result":
       return line("chat.notice.other", { name: names.author });
     default:
       kind satisfies never;

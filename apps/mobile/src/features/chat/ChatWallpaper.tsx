@@ -380,8 +380,9 @@ function WallpaperBandView({
             </Rect>
           }
         >
-          {/* A photo still on its way: the page's own fade until it is here. */}
-          {picture ? <Picture picture={picture} /> : <Fill color={colors.bg} />}
+          {/* The page stays behind a loading photo and any transparent parts of the wallpaper. */}
+          <Fill color={colors.bg} />
+          {picture ? <Picture picture={picture} /> : null}
         </Mask>
       </Canvas>
     </View>
@@ -395,8 +396,13 @@ function WallpaperBandView({
  */
 export const WallpaperBand = memo(WallpaperBandView);
 
-/** From clear to solid in the composer's box's first `DOCK_FADE` points, as the conversation's own fade under it. */
-const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)", "rgba(0,0,0,1)"];
+/**
+ * From clear to solid in the first points of the composer's box's ground (`DOCK_FADE` from the box's top, `DockBox`),
+ * as the conversation's own fade under it; solid past them.
+ */
+const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];
+const UNDER_FROM = vec(0, 0);
+const UNDER_TO = vec(0, DOCK_FADE);
 
 function WallpaperUnderView({
   wallpaper,
@@ -442,12 +448,7 @@ function WallpaperUnderView({
             mode="alpha"
             mask={
               <Rect x={0} y={0} width={width} height={tall}>
-                <LinearGradient
-                  start={vec(0, 0)}
-                  end={vec(0, tall)}
-                  colors={UNDER_ALPHA}
-                  positions={[0, Math.min(1, DOCK_FADE / tall), 1]}
-                />
+                <LinearGradient start={UNDER_FROM} end={UNDER_TO} colors={UNDER_ALPHA} />
               </Rect>
             }
           >
@@ -468,7 +469,8 @@ function WallpaperUnderView({
 /**
  * Under the composer over a background: the background itself again, fading in down the box as the page's color does
  * without one, so a message passing under the box fades out there (the conversation's fade, in the background's
- * colors), lined up with the background behind as the keyboard moves the box.
+ * colors), lined up with the background behind as the keyboard moves the box. From the box's top, or from where the
+ * box says its ground starts (`from`).
  */
 export const WallpaperUnder = memo(WallpaperUnderView);
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeErrorReporter } from "@agenteschat/adapters";
+import { createFakeErrorReporter, StorageError } from "@agenteschat/adapters";
 import { schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import { createOutboxPump, enqueue, NotFoundError } from "@agenteschat/engine";
@@ -33,6 +33,9 @@ describe("error reports (ADR 0104)", () => {
         });
         api.get("/failing/:orgId/broken", () => {
           throw new TypeError("Cannot destructure property 'context' of 'f' as it is undefined.");
+        });
+        api.get("/failing/:orgId/storage", () => {
+          throw new StorageError("other", "ServiceUnavailable: Please try again", 503);
         });
         api.get("/failing/:orgId/missing", () => {
           throw new NotFoundError("No such thing");
@@ -69,6 +72,16 @@ describe("error reports (ADR 0104)", () => {
       org_id: ORG_ID,
       user_id: USER_ID,
     });
+
+    // The file storage down: reported, and the person reads what failed and to try again.
+    const storage = await app.request(`/api/failing/${ORG_ID}/storage`);
+    expect(storage.status).toBe(503);
+    expect(await storage.json()).toEqual({
+      error: { code: "storage.unavailable", message: "The file storage didn't answer. Try again in a moment" },
+    });
+    expect(errors.reports).toHaveLength(2);
+    expect(errors.reports[1]?.tags).toMatchObject({ status: 503, route: "/api/failing/:orgId/storage" });
+    errors.reports.pop();
 
     expect((await app.request(`/api/failing/${ORG_ID}/missing`)).status).toBe(404);
     expect((await app.request("/api/nowhere")).status).toBe(404);
@@ -192,11 +205,26 @@ describe("error reports (ADR 0104)", () => {
     });
   });
 
+  test("the desktop app reports to its own project when SENTRY_DESKTOP_DSN is set, else to the web app's", async () => {
+    t = await createTestServer({
+      env: {
+        SENTRY_WEB_DSN: "https://public@example.invalid/2",
+        SENTRY_DESKTOP_DSN: "https://public@example.invalid/4",
+      },
+    });
+    expect(await (await browser(t)("/api/app/auth-config")).json()).toMatchObject({
+      errorReports: { dsn: "https://public@example.invalid/2" },
+      desktopErrorReports: { dsn: "https://public@example.invalid/4", environment: "production" },
+      mobileErrorReports: { dsn: "https://public@example.invalid/2" },
+    });
+  });
+
   test("without SENTRY_WEB_DSN the web app gets no reporting, and the version is the server's own", async () => {
     t = await createTestServer();
     expect(await (await t.app.request("/api/instance")).json()).toMatchObject({ version: "test" });
     expect(await (await browser(t)("/api/app/auth-config")).json()).toMatchObject({
       errorReports: null,
+      desktopErrorReports: null,
       mobileErrorReports: null,
     });
   });

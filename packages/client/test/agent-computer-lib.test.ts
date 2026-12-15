@@ -6,8 +6,8 @@ import type { BrowserHandoff, ComputerSetup } from "../src/api/types";
 import { screenSteps, usesScreen } from "../src/browser";
 import {
   type AgentComputerFacts,
-  askLine,
   cantShowLine,
+  dockSubLine,
   type EntryWords,
   entryButton,
   entryKind,
@@ -340,6 +340,8 @@ describe("the entry's status line, first match wins", () => {
     expect(entryState(facts({ machine: null, desktop: { available: false, reason: "no_computer" } }), NOW)).toEqual({
       kind: "noComputer",
     });
+    // No computer at all: that, never "doesn't use a screen or a browser" beside the row that picks one.
+    expect(entryState(facts({ ...neither, machine: null }), NOW)).toEqual({ kind: "noComputer" });
     expect(entryState(facts(), NOW)).toEqual({ kind: "available" });
   });
 
@@ -388,8 +390,9 @@ describe("the entry's status line, first match wins", () => {
     expect(line({ kind: "paused", until: null }, { edition: "selfhost", computer: "Mac mini" })).toBe(
       'agentComputer.status.pausedPlain {"computer":"Mac mini"}',
     );
+    // What it asks, never the time it has left (ADR 0273).
     expect(line({ kind: "needsYou", handoff: request() })).toBe(
-      `agentComputer.status.needsYou {"ask":"Sign in to gov.br · format.inMinutes {\\"count\\":4}"}`,
+      'agentComputer.status.needsYou {"ask":"Sign in to gov.br"}',
     );
     expect(line({ kind: "needsOther", handoff: request(), userId: "ana" })).toContain(
       'agentComputer.status.needsOther {"person":"Ana"',
@@ -426,8 +429,6 @@ describe("the entry's status line, first match wins", () => {
     expect(line({ kind: "noBrowser" })).toBe("agentComputer.status.noBrowser");
     expect(line({ kind: "noComputer" })).toBe("agentComputer.status.noComputer");
     expect(line({ kind: "available" })).toBe("agentComputer.status.available");
-    // A request with no deadline says only what it asks.
-    expect(askLine(t, request({ expiresAt: null }), NOW)).toBe("Sign in to gov.br");
   });
 
   test("its portrait: the workspace's computer drawn as a server, its light by the state", () => {
@@ -467,6 +468,19 @@ describe("the dialog's sub-line while its stage is live", () => {
     );
     expect(liveSubLine(t, facts({ handoff: active() }), w)).toContain("desktop.sub.controlAsked ");
     expect(liveSubLine(t, facts({ handoff: active({ controllerUserId: "ana" }) }), w)).toBe(
+      'desktop.sub.hidden {"person":"Ana"}',
+    );
+  });
+
+  test("the full screen dock says only who else holds the computer: nothing while the agent or this person has it", () => {
+    expect(dockSubLine(t, null, w)).toBe("");
+    expect(dockSubLine(t, facts(), w)).toBe("");
+    expect(dockSubLine(t, facts({ working: true }), w)).toBe("");
+    expect(dockSubLine(t, facts({ held: true, handoff: request() }), w)).toBe("");
+    // This person's own control: the hand-back's buttons say it.
+    expect(dockSubLine(t, facts({ handoff: active({ kind: "takeover" }) }), w)).toBe("");
+    expect(dockSubLine(t, facts({ handoff: active() }), w)).toBe("");
+    expect(dockSubLine(t, facts({ handoff: active({ controllerUserId: "ana" }) }), w)).toBe(
       'desktop.sub.hidden {"person":"Ana"}',
     );
   });

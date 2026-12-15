@@ -166,9 +166,9 @@ describe("whom it is for: the right hand never picks the computer", () => {
     expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID]);
     // The right hand is counted by its own AI status: still none, so it is named apart, with its own Connect.
     expect(shownText(dialog)).toContain("2 agentes acordaram");
-    expect(shownText(dialog)).toMatch(/(O|A) Lodi ainda não tem IA para você\./);
+    expect(shownText(dialog)).toContain("O Lodi ainda não tem IA para você.");
     expect(facesOf(dialog)).toEqual(["done", "done", "failed"]);
-    expect(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Conectar o Lodi" })).toBeTruthy();
     // Once the status says it thinks (the person's own AI now serves it), the whole team is awake.
     state.aiStatus = {
       any: true,
@@ -187,9 +187,9 @@ describe("whom it is for: the right hand never picks the computer", () => {
     for (const n of [1, 2, 3]) machines?.endLogin(`login_${n}`, { state: "done", account: max(n) });
     await pickPlan(dialog, "Claude");
     for (const _ of [1, 2, 3]) await signIn(dialog);
-    await click(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ }));
+    await click(within(dialog).getByRole("button", { name: "Conectar o Lodi" }));
     await settle(4);
-    const own = screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ });
+    const own = screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" });
     expect(inBand(own)).toBe(true);
     expect(own.querySelector(".ai-picker")).toBeNull();
   });
@@ -199,7 +199,7 @@ describe("whom it is for: the right hand never picks the computer", () => {
     expect(inBand(dialog)).toBe(true);
     expect(dialog.querySelector(".ai-picker")).toBeNull();
     // Its own dialog, named for it, never the generic one over agents that already think.
-    expect(screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ })).toBe(dialog);
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" })).toBe(dialog);
     expect(within(dialog).queryByRole("combobox", { name: "Agentes que usam este plano" })).toBeNull();
   });
 });
@@ -390,5 +390,65 @@ describe("the team dialog's styles", () => {
     expect(rule(".arrival-pick__name")).not.toContain("ellipsis");
     expect(rule(".arrival-pick__name")).toContain("overflow-wrap: anywhere");
     expect(rule(".arrival-pick")).toContain("align-items: start");
+  });
+});
+
+describe("a key: what saving it came to is a screen of its own (ADR 0160, addendum of 2026-12-13)", () => {
+  const saveKey = async (dialog: HTMLElement) => {
+    await click(within(dialog).getByRole("button", { name: /^Chave de API/ }));
+    await act(async () =>
+      fireEvent.change(within(dialog).getByPlaceholderText(/^sk-ant-/), {
+        target: { value: `sk-ant-api03-${"x".repeat(40)}` },
+      }),
+    );
+    await click(within(dialog).getByRole("button", { name: "Salvar chave" }));
+    await settle(6);
+  };
+
+  test("saved for the team: day comes, they get up, and the title says they think with it, then Done", async () => {
+    const { state, dialog } = await team();
+    state.credentials = [];
+    state.defaultCredentialId = null;
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "Seus agentes já pensam com Claude" })).toBe(dialog);
+    expect(dialog.querySelector(".connect-result")?.textContent).toBe("Vale para todo agente sem uma IA própria.");
+    expect(within(dialog).queryByLabelText("Cole aqui")).toBeNull();
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).not.toBeNull();
+    expect(dialog.querySelector('.team-scene__trail[data-state="done"]')).not.toBeNull();
+    // An end: no way back to the steps, only Done.
+    expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
+    await click(within(dialog).getByRole("button", { name: "Pronto" }));
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
+  });
+
+  test("refused: the night stays and the trail breaks, why and where to fix it, then Try again on an empty field", async () => {
+    const { state, dialog } = await team();
+    state.keyRefusal = "provider_key_invalid";
+    state.keyRefusalParams = { provider: "Claude", said: "invalid x-api-key" };
+    const before = state.credentials.length;
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "A chave não funcionou" })).toBe(dialog);
+    const why = within(dialog).getByRole("alert");
+    expect(why.textContent).toContain("O provedor não aceitou esta chave. Claude disse: invalid x-api-key");
+    expect(within(why).getByRole("link", { name: "Abrir platform.claude.com" })).toBeTruthy();
+    expect(dialog.querySelector('.team-scene__trail[data-state="failed"]')).not.toBeNull();
+    expect(dialog.querySelector('.team-scene__mark[data-state="failed"]')).not.toBeNull();
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
+    expect(state.credentials).toHaveLength(before);
+    await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    expect((within(dialog).getByPlaceholderText(/^sk-ant-/) as HTMLInputElement).value).toBe("");
+    expect(within(dialog).getByRole("combobox", { name: "Provedor" }).textContent).toBe("Claude");
+    expect(dialog.querySelector('.team-scene__trail[data-state="walk"]')).not.toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  test("the right hand alone without an AI: its own dialog names it, thinking with the key", async () => {
+    const { dialog } = await team({ hand: true, ready: [ADA_ID, ATLAS_ID, LIA_ID] });
+    // What the workspace already has comes first: another AI leads to the choices.
+    await click(within(dialog).getByRole("button", { name: "Conectar outra IA" }));
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "O Lodi já pensa com Claude" })).toBe(dialog);
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).not.toBeNull();
   });
 });

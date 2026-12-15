@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { cx } from "../cx";
-import { drawSprite, redrawSkies, type SkyOptions, startSky } from "../sky/engine";
+import { drawSprite, redrawSky, type SkyOptions, startSky } from "../sky/engine";
 import { glowTones, pixelOf, spriteTone } from "../sky/tones";
 import type { AgentColor } from "./AgentLook";
 
@@ -10,16 +10,27 @@ import type { AgentColor } from "./AgentLook";
  * frame, so changing them (a color, how many agents work) needs no restart.
  * Decorative: a presentation canvas with nothing to read.
  */
-export function PixelSky({ options, className }: { options: SkyOptions; className?: string }) {
+export function PixelSky({ options, className }: { options: SkyOptions | (() => SkyOptions); className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const opts = useRef(options);
   opts.current = options;
+  const mounted = useRef(false);
   useEffect(() => {
     const canvas = ref.current;
-    return canvas ? startSky(canvas, () => opts.current) : undefined;
+    mounted.current = true;
+    const stop = canvas
+      ? startSky(canvas, () => (typeof opts.current === "function" ? opts.current() : opts.current))
+      : undefined;
+    return () => {
+      mounted.current = false;
+      stop?.();
+    };
   }, []);
-  // With reduced motion a sky only redraws when asked: new options are a reason.
-  useEffect(() => redrawSkies());
+  // With reduced motion or a still sky, only this sky redraws when its options change (never every sky in the window).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: options is read through opts.current on the next frame
+  useEffect(() => {
+    if (mounted.current) redrawSky(ref.current);
+  }, [options]);
   return <canvas ref={ref} className={cx("ac-sky", className)} />;
 }
 

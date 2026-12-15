@@ -1,0 +1,73 @@
+/*
+ * One agent asking another (AgentTalkLine), on the kit's talk line: the sentence is the button, and its press area
+ * covers the whole line (faces and arrows too), so a click anywhere on it opens the conversation.
+ */
+.talk-line--opens .ac-eventpill__frame {
+  position: relative;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.talk-line--opens .ac-eventpill__frame:hover {
+  background: var(--plate);
+}
+.talk-line__open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.talk-line__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.talk-line--opens .ac-eventpill__frame:hover .talk-line__open,
+.talk-line__open[aria-pressed="true"] {
+  color: var(--ink);
+}
+html:not([data-pointer]) .talk-line__open:focus-visible {
+  outline: none;
+}
+html:not([data-pointer]) .talk-line__open:focus-visible::after {
+  box-shadow: var(--focus-ring);
+}
+/* Each face right before its name; the names in the line's ink, as every automatic line's words. */
+.talk-line .ac-who > b {
+  color: inherit;
+}
+/* The arrows between the two sides: the kit's icon gap from each name, the same on both sides. They carry the state
+   while it isn't done: the working agent's colour (`--agent-tone`), amber waiting on you, red failed. */
+.talk-line__arrows {
+  margin-inline: var(--icon-gap-sm);
+  color: var(--faint);
+}
+.talk-line__arrows--working {
+  color: var(--agent-tone, var(--ink2));
+}
+.talk-line__arrows--waiting {
+  color: var(--warn);
+}
+.talk-line__arrows--failed {
+  color: var(--danger);
+}
+/* At work they breathe: opacity and scale only, so nothing around them moves. Still under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .talk-line__arrows--working {
+    animation: talk-line-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes talk-line-pulse {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+/* A reply's automatic lines (team checks, who a mention didn't reach): one under the other. */
+.ag-lines {
+  display: flex;
+  flex-direction: column;
+}

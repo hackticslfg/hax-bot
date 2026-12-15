@@ -3,7 +3,7 @@ import type { AgentStatusLine, ConsultationWait, RunConsultation } from "../api/
 import type { LiveConsult, LiveConsultStatus } from "../realtime/consults";
 import type { LiveRun } from "../realtime/streams";
 import type { TypingWho } from "../realtime/typing";
-import { durationText, formatLineTime, joinNames } from "./format";
+import { capitalize, durationText, formatLineTime, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { MAIL_BRANDS } from "./mail";
 
@@ -29,6 +29,7 @@ export type ActivityKind =
   | "checkingCalendar"
   | "schedulingEvent"
   | "askingQuestion"
+  | "askingLocation"
   | "reacting"
   | "sendingGif"
   | "sendingSticker"
@@ -38,6 +39,7 @@ export type ActivityKind =
   | "browsing"
   | "pcFiles"
   | "creatingImage"
+  | "creatingVideo"
   | "exportingFile"
   | "importingFile"
   | "runningSkillScript"
@@ -197,12 +199,18 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_issue: "creatingIssue",
   update_issue: "updatingIssue",
   comment_issue: "updatingIssue",
+  list_issue_columns: "readingIssues",
   list_issues: "readingIssues",
   get_issue: "readingIssues",
   read_artifact: "readingDrive",
   list_artifacts: "readingDrive",
+  request_public_link: "requestingApproval",
   create_artifact: "writingDrive",
   update_artifact: "writingDrive",
+  move_files: "writingDrive",
+  organize_folder: "writingDrive",
+  delete_files: "writingDrive",
+  restore_files: "writingDrive",
   // Live files (ADR 0196 §6): the file's own page shows where the agent works; the bar says it is in the Drive.
   read_spreadsheet: "readingDrive",
   read_presentation: "readingDrive",
@@ -217,18 +225,24 @@ const BUILTIN: Record<string, ActivityKind> = {
   edit_document: "writingDrive",
   // Images onto a canvas through the workspace's image AI (ADR 0197).
   generate_image: "creatingImage",
+  // A clip handed to the workspace's video AI (ADR 0293): it posts by itself minutes later.
+  generate_video: "creatingVideo",
   search_context: "searchingMemory",
   expand: "searchingMemory",
   get_summary: "searchingMemory",
+  notebook_read: "searchingMemory",
+  product_help: "readingWiki",
   remember: "updatingMemory",
   forget: "updatingMemory",
   update_memory: "updatingMemory",
   save_how_to: "updatingMemory",
+  notebook_write: "updatingMemory",
   propose_instruction_change: "updatingMemory",
   list_events: "checkingCalendar",
   find_free_time: "checkingCalendar",
   propose_event: "schedulingEvent",
   ask_user: "askingQuestion",
+  ask_location: "askingLocation",
   react: "reacting",
   // A GIF or the agent's sticker (ADR 0091): the message itself shows it, the block says it was sent.
   send_gif: "sendingGif",
@@ -239,10 +253,12 @@ const BUILTIN: Record<string, ActivityKind> = {
   read_file: "pcFiles",
   review_media: "pcFiles",
   list_files: "pcFiles",
+  search_files: "pcFiles",
   export_file: "exportingFile",
   upload_file: "exportingFile",
   import_file: "importingFile",
   share_artifact: "fetchingFile",
+  send_file_to_url: "exportingFile",
   // Scheduling from the chat.
   schedule_reminder: "schedulingReminder",
   create_routine: "creatingRoutine",
@@ -275,6 +291,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   wait_for_device: "waitingForDevice",
   create_wiki_page: "writingWiki",
   update_wiki_page: "writingWiki",
+  list_wiki_pages: "readingWiki",
   read_wiki_page: "readingWiki",
   search_wiki: "readingWiki",
   link_to_wiki: "linkingWiki",
@@ -308,6 +325,9 @@ const BUILTIN: Record<string, ActivityKind> = {
   ignore_usage_limit: "updatingWork",
   find_agent: "findingAgent",
   read_agent: "findingAgent",
+  why_no_answer: "findingAgent",
+  explain_agent: "findingAgent",
+  explain_routine: "listingRoutines",
   // The right hand's look at the team: its tasks, open and stuck, and what waits.
   team_status: "listingTasks",
   cancel_follow_up: "cancelingFollowUp",
@@ -317,10 +337,13 @@ const BUILTIN: Record<string, ActivityKind> = {
   // A picture from the web brought onto the reply (ADR 0217).
   show_image: "fetchingFile",
   read_conversation: "readingConversation",
+  read_call_transcript: "readingConversation",
   // A card of ours in the conversation: the card itself says what it holds.
   show_block: "preparingCard",
   offer_approvals: "preparingCard",
   offer_open_page: "preparingCard",
+  // A link to a page of ours, sent with the reply on an outside chat (ADR 0187 §12).
+  send_view_link: "preparingCard",
   offer_voice_setup: "preparingCard",
   offer_proxy: "preparingCard",
   set_team_week: "preparingCard",
@@ -342,7 +365,10 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_widget: "updatingDashboard",
   update_widget: "updatingDashboard",
   share_dashboard: "updatingDashboard",
+  edit_widget: "updatingDashboard",
+  refresh_widget: "updatingDashboard",
   list_dashboards: "readingDashboards",
+  read_widget: "readingDashboards",
   request_branch_push: "pushingBranch",
   delete_branches: "deletingBranches",
   post_message: "postingMessage",
@@ -363,6 +389,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   propose_remove_agents: "proposingChange",
   // The right hand's catalog of what a person can do: a look for the action, the change at once, or its card.
   workspace_action: "workingOnWorkspace",
+  // "Undo" said on an outside chat: the right hand reverts the person's last change made there.
+  undo_last_change: "workingOnWorkspace",
   update_thread: "updatingThread",
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",
@@ -486,8 +514,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
   if (builtin) return { kind: builtin };
   // The tools on demand: looking one up (a big connector's own directory too) is ours, not an app.
   if (name === "find_tools" || name.endsWith("_find_tools")) return { kind: "findingTools" };
-  // The agent's own browser (ADR 0040) and screen (ADR 0062): not apps called "browser" and "desktop".
-  if (name.startsWith("browser_")) return { kind: "browsing" };
+  // Personal tabs share the activity label. Only the agent's own browser has a runner live view.
+  if (name === "personal_browser" || name.startsWith("browser_")) return { kind: "browsing" };
   if (name.startsWith("desktop_")) return { kind: "usingScreen" };
   if (name.startsWith("phone_")) return { kind: "testingOnPhone" };
   const label = connector?.trim();
@@ -826,6 +854,8 @@ const WAIT_PHRASE = {
   input: "chat.consultGroup.waitingInput",
   computer: "chat.consultGroup.waitingComputer",
   outage: "chat.consultGroup.waitingProvider",
+  plan: "chat.consultGroup.waitingPlan",
+  budget: "chat.consultGroup.waitingBudget",
   agents: "chat.consultGroup.waitingAgents",
   queued: "chat.consultGroup.queued",
 } as const satisfies Record<ConsultationWait, string>;
@@ -881,6 +911,74 @@ export function barConsultTime(locale: string, c: EntryConsult | undefined, now:
       ? c.since
       : null;
   return from ? formatLineTime(locale, Math.max(1000, now - from)) : null;
+}
+
+/** What the consulted agent waits on, as the step under its name (`consultLines`). */
+const LINE_WAIT = {
+  approval: "chat.consultLine.waitingApproval",
+  input: "chat.consultLine.waitingInput",
+  computer: "chat.consultLine.waitingComputer",
+  outage: "chat.consultLine.waitingProvider",
+  plan: "chat.consultLine.waitingPlan",
+  budget: "chat.consultLine.waitingBudget",
+  agents: "chat.consultLine.waitingAgents",
+  queued: "chat.consultLine.queued",
+} as const satisfies Record<ConsultationWait, string>;
+
+/** One agent's question or hand-off told in two lines: whoever does the work now, then its step under its name. */
+export interface ConsultLines {
+  /** The agent asked while it answers, works or waits; the one that asked once it writes again. */
+  worker: { id: string; name: string };
+  /** How long it has been at it, or waited ("12 s", "3 min"); none while it waits on the person reading. */
+  time: string | null;
+  /** What it does, on a line of its own: "Respondendo ao Theo", "Espera sua aprovação". */
+  step: string;
+  /** `yours`: it waits on the person reading (the step in amber). */
+  tone: "muted" | "yours";
+  /** It works now: its face in its aura. */
+  atWork: boolean;
+  /** The question or hand-off, whose talk "Ver" opens. */
+  id?: string;
+}
+
+/**
+ * The phone's working line while one agent on its own asked another or handed it work (ADR 0095 addendum): the
+ * name of whoever does the work and its time, the step on a line of its own, whole ("Atlas · 12 s" over "Respondendo
+ * ao Theo"), so no name has to share a line with another and no face sits inside the words. Null for anything else
+ * (several agents, or one with no question out): `activitySentence` tells those.
+ */
+export function consultLines(t: TFunction, locale: string, entries: ActivityEntry[], now: number): ConsultLines | null {
+  const agents = entries.filter((e) => e.type === "agent");
+  const only = agents.length === 1 ? agents[0] : undefined;
+  const c = only?.consult;
+  if (!only || !c) return null;
+  const note = c.kind === "note";
+  const id = c.id ? { id: c.id } : {};
+  const took = (from: number | null | undefined) => (from ? durationText(t, Math.max(1000, now - from)) : null);
+  if (c.status !== "asking") {
+    // It came back: whoever asked writes now, under its own name, and the step says what the other one did.
+    const key = c.status === "answered" ? (note ? "done" : "answered") : note ? "notDone" : "writing";
+    const step = t(`chat.consultLine.${key}`, { name: c.toName, context: agentGrammar(c.toName).context });
+    return { worker: { id: only.id, name: only.name }, time: null, step, tone: "muted", atWork: true, ...id };
+  }
+  const worker = { id: c.to, name: c.toName };
+  if (c.yours) {
+    const step = t(c.yours === "approval" ? "chat.consultLine.yourApproval" : "chat.consultLine.yourAnswer");
+    return { worker, time: null, step, tone: "yours", atWork: false, ...id };
+  }
+  if (c.wait) {
+    // A person's approval or answer has a clock of its own; the other waits don't.
+    const since = c.wait === "approval" || c.wait === "input" ? c.waitSince : null;
+    return { worker, time: took(since), step: t(LINE_WAIT[c.wait]), tone: "muted", atWork: false, ...id };
+  }
+  const step =
+    note && c.step
+      ? capitalize(c.step, locale)
+      : t(note ? "chat.consultLine.helping" : "chat.consultLine.answering", {
+          name: only.name,
+          context: agentGrammar(only.name).context,
+        });
+  return { worker, time: took(c.since), step, tone: "muted", atWork: true, ...id };
 }
 
 /** "Theo e Iris estão trabalhando", "Marina está digitando". */

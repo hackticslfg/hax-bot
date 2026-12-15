@@ -51,43 +51,45 @@ struct Shown {
 /// bookkeeping still runs without its web view (the server here's late start, the next opening's cache step).
 const OVER_THE_SITE: bool = !cfg!(target_os = "linux");
 
-/// The window's inner size in points, for the cover's own. In points, never pixels: a web view's size, and the
-/// share of the window it keeps as the window resizes, are worked out in points with the window's scale at the
-/// moment it is made or resized. A size read in pixels is right only while that scale is the one it was read
-/// with; when it isn't, the cover is twice the window on a 2× screen, its message off in a corner.
-fn window_points(window: &tauri::Window) -> tauri::Result<LogicalSize<f64>> {
-    Ok(window.inner_size()?.to_logical(window.scale_factor()?))
-}
-
-/// Adds the cover to the freshly made main window, showing (the splash).
-pub fn attach(app: &AppHandle, window: &tauri::Window) -> tauri::Result<()> {
+/// Adds the cover to the freshly made main window: showing (the splash) when the window opens a server, hidden and with
+/// no size when it opens with no server chosen yet (the app layer's first run covers the window then, ADR 0265).
+pub fn attach(app: &AppHandle, window: &tauri::Window, splash: bool) -> tauri::Result<()> {
     // Covering from before the cover's web view exists: making it can take seconds (WebView2's first start), and a
     // site that paints meanwhile must still find a cover to step aside from.
     {
         let mut shown = lock(app);
-        shown.covering = true;
+        shown.covering = splash;
         shown.generation += 1;
     }
     if OVER_THE_SITE {
-        let size = window_points(window)?;
+        let size = if splash { main_window::window_points(window)? } else { LogicalSize::new(0.0, 0.0) };
+        let on_load = app.clone();
         let cover = WebviewBuilder::new(LABEL, WebviewUrl::App("cover.html".into()))
             // Transparent only where the site shows through it as it fades: a transparent WebView2 shows black, not
             // the web view under it, and drops the color.
             .transparent(!cfg!(target_os = "windows"))
             .background_color(SKY)
-            .auto_resize();
+            .auto_resize()
+            // Its page draws the window's buttons on Windows: it hears how the window is (title_bar.rs).
+            .on_page_load(move |_, payload| {
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                    crate::title_bar::page_loaded(&on_load, LABEL);
+                }
+            });
         window.add_child(cover, LogicalPosition::new(0.0, 0.0), size)?;
-        // The site painted while the cover was being made: it steps aside at once.
+        // A splash covers from here on, with its buttons when the server won't start: the site under it lets go of the
+        // pointer now, not at the next change of what is on top.
+        main_window::pointer_to_top(app);
+        // The site painted while the cover was being made (or there is no site yet): it steps aside at once.
         if !lock(app).covering {
             if let Some(cover) = app.get_webview(LABEL) {
                 let _ = cover.hide();
-                crate::bench::cover_gone();
-                main_window::keep_lights(app);
-                if window_is_key(app) {
-                    if let Some(site) = app.get_webview(main_window::LABEL) {
-                        let _ = site.set_focus();
-                    }
+                let _ = cover.set_size(LogicalSize::new(0.0, 0.0));
+                if splash {
+                    crate::bench::cover_gone();
                 }
+                main_window::keep_lights(app);
+                main_window::focus_top(app, true);
             }
         }
     }
@@ -96,6 +98,11 @@ pub fn attach(app: &AppHandle, window: &tauri::Window) -> tauri::Result<()> {
 
 fn lock(app: &AppHandle) -> std::sync::MutexGuard<'_, Shown> {
     app.state::<Cover>().inner().0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The cover is over the site now (the site isn't there for the app layer, `app_layer.rs`).
+pub fn covering(app: &AppHandle) -> bool {
+    lock(app).covering
 }
 
 /// Covers the site now (it is loading a whole page again).
@@ -119,22 +126,14 @@ fn cover(app: &AppHandle, held: bool) {
         let _ = cover.eval("window.__coverShown?.()");
     }
     // Whatever became of its size while it was hidden, it shows as large as the window.
-    if let Some(Ok(size)) = app.get_window(main_window::LABEL).map(|w| window_points(&w)) {
+    if let Some(Ok(size)) = app.get_window(main_window::LABEL).map(|w| main_window::window_points(&w)) {
         let _ = cover.set_size(size);
     }
     let _ = cover.show();
     main_window::keep_lights(app);
-    // Typing goes to what shows, not to the page loading behind it.
-    if window_is_key(app) {
-        let _ = cover.set_focus();
-    }
-}
-
-/// The main window is the one in front (focus moves only inside it, never brings it forward).
-fn window_is_key(app: &AppHandle) -> bool {
-    app.get_window(main_window::LABEL)
-        .and_then(|w| w.is_focused().ok())
-        .unwrap_or(false)
+    // Typing goes to what shows, not to the page loading behind it (the app layer first, when it is over both).
+    main_window::focus_top(app, true);
+    crate::app_layer::site_changed(app);
 }
 
 /// The site painted: the cover fades and steps aside.
@@ -175,11 +174,8 @@ pub fn hide(app: &AppHandle) {
         }
         // Hiding a web view lays the window out anew, the buttons back at the title bar's top.
         main_window::keep_lights(&app);
-        if window_is_key(&app) {
-            if let Some(site) = app.get_webview(main_window::LABEL) {
-                let _ = site.set_focus();
-            }
-        }
+        main_window::focus_top(&app, true);
+        crate::app_layer::site_changed(&app);
     });
 }
 
@@ -213,9 +209,15 @@ pub fn over_server_here(app: &AppHandle) {
 
 /// The site, once it painted its first screen (apps/web `pageReady`), or a page in its place (the proxy's "back in a
 /// moment" while the server restarts, the boot's fallback when the site's files didn't load): each lifts the cover,
-/// and only the site's own (`site`) ends the app's opening.
+/// and only the site's own (`site`) ends the app's opening. `frame`: the page draws the window's buttons (a site that
+/// knows `windowButtons`, Windows); a page that doesn't brings the system's title bar back (title_bar.rs).
 #[tauri::command]
-pub fn page_ready(app: AppHandle, webview: tauri::Webview, site: Option<bool>) -> Result<(), String> {
+pub fn page_ready(
+    app: AppHandle,
+    webview: tauri::Webview,
+    site: Option<bool>,
+    frame: Option<bool>,
+) -> Result<(), String> {
     if webview.label() != main_window::LABEL {
         return Err("only the site says it painted".into());
     }
@@ -227,7 +229,10 @@ pub fn page_ready(app: AppHandle, webview: tauri::Webview, site: Option<bool>) -
         crate::vitals::painted();
         crate::bench::painted(&app, &webview);
     }
+    crate::title_bar::page_painted(&app, frame == Some(true));
     hide(&app);
+    // A layer that waited for the site steps aside now (a server just chosen in the first run, ADR 0265).
+    crate::app_layer::site_painted(&app);
     Ok(())
 }
 
@@ -365,6 +370,25 @@ pub fn cover_retry(
     page.navigate(site).map_err(|e| e.to_string())
 }
 
+/// The cover: the server open now answers at another port of its own name (its 421 `server.moved`, which
+/// `checkServer` follows): the app's list keeps that address in the old one's place, and the window opens it there.
+#[tauri::command]
+pub fn cover_moved(app: AppHandle, webview: tauri::Webview, to: String) -> Result<(), String> {
+    if webview.label() != LABEL {
+        return Err("only the cover asks this".into());
+    }
+    let site = main_window::site(&app).ok_or("no server chosen")?;
+    let to = crate::servers::origin_of(&to).ok_or("not an address")?;
+    let next: tauri::Url = to.parse().map_err(|_| "not an address")?;
+    if !main_window::port_move(&next, &site) {
+        return Err("not another port of the same server".into());
+    }
+    crate::health::note(&app, "the server answers at another port now: opening it there");
+    crate::servers::replace(&app, &site.origin().ascii_serialization(), &to);
+    let page = app.get_webview(main_window::LABEL).ok_or("no site")?;
+    page.navigate(next).map_err(|e| e.to_string())
+}
+
 /// The cover: which server the window opens, to ask whether it answers and to name it when it doesn't.
 #[tauri::command]
 pub fn cover_server(app: AppHandle, webview: tauri::Webview) -> Result<Option<String>, String> {
@@ -410,6 +434,8 @@ pub fn cover_hide(app: AppHandle, webview: tauri::Webview) -> Result<(), String>
     }
     crate::health::note(&app, "the page never painted: shown as it is, by hand");
     lock(&app).held = false;
+    // A page that never said it painted may draw no window buttons: the system's come back with their bar.
+    crate::title_bar::page_unknown(&app, "the page shows as it is");
     hide(&app);
     Ok(())
 }

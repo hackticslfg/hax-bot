@@ -7,7 +7,6 @@ import {
   useBuildOnceAi,
   useRefreshWidget,
   useSaveLayout,
-  widgetCardStatus,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
@@ -18,20 +17,21 @@ import {
   cx,
   Dialog,
   DialogBody,
+  Disclosure,
   Icon,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   useCardCut,
   WidgetCard,
 } from "@agenteschat/ui";
-import { layoutToSize, nextSize, sizeToLayout } from "@agenteschat/ui/widgets/spec";
+import { layoutToSize, sizeText, sizeToLayout, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNow } from "@/hooks/useNow";
 import { type GridMove, useGridDrag } from "@/lib/grid-drag";
 import { useToast } from "@/lib/toast";
-import { useWidgetAgent, WidgetFace, WidgetFoot, widgetBodyText, widgetTitle } from "./parts";
+import { useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
 import "./widgets.css";
 
@@ -43,8 +43,20 @@ export interface TileOrganize {
   grip: GripProps;
 }
 
-/** A fixed tile of a home board: what it shows, or a function of Organize (null outside it) that draws it. */
-export type BoardTileSlot = ReactNode | ((organize: TileOrganize | null) => ReactNode);
+export interface TileFold {
+  folded: boolean;
+  toggle: () => void;
+}
+
+export interface MuralTile {
+  title: string;
+  count?: number;
+  action?: ReactNode;
+  body: ReactNode;
+  /** Only a list gets the horizon under its rows. */
+  horizon?: boolean;
+  fold: TileFold;
+}
 
 type TileKey = "waiting" | "working";
 
@@ -54,9 +66,7 @@ export interface WidgetBoardProps {
   /** "Organize": drag to reorder, cycle the size, remove. */
   arranging: boolean;
   /** Home's fixed tiles ("Waiting on you", "Working now"), placed by the board's `tiles`. */
-  tiles?: Partial<Record<TileKey, BoardTileSlot>>;
-  /** The fixed tiles' names, for what a screen reader hears while one moves. */
-  tileNames?: Partial<Record<TileKey, string>>;
+  tiles?: Record<TileKey, MuralTile>;
   /**
    * Início showing another board ("Use on Home", ADR 0135 §18): the person's own home board, whose fixed tiles sit
    * among this board's widgets. Their places are saved on it (the person's alone), the widgets' order on the board
@@ -69,23 +79,15 @@ export interface WidgetBoardProps {
 }
 
 /**
- * A board's grid (ADR 0135): 4 columns, each widget S (1×1), M (2×1) or L (2×2), a home board's fixed tiles among
- * them; a widget is added from the header's "+", not from a tile on the board. Each card has Update now and its
- * menu (Open, Update now, Ask for a change, Change when it updates, Remove), a failure's Resolve, and in Organize:
- * drag with a mouse or a finger (`useGridDrag`: the card lifts, the others slide out of its way, a pixel well marks
- * where it lands), the grip's keys, the size button, remove. Every change is saved at once (`useSaveLayout`,
- * optimistic) and the cells slide to their new places; a remove asks first (`RemoveWidgetDialog`).
+ * A board's grid (ADR 0135 §23): fixed cells, 8 columns and rows 120 high, each widget `w` × `h` of them (2×2 up to
+ * 8×4) and a home board's fixed tiles among them. A card is as big as its cells, never as what it holds, so cards side
+ * by side line up whatever they say; a widget is added from the header's "+", not from a tile on the board. Each card
+ * has Update now and its menu (Open, Update now, Ask for a change, Change when it updates, Remove), a failure's
+ * Resolve, and in Organize: drag with a mouse or a finger (`useGridDrag`: the card lifts, the others slide out of its
+ * way, a pixel well marks where it lands), the grip's keys, the size menu, remove. Every change is saved at once
+ * (`useSaveLayout`, optimistic) and the cells slide to their new places; a remove asks first (`RemoveWidgetDialog`).
  */
-export function WidgetBoard({
-  orgId,
-  board,
-  arranging,
-  tiles,
-  tileNames,
-  homeTiles,
-  onOpen,
-  onChangeSchedule,
-}: WidgetBoardProps) {
+export function WidgetBoard({ orgId, board, arranging, tiles, homeTiles, onOpen, onChangeSchedule }: WidgetBoardProps) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const save = useSaveLayout(orgId);
@@ -116,7 +118,7 @@ export function WidgetBoard({
     if (editable) save.mutate({ dashboardId: board.id, widgets: layout.widgets }, { onError: failed });
   };
   const nameOf = (item: BoardItem) =>
-    item.type === "widget" ? widgetTitle(t, item.widget) : (tileNames?.[item.id] ?? "");
+    item.type === "widget" ? widgetTitle(t, item.widget) : (tiles?.[item.id].title ?? "");
   const grid = useGridDrag<BoardItem>({
     items,
     enabled: organizing,
@@ -148,6 +150,7 @@ export function WidgetBoard({
       className={cx("wb-cell", state === "picked" && "is-picked")}
       data-w={item.w}
       data-h={item.h}
+      data-folded={(!organizing && item.type === "tile" && tiles?.[item.id].fold.folded) || undefined}
       data-item={item.id}
       data-slot={item.id}
       hidden={state === "hidden" || undefined}
@@ -193,7 +196,16 @@ export function WidgetBoard({
           if (item.type === "tile") {
             const slot = tiles?.[item.id];
             const organize = organizing ? { grip: gripOf(item) } : null;
-            return cell(item, state, typeof slot === "function" ? slot(organize) : slot);
+            return (
+              slot &&
+              cell(
+                item,
+                state,
+                <BoardTile {...slot} organize={organize}>
+                  {slot.body}
+                </BoardTile>,
+              )
+            );
           }
           return cell(
             item,
@@ -209,9 +221,9 @@ export function WidgetBoard({
               now={now}
               onOpen={() => onOpen(item.id)}
               onChangeSchedule={() => (onChangeSchedule ?? onOpen)(item.id)}
-              onSize={() => {
+              onSize={(size) => {
                 grid.animateNext();
-                commit(resizeItem(shown, item.id, sizeToLayout(nextSize(layoutToSize({ w: item.w, h: item.h })))));
+                commit(resizeItem(shown, item.id, sizeToLayout(size)));
               }}
               onRemove={() => setRemoving(item.widget)}
             />,
@@ -254,19 +266,22 @@ function BoardWidget({
   now: number;
   onOpen: () => void;
   onChangeSchedule: () => void;
-  onSize: () => void;
+  onSize: (size: WidgetSize) => void;
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const { name, color } = useWidgetAgent(widget.agentId);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, editable);
-  // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
-  const status = widgetCardStatus(widget, now);
-  const busy = status === "building" || status === "updating" || refresh.isPending;
   const update = () =>
     refresh.mutate(widget.id, { onError: (e) => toast.show(errorText(t, e, i18n.language), "error") });
+  // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
+  const { name, color, status, ...parts } = useWidgetCardParts(widget, {
+    now,
+    resolving: refresh.isPending,
+    onResolve: editable ? update : undefined,
+  });
+  const busy = status === "building" || status === "updating" || refresh.isPending;
   const size = layoutToSize(widget.layout);
   const board = useBoardLabels();
   const removeLabel = t(boardKind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
@@ -280,20 +295,9 @@ function BoardWidget({
       color={color}
       size={{ w: widget.layout.w, h: widget.layout.h }}
       locale={i18n.language}
-      buildingText={status === widget.status ? widgetBodyText(t, widget, name) : undefined}
-      face={<WidgetFace agentId={widget.agentId} name={name} />}
+      {...parts}
       onOpen={onOpen}
       board={board}
-      footer={
-        <WidgetFoot
-          widget={widget}
-          name={name}
-          color={color}
-          now={now}
-          resolving={refresh.isPending}
-          onResolve={editable ? update : undefined}
-        />
-      }
       actions={
         <>
           {editable && (
@@ -308,20 +312,7 @@ function BoardWidget({
               onClick={update}
             />
           )}
-          <Menu
-            align="end"
-            label={t("widgets.menu.label")}
-            trigger={
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                icon="more"
-                aria-label={t("widgets.menu.label")}
-                title={t("widgets.menu.label")}
-              />
-            }
-          >
+          <MoreMenu label={t("widgets.menu.label")}>
             <MenuItem icon="expand" onSelect={onOpen}>
               {t("widgets.menu.open")}
             </MenuItem>
@@ -336,7 +327,7 @@ function BoardWidget({
               </MenuItem>
             )}
             {editable && (
-              <MenuItem icon="repeat" onSelect={onChangeSchedule}>
+              <MenuItem icon="clock" onSelect={onChangeSchedule}>
                 {t("widgets.menu.schedule")}
               </MenuItem>
             )}
@@ -346,17 +337,21 @@ function BoardWidget({
                 {removeLabel}
               </MenuItem>
             )}
-          </Menu>
+          </MoreMenu>
         </>
       }
       organize={
         organizing
           ? {
               sizeLabel: t("widgets.organize.size"),
-              sizeText: t(`widgets.sizes.${size}`),
+              size,
+              sizeText: sizeText(size),
+              sizes: SIZE_CHOICES,
               removeLabel,
               dragLabel: t("widgets.organize.drag"),
-              onSize,
+              onSize: (next) => {
+                if (next !== size) onSize(next as WidgetSize);
+              },
               onRemove,
               grip,
             }
@@ -365,6 +360,9 @@ function BoardWidget({
     />
   );
 }
+
+/** Organize's size menu: every size a widget takes (ADR 0135 §23), as it reads and as it sits on the board. */
+const SIZE_CHOICES = WIDGET_SIZES.map((value) => ({ value, label: sizeText(value), ...sizeToLayout(value) }));
 
 /** "See more" on a board's cards, and what a cut hides for screen readers. */
 function useBoardLabels() {
@@ -387,13 +385,9 @@ export function BoardTile({
   action,
   horizon = true,
   organize,
+  fold,
   children,
-}: {
-  title: string;
-  count?: number;
-  action?: ReactNode;
-  /** False when the body draws its own sky. */
-  horizon?: boolean;
+}: Omit<MuralTile, "body"> & {
   organize: TileOrganize | null;
   children: ReactNode;
 }) {
@@ -401,7 +395,9 @@ export function BoardTile({
   const labels = useBoardLabels();
   const body = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const capped = !organize;
+  const bodyId = useId();
+  const folded = !organize && fold.folded;
+  const capped = !organize && !folded;
   const cut = useCardCut(body, capped);
   const badge = count !== undefined && count > 0 && <span className="wg__badge">{count}</span>;
   return (
@@ -410,12 +406,23 @@ export function BoardTile({
       className="wg wg--fixed"
       aria-label={title}
       data-organize={organize ? "" : undefined}
+      data-folded={folded || undefined}
       data-capped={capped || undefined}
       data-cut={cut.cut || undefined}
     >
       <div className="wg__head">
         <h2 className="wg__title">
-          {title}
+          {organize ? (
+            title
+          ) : (
+            <Disclosure
+              controls={bodyId}
+              className="wg__toggle"
+              open={!folded}
+              onOpenChange={fold.toggle}
+              summary={title}
+            />
+          )}
           {badge}
         </h2>
         {organize ? (
@@ -435,9 +442,9 @@ export function BoardTile({
           action
         )}
       </div>
-      <div ref={body} className="wg__body">
-        {children}
-        {cut.cut && (
+      <div ref={body} id={bodyId} className="wg__body" hidden={folded}>
+        {!folded && children}
+        {!folded && cut.cut && (
           <CardMore
             label={labels.seeMore}
             hiddenLabel={cut.hidden ? labels.hidden(cut.hidden) : undefined}

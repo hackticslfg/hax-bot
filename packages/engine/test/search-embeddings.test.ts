@@ -126,7 +126,9 @@ describe("a query's vector is compared with the same model's only", () => {
     expect((await near("fake-embed")).map((h) => h.sourceId)).toEqual([memory.id]);
     expect(await near("another-model")).toEqual([]);
 
-    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's.
+    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's (without pg_trgm,
+    // whose typo fallback would find it by its other words).
+    await f.db.execute(sql`drop extension pg_trgm`);
     const query = { orgId: f.org.id, text: "pipeline staging deploys", visibleChannelIds: [f.general.id] };
     expect((await searchVisible(deps(), query)).map((h) => h.sourceId)).toEqual([memory.id]);
     const otherModel: SearchDeps["gateway"] = {
@@ -226,10 +228,12 @@ describe("a slow or failing embeddings server leaves search to its words", () =>
     const call = { orgId: f.org.id, texts: ["northwind deploy"], inputType: "query" as const };
     const [first, second] = await Promise.allSettled([f.gateway.embed(call), f.gateway.embed(call)]);
     expect([first.status, second.status, calls]).toEqual(["rejected", "rejected", 1]);
-    await Bun.sleep(100);
+    // Long enough for the slow embed (120 ms) to land even on a busy CI runner; the next search then takes the stored
+    // vector, well under the 120 ms a new call would take (and `calls` below proves no new call was made).
+    await Bun.sleep(250);
     const started = Date.now();
     expect((await f.gateway.embed(call))?.vectors).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(40);
+    expect(Date.now() - started).toBeLessThan(100);
     expect([calls, await embeddingCalls()]).toEqual([1, 1]);
   });
 

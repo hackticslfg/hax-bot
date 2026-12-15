@@ -318,6 +318,8 @@ export async function seed(t: TestServer, origin: string) {
   ]);
   const resume = clock;
   clock = Date.now() - 12 * 86_400_000;
+  // A short line of its latest page, which the check opens the channel at (`?m=`).
+  let longFocusId = "";
   for (let i = 0; i < 260; i++) {
     const inLong = { channelId: long.id, minutes: i % 25 === 24 ? 900 : 11 };
     const text = `${FILLER[i % FILLER.length] as string} (${i})`;
@@ -327,6 +329,7 @@ export async function seed(t: TestServer, origin: string) {
       const shown = i % 2 ? [pictures[i % 3]] : [pictures[i % 3], pictures[(i + 1) % 3]];
       message = await say(text, { ...inLong, meta: { artifacts: shown.map((p) => ref(p as typeof tall)) } });
     } else message = await say(text, inLong);
+    if (i === 200) longFocusId = message.id;
     if (i % 5 === 0)
       await t.db.insert(schema.messageReactions).values({ orgId, messageId: message.id, userId, reaction: "👍" });
   }
@@ -364,9 +367,11 @@ export async function seed(t: TestServer, origin: string) {
     orgId,
     channelId,
     longChannelId: long.id,
+    longFocusId,
     threadId: root.id,
     ninaId: nina,
     dmChannelId: dm.channelId,
+    pictureId: tall.id,
     cookie: b.cookie(),
   };
 }

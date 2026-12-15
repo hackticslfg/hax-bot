@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { View } from "react-native";
 import { type AnimatedRef, useAnimatedRef } from "react-native-reanimated";
 import type { FileRef } from "../files/logic";
+import type { VideoMoment } from "../files/video-controls";
 import type { TileLink } from "./link";
 
 /**
@@ -33,6 +34,13 @@ export interface Tile {
   contain: boolean;
   /** A video's link the tile holds (the viewer plays from it at once while it has life ahead: `freshLink`). */
   video?: TileLink | null;
+  /**
+   * A video's moment, handed to the viewer opening over it: where it was and whether it played (null: from the start,
+   * playing). Read once, as it opens.
+   */
+  handOff?: (() => VideoMoment | null) | undefined;
+  /** The viewer closing over it gives its moment back (seconds): the tile goes on from there, paused. */
+  handBack?: ((seconds: number) => void) | undefined;
 }
 
 /** One picture or video in the lightbox. */
@@ -51,8 +59,6 @@ export interface Lightbox {
   host: number;
   items: LightboxItem[];
   index: number;
-  /** As the person pages: the place that opened it brings that one into view (a deck turns to it). */
-  onIndexChange?: ((index: number) => void) | undefined;
 }
 
 const tiles = new Map<string, Tile>();
@@ -104,6 +110,12 @@ export function useLightboxTile(key: string | null, tile: Omit<Tile, "ref">): An
       get video() {
         return latest.current.video;
       },
+      get handOff() {
+        return latest.current.handOff;
+      },
+      get handBack() {
+        return latest.current.handBack;
+      },
     };
     tiles.set(key, entry);
     return () => {
@@ -136,12 +148,12 @@ export function useLightboxHost(): number {
  * Opens `items` with `index` in sight, in the lightbox in front. One already open in sight takes no other (it closes
  * first); one that stepped aside for a screen pushed from it gives way to the new one. False when none is mounted.
  */
-export function openLightbox(items: LightboxItem[], index: number, onIndexChange?: (index: number) => void): boolean {
+export function openLightbox(items: LightboxItem[], index: number): boolean {
   const host = hosts[hosts.length - 1];
   if (host === undefined || items.length === 0) return false;
   if (open && !aside) return true;
   aside = false;
-  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1), onIndexChange };
+  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1) };
   say();
   return true;
 }
@@ -161,6 +173,3 @@ export function clearLightbox(id: number) {
 
 /** The open lightbox, or null. */
 export const useLightbox = () => useSyncExternalStore(subscribe, () => open);
-
-/** Whether one is open, outside React. */
-export const lightboxOpen = () => open !== null;

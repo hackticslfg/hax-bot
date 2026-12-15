@@ -12,6 +12,7 @@ import { MessageMenuFor } from "../MessageMenu";
 import { MessageRow } from "../MessageRow";
 import { useRowDirectory } from "../row-data";
 import { SwipeReply } from "../SwipeReply";
+import { useSelectingThis } from "../selecting";
 import type { MessageActionsContext } from "../sheets";
 import { ENTER, NATIVE_MENU } from "./constants";
 import type { MessageItem } from "./rows";
@@ -19,11 +20,14 @@ import type { MessageItem } from "./rows";
 /** What every message row of the conversation is handed alike: callbacks that keep their identity. */
 export interface RowHands {
   onReply: (m: Message) => void;
+  /** "Select text" in its menu: its words open in place, to copy or quote a passage of them. */
+  onSelectText: (m: Message) => void;
   onMission: (goal: string, threadId: string) => void;
   onRemind: (m: Message) => void;
   /** Where the platform has no menu of its own (Android): the app's sheet on a hold. */
   onLongPress: ((m: Message) => void) | undefined;
   onRetry: (m: Message) => void;
+  onDiscard: (m: Message) => void;
   onQuote: (reply: ReplyRef) => void;
   onResend: (m: Message) => Promise<unknown> | undefined;
   onOfferDone: () => void;
@@ -91,7 +95,9 @@ export const ChatMessage = memo(function ChatMessage({
   if (PERF_BENCH) markChatOpening("firstRow");
   const c = useColors();
   const dir = useRowDirectory();
-  const { onReply, onMission, onRemind } = hands;
+  const { onReply, onSelectText, onMission, onRemind } = hands;
+  // Its words open to select (`SelectingWords`): no swipe or menu of its own while the handles move over them.
+  const selecting = useSelectingThis(m.id);
   const reply = useCallback(() => onReply(m), [onReply, m]);
   const menu = useMemo<MessageActionsContext>(
     () => ({
@@ -102,24 +108,27 @@ export const ChatMessage = memo(function ChatMessage({
       onMission,
       onRemind,
       onReply: canReply ? onReply : undefined,
+      onSelectText: canReply ? onSelectText : undefined,
     }),
-    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply],
+    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply, onSelectText],
   );
   const row = (
     <MessageRow
       message={m}
       grouped={item.grouped}
-      newTurn={item.newTurn}
       run={runPosition(item.grouped, item.continued ?? false)}
       above={item.above}
-      relay={item.relay}
       aboveThread={aboveThread}
+      works={item.works}
+      before={item.before}
+      elsewhere={item.elsewhere}
       meId={meId}
       thread={thread}
       replying={replying}
       inThread={isThread}
       {...(hands.onLongPress ? { onLongPress: hands.onLongPress } : {})}
       onRetry={hands.onRetry}
+      onDiscard={hands.onDiscard}
       onQuote={hands.onQuote}
       receipt={markReceipt}
       seenBy={seenBy}
@@ -131,8 +140,8 @@ export const ChatMessage = memo(function ChatMessage({
           message still on its way can't be swiped, and its menu offers only copying its words; the same views stand
           around it either way, so it isn't drawn again when it turns sent. The menu brings the plain view it lifts (the
           row can be a fragment: a pair row, a quote). */}
-      <SwipeReply enabled={canReply && !m.local} onReply={reply}>
-        {NATIVE_MENU ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
+      <SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>
+        {NATIVE_MENU && !selecting ? <MessageMenuFor context={menu}>{row}</MessageMenuFor> : row}
       </SwipeReply>
       <LayoutAnimationConfig skipEntering>
         {m.author.type === "agent" && m.mentionedAgentIds.length > 1 ? (

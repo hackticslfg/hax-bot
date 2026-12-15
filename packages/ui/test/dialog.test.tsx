@@ -21,7 +21,7 @@ function Harness() {
   return (
     <>
       <Button onClick={() => setOpen(true)}>Ajustar orçamento</Button>
-      <Dialog open={open} onOpenChange={setOpen} title="Orçamento mensal" closeLabel="Fechar" width={440}>
+      <Dialog open={open} onOpenChange={setOpen} title="Orçamento mensal" closeLabel="Fechar" size="sm">
         <Input aria-label="Limite mensal (US$)" defaultValue="40" />
         <DialogFooter>
           <Button onClick={() => setOpen(false)}>Cancelar</Button>
@@ -67,6 +67,25 @@ describe("Dialog", () => {
     const dialog = body().getByRole("dialog", { name: "Conectar uma IA" });
     await act(async () => fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true }));
     expect(document.activeElement === body().getByRole("button", { name: "Salvar chave" })).toBe(true);
+  });
+
+  test("not closable: no × and no place kept for it, its head's actions end on the edge", () => {
+    render(
+      <Dialog
+        open
+        onOpenChange={() => {}}
+        title="Este Mac"
+        closeLabel="Fechar"
+        closable={false}
+        actions={<Button>Iniciar</Button>}
+      >
+        <Input aria-label="Nome" />
+      </Dialog>,
+    );
+    const dialog = body().getByRole("dialog", { name: "Este Mac" });
+    expect(within(dialog).queryByRole("button", { name: "Fechar" })).toBeNull();
+    expect(dialog.querySelector(".ac-dialog__close")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Iniciar" })).toBeTruthy();
   });
 
   test("a field that takes the focus on its own keeps it", () => {
@@ -133,8 +152,13 @@ describe("Dialog", () => {
 
   test("after the head's own actions, the close is a whole plate 8 from the one before it", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
+    // A ghost's plate reaches one `--ghost-plate` past the line's edge; a plated last action ends on it, inside a
+    // `display: contents` row of actions too (a portal's, as the computer's head has).
     expect(css).toContain(
       ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close {\n  margin-inline-start: calc(var(--space-2) + 2 * var(--ghost-plate) - var(--space-3));\n}",
+    );
+    expect(css).toContain(
+      ".ac-actline:has(\n    > .ac-dialog__acts > .ac-btn:not(.ac-btn--ghost):last-child,\n    > .ac-dialog__acts > .ac-acts:last-child > .ac-btn:not(.ac-btn--ghost):last-child\n  )\n  + .ac-dialog__close {\n  margin-inline-start: calc(var(--space-2) + var(--ghost-plate) - var(--space-3));\n}",
     );
     expect(css).toContain(
       ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close > .ac-btn--glyph {\n  --glyph-air: 0px;\n}",
@@ -158,10 +182,6 @@ describe("Dialog", () => {
     expect(css).toContain(
       "\n.ac-dialog__title + .ac-dialog__acts,\n.ac-actline:has(> .ac-dialog__title) + .ac-dialog__close {\n  translate: 0 calc(-1 * var(--title-cap-mid, var(--cap-mid)));\n}",
     );
-    // A title alone is as tall as the buttons beside it, so actions that went under it stand clear of its words.
-    expect(css).toContain(
-      "\n.ac-actline > .ac-dialog__title {\n  padding-block: calc((var(--control-h-sm) - 24px) / 2);\n}",
-    );
     expect(css).toContain("\n.ac-dialog__head {\n  display: flex;\n  align-items: flex-start;");
     // Nothing else moves the row: a transform beside the translate would be merged away by the build.
     const moved = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(
@@ -183,7 +203,7 @@ describe("Dialog", () => {
       return (
         <Dialog open onOpenChange={() => {}} title="Adicionar conector" closeLabel="Fechar">
           <Button onClick={() => setInner(true)}>GitHub</Button>
-          <Dialog open={inner} onOpenChange={setInner} title="GitHub" closeLabel="Fechar" width={440}>
+          <Dialog open={inner} onOpenChange={setInner} title="GitHub" closeLabel="Fechar" size="sm">
             <p>Código, PRs, issues e Actions.</p>
           </Dialog>
         </Dialog>
@@ -334,6 +354,8 @@ describe("Dialog", () => {
             query={q}
             onQueryChange={setQ}
             searchLabel="Buscar permissões"
+            listLabel="Permissões"
+            focusableList
             emptyText={`Nada encontrado com “${q}”.`}
             isEmpty={shown.length === 0}
           >
@@ -348,6 +370,8 @@ describe("Dialog", () => {
     }
     render(<Search />);
     const search = body().getByRole("searchbox", { name: "Buscar permissões" });
+    const list = body().getByRole("region", { name: "Permissões" });
+    expect(list.tabIndex).toBe(0);
     expect(body().getAllByRole("listitem")).toHaveLength(3);
     await act(async () => fireEvent.change(search, { target: { value: "merge" } }));
     expect(
@@ -357,6 +381,7 @@ describe("Dialog", () => {
     ).toEqual(["Fazer merge"]);
     await act(async () => fireEvent.change(search, { target: { value: "deploy" } }));
     expect(body().queryAllByRole("listitem")).toHaveLength(0);
+    expect(list.hasAttribute("tabindex")).toBe(false);
     expect(body().getByText("Nada encontrado com “deploy”.")).toBeTruthy();
   });
 });
@@ -364,7 +389,7 @@ describe("Dialog", () => {
 describe("Dialog without a footer", () => {
   test("its body is the last thing in it, and then keeps the dialog's own edge under its last item", async () => {
     render(
-      <Dialog open onOpenChange={() => {}} title="Conectar uma IA" closeLabel="Fechar" width={480}>
+      <Dialog open onOpenChange={() => {}} title="Conectar uma IA" closeLabel="Fechar">
         <DialogBody>
           <Button>Chave de API</Button>
         </DialogBody>
@@ -419,6 +444,7 @@ describe("Dialog without a footer", () => {
     );
     const dialog = body().getByRole("dialog", { name: "Membros" });
     expect(dialog.querySelector(".ac-dialog__foot")).toBeNull();
+    expect(dialog.lastElementChild?.hasAttribute("tabindex")).toBe(false);
     expect(dialog.lastElementChild?.classList.contains("ac-dialog__list")).toBe(true);
   });
 });

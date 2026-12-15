@@ -78,7 +78,8 @@ describe("Tarefas: how I left it", () => {
     const dialog = screen().getByRole("dialog", { name: "Exibição" });
     expect(within(dialog).getByRole("button", { name: "Quadro" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(dialog).queryByRole("button", { name: "Voltar ao padrão" })).toBeNull();
-    expect(dialog.textContent).toContain("Salvo para você neste workspace");
+    // Kept at once, as a person expects: no line says it.
+    expect(dialog.textContent).not.toContain("Salvo para você");
     await click(within(dialog).getByRole("button", { name: "Lista" }));
     const groupBy = within(dialog).getByRole("radiogroup", { name: "Agrupar por" });
     await click(within(groupBy).getByRole("radio", { name: "Prioridade" }));
@@ -165,13 +166,38 @@ describe("Tarefas: a card", () => {
     expect(who.querySelector(".issue-card__state")).toBeNull();
   });
 
-  test("a second label is +1 after the pill; the criteria say how many are done, green when all are", async () => {
+  test("the card keeps one label and a checklist once started", async () => {
     await go();
-    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
-    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')?.textContent).toBe("+1");
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "Alta", expect.any(String)]);
+    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')).toBeNull();
     expect(cardOf(129).querySelector('.ac-factline__fact[title="1 de 2 critérios de aceite"]')?.textContent).toBe(
       "1/2",
     );
+  });
+
+  test("the list keeps +1 after the label and every checklist, started or not", async () => {
+    await go(seedState({ issuesView: view({ layout: "list" }) }));
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
+  });
+
+  test("a low priority and a conversation with nothing new stay off the card; one with unread replies shows, bold", async () => {
+    const conversation = {
+      channelId: "task_c",
+      rootId: "root_r",
+      count: 22,
+      lastAt: new Date().toISOString(),
+      participants: [],
+      working: false,
+    };
+    const state = seedState();
+    const api = withTasks({ 131: { priority: "low", conversation }, 129: { conversation } }, state);
+    const unread = (await api.issues.list(ORG_ID, {})).find((i) => i.number === 129);
+    state.unreadTasks = [{ issueId: unread?.id ?? "", unread: 2, mentions: 0 }];
+    await go(state, api);
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", expect.any(String)]);
+    const talk = cardOf(129).querySelector('.ac-factline__fact[data-fact="talk"]');
+    expect(talk?.textContent).toBe("22");
+    expect(talk?.getAttribute("data-tone")).toBe("bold");
   });
 
   test("one state from one place: an agent's question wins over a turn live in its conversation", async () => {
@@ -192,26 +218,31 @@ describe("Tarefas: a card", () => {
     const [whoId, helpId] = card.getAttribute("aria-describedby")?.split(" ") ?? [];
     expect(document.getElementById(whoId ?? "")?.textContent).toBe("Responsável: Ada");
     expect(helpId).toBeTruthy();
-    // Waiting on a person: the approval card's sky at its top, and no sweep, which is for an agent at work.
+    // Waiting on a person: the approval card's sky at its top, and no aura, which is for an agent at work.
     expect(card.firstElementChild?.className).toBe("ac-approval__sky");
-    expect(card.querySelector(".ac-work-sweep")).toBeNull();
-    expect(facts(card)).toContain("22");
+    expect(card.querySelector(".ac-avatar--running")).toBeNull();
+    // Its conversation, all read, is no news on the card.
+    expect(facts(card)).not.toContain("22");
   });
 
-  test("an agent at work: its face moves, Trabalhando in its color, the sweep along the bottom, no sky", async () => {
+  test("an agent at work: its face in its aura, Trabalhando in its color, no band and no sky", async () => {
     await go();
     const card = cardOf(129);
     expect(card.querySelector(".issue-card__state")?.getAttribute("data-tone")).toBe("agent");
     expect(card.querySelector(".issue-card__state")?.textContent).toBe("Trabalhando");
     // Its mark is the kit's inline glyph, on the capitals of the words it sits in.
     expect(card.querySelector(".issue-card__state > svg")?.getAttribute("class")).toBe("ac-icon ac-icon--inline");
-    expect(card.querySelector(".ac-work-sweep")).toBeTruthy();
+    // The face's aura is the card's one sign of the work (ADR 0084 §26): no band along its bottom.
+    expect(card.querySelector(".issue-card__who .ac-avatar--running")).toBeTruthy();
+    expect(card.querySelector(".ac-work-sweep")).toBeNull();
     expect(card.querySelector(".ac-approval__sky")).toBeNull();
   });
 
   test("stopped for two days, and approval asked", async () => {
     await go(undefined, withTasks({ 129: { work: work("stalled") }, 128: { work: work("waiting_approval") } }));
     expect(cardOf(129).querySelector(".issue-card__state")?.textContent).toBe("Parado há 2 dias");
+    // Stopped is said in the card's quiet words: nothing waits on the person.
+    expect(cardOf(129).querySelector(".issue-card__state")?.getAttribute("data-tone")).toBe("rest");
     expect(cardOf(129).querySelector(".ac-approval__sky")).toBeNull();
     expect(cardOf(128).querySelector(".issue-card__state")?.textContent).toBe("Pede aprovação");
     expect(cardOf(128).querySelector(".ac-approval__sky")).toBeTruthy();
@@ -529,6 +560,41 @@ describe("Tarefas: moving a card", () => {
       "Organizar o roadmap do trimestre",
     ]);
     expect(toast()).toContain("Movida para Feito");
+  });
+
+  test("a long column: moving a card renders only the cards it passes, not the hundred others", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    for (let k = 0; k < 120; k++) {
+      const made = await api.issues.create(ORG_ID, { title: `Feita ${k}` });
+      await api.issues.update(ORG_ID, made.id, { status: "done" });
+    }
+    // Every card reads its task's title as it renders: counted on the tasks in Feito, which this drag never reaches.
+    let reads = 0;
+    const list = api.issues.list;
+    api.issues.list = async (...args) =>
+      (await list(...args)).map((i) =>
+        i.status !== "done"
+          ? i
+          : new Proxy(i, {
+              get: (target, key, receiver) => {
+                if (key === "title") reads++;
+                return Reflect.get(target, key, receiver);
+              },
+            }),
+      );
+    await go(state, api);
+    layBoard();
+    expect(column("Feito").querySelectorAll("[data-slot]").length).toBeGreaterThan(120);
+    await drag(cardOf(131), 300, 240);
+    reads = 0;
+    // Up and down Em andamento: the place where it would land changes on every move.
+    for (const y of [240, 330, 420, 330, 240, 330]) {
+      await act(async () => fireEvent.pointerMove(document, at(300, y)));
+      await settle(1);
+    }
+    expect(reads).toBe(0);
+    await press("Escape", document.body);
   });
 
   test("the keyboard: Space picks the card up, the arrows move it, Enter drops it; Esc puts it back", async () => {

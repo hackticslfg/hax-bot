@@ -20,6 +20,11 @@ export interface GitHubAppConfig {
   webhookSecret?: string;
   /** The app's page on GitHub, when GitHub said it. */
   htmlUrl?: string;
+  /**
+   * The callback URLs the app has on GitHub, as far as this server knows (no API reads or changes them): the
+   * manifest's, and those its owner said they added. Absent: unknown.
+   */
+  callbackUrls?: string[];
 }
 
 /** Where GitHub sends a person back after installing the app (registered as its callback URL). */
@@ -121,9 +126,9 @@ const list = (permissions: AppPermissions | AppPermissions[]) =>
 export type AppTokenMiss = "not_installed" | "refused" | "unreachable";
 
 /**
- * An installation token for one repository (1 hour, cached until 5 minutes before it expires), only when the
- * repository's installation belongs to this organization; else why not (not installed there, installed by someone
- * else, suspended): the caller falls back to the org's own GitHub connection, or says so.
+ * An installation token for one repository (1 hour, cached until 5 minutes before it expires) and its installation,
+ * only when the repository's installation belongs to this organization; else why not (not installed there, installed
+ * by someone else, suspended): the caller falls back to the org's own GitHub connection, or says so.
  */
 export async function appRepoToken(
   app: GitHubAppConfig,
@@ -132,12 +137,14 @@ export async function appRepoToken(
   owner: string,
   repo: string,
   permissions: AppPermissions | AppPermissions[],
-): Promise<{ token: string } | { miss: AppTokenMiss }> {
+): Promise<{ token: string; installationId: number } | { miss: AppTokenMiss }> {
   const key = `${tenant.orgId}:${owner}/${repo}:${JSON.stringify(permissions)}`;
   const cached = tokens.get(key);
   if (cached && cached.expiresAt - Date.now() > 5 * 60_000) {
     // The binding can go away before the token expires (unbound, suspended).
-    if (await boundToOrg(tenant.db, tenant.orgId, cached.installationId)) return { token: cached.token };
+    if (await boundToOrg(tenant.db, tenant.orgId, cached.installationId)) {
+      return { token: cached.token, installationId: cached.installationId };
+    }
     tokens.delete(key);
     return { miss: "not_installed" };
   }
@@ -153,7 +160,7 @@ export async function appRepoToken(
     const minted = await mint(app, http, id, list(permissions), [repo]);
     if (!minted) return { miss: "refused" };
     tokens.set(key, { ...minted, installationId: id });
-    return { token: minted.token };
+    return { token: minted.token, installationId: id };
   } catch {
     return { miss: "unreachable" };
   }
@@ -248,9 +255,11 @@ export async function appRegistration(app: GitHubAppConfig, http: GitHubHttp) {
     slug?: unknown;
     events?: unknown;
     owner?: { login?: unknown; type?: unknown } | null;
+    external_url?: unknown;
   } | null;
   if (!body || !Array.isArray(body.events)) return null;
   return {
+    externalUrl: typeof body.external_url === "string" ? body.external_url : null,
     slug: typeof body.slug === "string" ? body.slug : (app.slug ?? ""),
     events: body.events.filter((e): e is string => typeof e === "string"),
     owner: typeof body.owner?.login === "string" ? { login: body.owner.login, type: String(body.owner.type) } : null,

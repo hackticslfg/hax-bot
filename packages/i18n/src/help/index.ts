@@ -25,10 +25,12 @@ export type { HelpBlock, HelpDocument, HelpSection } from "./types";
 
 /** Each page and the edition it speaks to (tests hold a Cloud page to the Cloud's words). */
 export const HELP_PAGES = {
+  overview: "both",
   "install-on-a-server": "selfhost",
   "run-on-your-computer": "selfhost",
   "workspace-computer": "cloud",
   import: "both",
+  "agent-packages": "both",
   wiki: "both",
   memory: "both",
   approvals: "both",
@@ -37,6 +39,7 @@ export const HELP_PAGES = {
   "apps-de-ia": "both",
   "integration-apps": "both",
   computers: "both",
+  "ai-plans": "both",
 } as const;
 
 export type HelpSlug = keyof typeof HELP_PAGES;

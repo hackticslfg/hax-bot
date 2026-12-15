@@ -1,21 +1,34 @@
 import { describe, expect, test } from "bun:test";
+import { CODING_PLANS, learnPlanModels } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
 import type { AgentBrain } from "../src/api/types";
-import { brainLine, engineOfBrain, engineOfExecutor, engineStateOfOption, thinksWith } from "../src/lib/brain";
+import {
+  brainLine,
+  engineOfBrain,
+  engineOfExecutor,
+  engineStateOfOption,
+  runCodeLocksShell,
+  runCodeNote,
+  thinksWith,
+} from "../src/lib/brain";
 import {
   ADVANCED_DEFAULTS,
   advancedContents,
   advancedDefaults,
   advancedParts,
+  effortChoiceOf,
+  effortChoices,
   effortLevelsFor,
   effortLevelsOf,
   effortOf,
   effortTextOf,
+  effortToSave,
+  effortWithModel,
   isAdvancedDefault,
   shownEffort,
   viewSpeedFits,
 } from "../src/lib/brain-advanced";
-import { autoContextLine } from "../src/lib/context-limits";
+import { autoContextLine, contextChoices } from "../src/lib/context-limits";
 
 describe("the engine an agent thinks with", () => {
   test("agents.brain maps to its engine; the API and anything unknown is the agent itself", () => {
@@ -130,7 +143,6 @@ describe("Velocidade (ADR 0149)", () => {
   });
 
   test("the advanced settings hold no API switch: nothing says it waits for the computer", () => {
-    expect(ADVANCED_DEFAULTS).not.toHaveProperty("fallback");
     expect(advancedParts(t, "pt-BR", { kind: "claude_code", autoModel: false, now: ADVANCED_DEFAULTS })).toEqual([]);
     expect(isAdvancedDefault("claude_code", ADVANCED_DEFAULTS)).toBe(true);
   });
@@ -186,6 +198,50 @@ describe("Velocidade (ADR 0149)", () => {
     expect(advancedParts(t, "pt-BR", { kind: "claude_code", autoModel: false, now: medium })).toEqual([]);
   });
 
+  test("a saved non-preset cap stays visible on this agent alone and can be cleared", () => {
+    const model = { contextWindow: 1_000_000 };
+    expect(contextChoices(model, 120_000)).toEqual([120_000, 200_000, 400_000, 1_000_000]);
+    expect(contextChoices(model, null)).toEqual([200_000, 400_000, 1_000_000]);
+    expect(contextChoices({ contextWindow: 128_000 }, 120_000)).toEqual([120_000]);
+    expect(contextChoices({ contextWindow: 64_000 }, 120_000)).toEqual([]);
+    expect(contextChoices({ id: "large[1m]" })).toEqual([200_000, 400_000, 1_000_000]);
+  });
+
+  test("Go's levels are scoped to the plan, including when the model is chosen by alias", () => {
+    try {
+      learnPlanModels({
+        opencode: [{ id: "flash", label: "Flash", alias: "sonnet", efforts: ["low", "high", "max"] }],
+      });
+      expect(effortLevelsFor("claude_code", "sonnet", [], { provider: "opencode" })).toEqual(["low", "high", "max"]);
+      expect(effortLevelsFor("claude_code", "flash", [])).toEqual(["low", "medium", "high"]);
+    } finally {
+      learnPlanModels({ opencode: CODING_PLANS.opencode.claudeCode.models });
+    }
+  });
+
+  test("Esforço's choices: Automático leads on a plan whatever the model; a key's empty value is the model's own", () => {
+    const levels = ["low", "medium", "high"] as const;
+    expect(effortChoices("claude_code", false, levels)).toEqual(["auto", "low", "medium", "high"]);
+    expect(effortChoices("model", false, levels)).toEqual(["", "low", "medium", "high"]);
+    // The Automático model picks it; a model with no level has none: one read-only choice, the field stays.
+    expect(effortChoices("claude_code", true, levels)).toEqual(["auto"]);
+    expect(effortChoices("cursor", false, [])).toEqual([""]);
+    // As stored: automatic stays Automático, nothing stored on a plan is the CLI's own (never shown as Médio).
+    expect(effortChoiceOf("claude_code", false, levels, "auto")).toBe("auto");
+    expect(effortChoiceOf("claude_code", false, levels, null)).toBeNull();
+    expect(effortChoiceOf("claude_code", false, levels, "max")).toBe("high");
+    expect(effortChoiceOf("model", false, levels, null)).toBe("");
+    expect(effortChoiceOf("model", false, ["low", "high", "max"], "medium")).toBe("high");
+    expect(effortChoiceOf("model", false, ["low", "high", "max"], "xhigh")).toBe("high");
+    expect(effortChoiceOf("model", false, levels, "auto")).toBe("");
+    expect(effortToSave("")).toBe("auto");
+    expect(effortToSave("high")).toBe("high");
+    // A model change keeps the effort, Automático included; the Automático model takes Automático.
+    expect(effortWithModel("opus", "auto")).toBe("auto");
+    expect(effortWithModel("opus", "high")).toBe("high");
+    expect(effortWithModel("auto", "high")).toBe("auto");
+  });
+
   test("each model offers the levels its catalog row lists, else up to high; a stored level shows as stored", () => {
     expect(effortLevelsOf("model", "claude-sonnet-5-5")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevelsOf("claude_code", "claude-opus-5-5[1m]")).toEqual(["low", "medium", "high", "xhigh", "max"]);
@@ -193,6 +249,21 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortLevelsOf("claude_code", "some-plan-model")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("codex", "gpt-6.2-sol")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("antigravity", "gemini-4-argon-high")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-pro-orchestrator-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-argon")).toEqual(["low", "medium", "high"]);
+    const agy = [
+      {
+        kind: "antigravity" as const,
+        models: [
+          { value: "gemini-4-neon-high", label: "Gemini 4 Neon (High)", modelId: "gemini-4-neon" },
+          { value: "gemini-4-argon-high", label: "Gemini 4 Argon (High)", modelId: "gemini-4-argon" },
+        ],
+        defaultModel: null,
+      },
+    ];
+    expect(effortLevelsFor("antigravity", "gemini-4-argon-high", agy)).toEqual([]);
+    expect(effortLevelsFor("antigravity", "gemini-pro-orchestrator-neon", agy)).toEqual([]);
     expect(effortLevelsOf("cursor", "claude-opus-5-5")).toEqual([]);
     // The pickers before the one AI choice name no model: their fixed lists.
     expect(effortLevelsOf("claude_code")).toEqual(["low", "medium", "high", "max"]);
@@ -245,5 +316,26 @@ describe("the line under Automático for the context", () => {
     expect(autoContextLine(t, "codex")).toBe("agentPage.work.brain.contextText.autoSummarizes 200K");
     for (const kind of ["model", "cursor", "opencode", "antigravity", null])
       expect(autoContextLine(t, kind)).toBe("agentPage.work.brain.contextText.auto");
+  });
+});
+
+describe("Run code on a computer brain (ADR 0252 addendum)", () => {
+  test("only the Run code area of an agent thinking with a coding CLI says it locks the shell", () => {
+    for (const kind of ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"])
+      expect(runCodeLocksShell("sandbox", kind)).toBe(true);
+    for (const kind of ["model", null, undefined]) expect(runCodeLocksShell("sandbox", kind)).toBe(false);
+    expect(runCodeLocksShell("browser", "claude_code")).toBe(false);
+    expect(runCodeLocksShell(undefined, "claude_code")).toBe(false);
+  });
+
+  test("at Files only, Claude Code keeps its own file tools; any other CLI says plainly it works through ours", () => {
+    const say = (key: string) => key;
+    const tt = say as unknown as Parameters<typeof runCodeNote>[0];
+    expect(runCodeNote(tt, "sandbox", "claude_code", "read")).toBe("access.filesOnlyShell");
+    for (const kind of ["codex", "cursor", "opencode", "grok", "antigravity", "devin"])
+      expect(runCodeNote(tt, "sandbox", kind, "read")).toBe("access.filesOnlyLocked");
+    expect(runCodeNote(tt, "sandbox", "codex", "none")).toBe("access.lockedShell");
+    expect(runCodeNote(tt, "sandbox", "model", "read")).toBeNull();
+    expect(runCodeNote(tt, "drive", "claude_code", "read")).toBeNull();
   });
 });

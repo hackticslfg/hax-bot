@@ -14,6 +14,7 @@ import {
   typedCode,
 } from "@agenteschat/client/lib/join-requests";
 import {
+  around,
   emailTypoFix,
   isEmail,
   looksLikePassword,
@@ -35,7 +36,7 @@ import {
   Textarea,
 } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -52,8 +53,10 @@ import { inDesktopApp } from "@/lib/desktop";
 import { useHumanCheck } from "@/lib/human-check";
 import { lookOf } from "@/lib/look";
 import { useOpenJoined } from "@/lib/member-welcome";
+import { publicOrigin } from "@/lib/public-origin";
+import { softBreaks } from "@/lib/soft-breaks";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
-import { NameHint, PasswordHelp, passwordHelp } from "@/pages/AuthPage";
+import { NameHint, PasswordHelp, passwordHelp, TermsLine } from "@/pages/AuthPage";
 import "./invite.css";
 
 /**
@@ -93,6 +96,8 @@ interface OrgFacts {
   yours?: number;
   /** A personal workspace (ADR 0159): its name ("Personal") says nothing to who is invited, whose space it is does. */
   personal?: boolean;
+  /** An invitation link: its first questions never name who shared it, so this line does. */
+  link?: boolean;
 }
 
 const orgOf = (preview: InvitationPreview): OrgFacts => ({
@@ -103,6 +108,7 @@ const orgOf = (preview: InvitationPreview): OrgFacts => ({
   more: preview.moreAgents ?? 0,
   yours: preview.yours ?? 0,
   personal: isPersonal(preview),
+  link: preview.kind === "link",
 });
 
 /** "Ana" from "Ana Souza": the host names whoever invited as a person would. */
@@ -188,7 +194,10 @@ function Host({ agent, expression, busy }: { agent?: Agentish | null; expression
   return <AgentAvatar name={agent.name} appearance={lookOf(agent)} size="lg" expression={expression} state={state} />;
 }
 
-/** The workspace: its logo (else its initial), its name, who invited, and the faces and names of who works there. */
+/**
+ * The workspace: its logo (else its initial), its name, who shared a link, and the faces and names of who works there.
+ * An email invitation's card names who invited, so this line doesn't too.
+ */
 function OrgLine({ org }: { org: OrgFacts }) {
   const { t } = useTranslation();
   const agents = org.agents ?? [];
@@ -219,13 +228,15 @@ function OrgLine({ org }: { org: OrgFacts }) {
     : org.by
       ? t("invite.personalName", { name: org.by })
       : t("invite.personalNameNoName");
-  const from = org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
+  const from = org.link && org.by && !org.personal ? t("invite.from", { name: org.by }) : null;
   return (
     <div className="invite__org ac-faceline">
       <OrgMark logo={org.logo} size={32} />
       <div className="invite__org-text">
-        <b className={cx("invite__org-name", (from || crew) && "ac-captop")}>{name}</b>
-        {from && <span>{from}</span>}
+        <span className={cx("invite__org-head", crew && "ac-captop")}>
+          <b className="invite__org-name">{name}</b>
+          {from && <span> · {from}</span>}
+        </span>
         {crew && (
           <span className="invite__crew">
             <span className="invite__faces" aria-hidden="true">
@@ -276,9 +287,12 @@ function Who({
 }) {
   const { t } = useTranslation();
   return (
-    <span className={cx("auth__who", ok && "auth__who--ok")} title={locked ? t("invite.emailHelp") : undefined}>
+    <span
+      className={cx("auth__who ac-iconline", ok && "auth__who--ok")}
+      title={locked ? t("invite.emailHelp") : undefined}
+    >
       <Icon name={ok ? "check" : locked ? "lock" : "mail"} size={14} />
-      <span className="auth__who-email">{email}</span>
+      <span className="auth__who-email">{softBreaks(email, "@")}</span>
       {onChange && (
         <button type="button" className="auth__who-change" onClick={onChange}>
           {t("auth.flow.change")}
@@ -300,18 +314,8 @@ function ErrorLine({ error }: { error: string | null }) {
 
 /** The Terms and the Privacy policy, where the server has both. */
 function Terms() {
-  const { t } = useTranslation();
   const config = useAuthConfig().data;
-  if (!config?.termsUrl || !config.privacyUrl) return null;
-  return (
-    <p className="auth__fine">
-      {t("auth.termsBefore")}
-      <a href={config.termsUrl}>{t("auth.terms")}</a>
-      {t("auth.termsMiddle")}
-      <a href={config.privacyUrl}>{t("auth.privacy")}</a>
-      {t("auth.termsAfter")}
-    </p>
-  );
+  return <TermsLine terms={config?.termsUrl} privacy={config?.privacyUrl} />;
 }
 
 /** Something under way: the pixel orbit, in the host's own tones, beside what for and whose, in a well. */
@@ -380,6 +384,7 @@ function usePasswordField(
           className="auth__big"
           type={show ? "text" : "password"}
           aria-label={fresh ? t("invite.createPassword") : t("auth.password")}
+          placeholder={fresh ? t("invite.createPassword") : t("auth.password")}
           autoComplete={fresh ? "new-password" : "current-password"}
           value={value}
           onChange={(e) => change(e.target.value)}
@@ -598,7 +603,7 @@ function EmailInvitation({
   const sendReset = () =>
     run(async () => {
       const result = await withHumanCheck(human.check, (check) =>
-        auth.requestPasswordReset({ email: invited, redirectTo: `${window.location.origin}/reset-password` }, check),
+        auth.requestPasswordReset({ email: invited, redirectTo: `${publicOrigin()}/reset-password` }, check),
       );
       if (result.ok) go("sent");
       else setError(authErrorText(t, result));
@@ -670,28 +675,15 @@ function EmailInvitation({
   const mail = webmailOf(invited);
   const bubble: Record<EmailStep, [string, string?]> = {
     accept: [calledYou, t("invite.signedInLead", { email: invited })],
-    other: [
-      t("invite.otherTitle", { email: invited }),
-      t(modeKey(preview, "invite.otherLead"), { other: otherEmail, org }),
-    ],
+    other: [t("invite.otherTitle"), t("invite.signedInLead", { email: otherEmail })],
     name: [hello, t(modeKey(preview, "invite.nameLead"))],
     newPassword: [
       first ? t("auth.flow.newPasswordNamed", { name: first }) : t("auth.flow.newPassword"),
       t(modeKey(preview, "invite.newPasswordLead"), { org }),
     ],
-    password: wrong
-      ? [t("auth.flow.wrong")]
-      : [
-          t("auth.flow.password"),
-          by
-            ? t(modeKey(preview, "invite.passwordLead"), { name: by, org })
-            : t(modeKey(preview, "invite.passwordLeadNoName"), { org }),
-        ],
-    social: [
-      calledYou,
-      providers.length > 0 ? t("invite.socialLead", { providers: providerNames }) : t("auth.flow.socialLead"),
-    ],
-    forgot: [t("auth.flow.forgot"), t("auth.flow.forgotLead")],
+    password: wrong ? [t("auth.flow.wrong")] : [t("auth.flow.password"), t("invite.passwordLead")],
+    social: providers.length > 0 ? [calledYou, t("invite.socialLead", { providers: providerNames })] : [calledYou],
+    forgot: [t("auth.flow.forgot")],
     sent: [t("auth.flow.sent", { email: invited }), t("auth.flow.sentLead")],
   };
   const [title, lead] = bubble[step];
@@ -715,17 +707,28 @@ function EmailInvitation({
         </>
       );
       break;
-    case "other":
+    case "other": {
+      // A long address wraps after its "@", never inside its domain.
+      const label = t("invite.switch", { email: invited });
+      const at = around(label, invited);
       body = (
         <>
-          <Who email={otherEmail} />
           <ErrorLine error={error} />
-          <Button variant="primary" size="lg" block loading={pending} onClick={() => void switchAccount()}>
-            {t("invite.switch", { email: invited })}
+          <Button variant="primary" size="lg" block wrap loading={pending} onClick={() => void switchAccount()}>
+            {at ? (
+              <>
+                {at[0]}
+                {softBreaks(invited, "@")}
+                {at[1]}
+              </>
+            ) : (
+              label
+            )}
           </Button>
         </>
       );
       break;
+    }
     case "name":
       body = (
         <>
@@ -862,6 +865,17 @@ function EmailInvitation({
   );
 }
 
+/** The way out of an invitation that takes nobody: the app for who is signed in, the sign-in for who isn't. */
+function WayOut() {
+  const { t } = useTranslation();
+  const signedIn = Boolean(useMe().data?.user);
+  return (
+    <Button asChild variant="primary" size="lg" block>
+      <Link to={signedIn ? "/" : "/login"}>{t(signedIn ? "linkErrors.action.open" : "linkErrors.action.signIn")}</Link>
+    </Button>
+  );
+}
+
 /** Closed (a link turned off or run out, a paused or deleting workspace): only that, and whom to ask (ADR 0068). */
 function ClosedInvitation({ preview }: { preview: InvitationPreview }) {
   const { t } = useTranslation();
@@ -872,7 +886,9 @@ function ClosedInvitation({ preview }: { preview: InvitationPreview }) {
       title={t("invite.ask.closedTitle")}
       lead={t("invite.ask.closedText")}
       step="closed"
-    />
+    >
+      <WayOut />
+    </InviteScreen>
   );
 }
 
@@ -887,7 +903,9 @@ function FullLink({ preview }: { preview: InvitationPreview }) {
       title={t("invite.ask.fullTitle")}
       lead={by ? t("invite.ask.fullLead", { name: by }) : t("invite.ask.fullLeadNoName")}
       step="link-full"
-    />
+    >
+      <WayOut />
+    </InviteScreen>
   );
 }
 
@@ -902,7 +920,7 @@ function FullWorkspace({ preview }: { preview: InvitationPreview }) {
       lead={t("invite.fullLead")}
       step="full"
     >
-      <p className="auth__fine">{t("invite.fullFine")}</p>
+      <WayOut />
     </InviteScreen>
   );
 }
@@ -925,7 +943,12 @@ function GoneInvitation({ token }: { token: string }) {
   if (state.isPending) return <Loading />;
   if (state.isError) return <LoadFailed retrying={state.isFetching} retry={() => void state.refetch()} />;
   const dead = state.data;
-  if (!dead) return <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone" />;
+  if (!dead)
+    return (
+      <InviteScreen title={t("invite.goneTitle")} lead={t("invite.goneLead")} step="gone">
+        <WayOut />
+      </InviteScreen>
+    );
   const date = formatShortDate(i18n.language, dead.at);
 
   if (dead.state === "accepted") {
@@ -939,7 +962,6 @@ function GoneInvitation({ token }: { token: string }) {
         : navigate({ to: "/login", search: { redirect: `/org/${orgId}` } });
     return (
       <InviteScreen
-        org={{ name: orgName, personal: isPersonal(mine) }}
         expression="happy"
         title={t(modeKey(mine, "invite.usedTitle"), { org: orgName })}
         lead={t("invite.usedLead", { date })}
@@ -986,6 +1008,7 @@ function GoneInvitation({ token }: { token: string }) {
       lead={lead}
       step={asked ? "asked" : "expired"}
     >
+      {!emails && <WayOut />}
       {emails && (
         <>
           <ErrorLine error={error} />
@@ -1626,6 +1649,7 @@ function Waiting({ token, preview, asked }: { token: string; preview: Invitation
         header={header}
       >
         {answer.reason && <Reason text={answer.reason} />}
+        <WayOut />
       </InviteScreen>
     );
   if (answer?.state === "ended")
@@ -1803,6 +1827,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           step="denied"
         >
           {view.reason && <Reason text={view.reason} />}
+          <WayOut />
         </InviteScreen>
       );
     case "sent":
@@ -1820,13 +1845,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
                 : t("invite.ask.sentNoEmail")
           }
           step="sent"
-        >
-          <WaitCard
-            host={host}
-            title={t(modeKey(preview, "invite.ask.waitCard"), { org })}
-            sub={t("invite.ask.waitBy", { name: user?.name ?? "", email: address })}
-          />
-        </InviteScreen>
+        />
       );
   }
 

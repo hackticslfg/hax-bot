@@ -3,14 +3,15 @@
  * helpers (`@/ui/navigation`) and the tests share them. No imports, so anything may use it without a cycle.
  */
 
-/** The tabs' roots: Conversas, Threads, Agentes, Atividade and Buscar. */
-export const TAB_ROOTS = ["/", "/threads", "/agents", "/activity", "/search"] as const;
+/** The tabs' roots: Conversas, Drive, Agentes, Caixa and Buscar. */
+export const TAB_ROOTS = ["/", "/drive", "/agents", "/activity", "/search"] as const;
 
 /** The signed-out side's start: like the tabs, it sits at the bottom of its stack. */
 export const SIGN_IN = "/sign-in";
 
+/** `href`'s path, its query and hash left out, and its route groups (`/(main)`): a group names no place of its own. */
 const pathOf = (href: string | { pathname?: string }) =>
-  (typeof href === "string" ? href : (href.pathname ?? "")).split(/[?#]/)[0] ?? "";
+  ((typeof href === "string" ? href : (href.pathname ?? "")).split(/[?#]/)[0] ?? "").replace(/\/\([^/]*\)/g, "") || "/";
 
 /**
  * Whether `href` is a place already at the bottom of a stack (a tab's root, the sign-in): a screen leaving for it goes
@@ -40,7 +41,7 @@ export interface StackRoute {
 }
 
 /**
- * A thread's screen opened from anywhere but its conversation (the Threads tab, a notification, a link, another
+ * A thread's screen opened from anywhere but its conversation (the Threads list, a notification, a link, another
  * conversation): the stack with its conversation put right under it, at the thread's root (`m`), so Back goes there as
  * from a thread opened in it. Null when it is there already. The new route has no key: the navigator gives it one.
  */

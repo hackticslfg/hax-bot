@@ -3,13 +3,12 @@ import type { TFunction } from "i18next";
 import type { AiComputer, Credential, MachineAccount, PlanUsage } from "../src/api/types";
 import {
   accountAbout,
-  accountChain,
+  accountCardFacts,
   accountChoices,
   accountSub,
   accountTitle,
   againLogin,
   agentsToGive,
-  chainHasRoom,
   endsOnClaude,
   existingAi,
   groupPlans,
@@ -18,25 +17,33 @@ import {
   identityUnknown,
   labelTitle,
   lendable,
+  limitOrderText,
   listsExisting,
   lockedByOwner,
   lockedText,
   newestUsage,
+  nextAccountOf,
+  nextAccounts,
   offersSignInAgain,
   orderAccounts,
   orderDrop,
   orderMover,
   orderPlaces,
   orderStep,
+  ownSignInGoesFirst,
   ownSignInListed,
   ownSignInLower,
   ownSignInName,
   ownSignInReady,
+  ownSignInRun,
   ownSignIns,
   pickable,
   planWordOf,
   removableLogins,
   reusableAccount,
+  runAccountName,
+  shownLabel,
+  signedOutWhy,
   signInNote,
   signInOf,
   signInPlan,
@@ -508,8 +515,13 @@ describe("the computers' own sign-ins", () => {
     expect(unnamedAccount(own)).toBe(false);
     // An older server that doesn't say: the automatic name, read as such.
     expect(accountTitle(t, { ...own, named: undefined })).toBe("ana@acme.com");
-    // Someone else's (no email for the viewer) and a key account keep their name with the plan.
-    expect(accountTitle(t, { ...own, mine: false, email: null })).toBe("Claude 2 · Team");
+    // Someone else's (no email for the viewer) and a key account keep their name with the plan, an automatic one
+    // without its number.
+    expect(accountTitle(t, { ...own, mine: false, email: null })).toBe("Claude · Team");
+    expect(accountTitle(t, { ...named, mine: false, email: null })).toBe("Trabalho · Team");
+    expect(shownLabel({ label: "Claude 2", named: false })).toBe("Claude");
+    expect(shownLabel({ label: "Projeto 2", named: true })).toBe("Projeto 2");
+    expect(shownLabel({ label: "Claude 2" })).toBe("Claude 2");
     expect(accountSub({ ...own, mine: false, email: null })).toBeUndefined();
     const key = { ...own, label: "GLM Coding", plan: null, provider: "zai", keyHint: "MnOp", email: null };
     expect(accountTitle(t, key)).toBe("GLM Coding");
@@ -692,20 +704,20 @@ test("Connect an AI starts with what the person has while the agent has no AI, a
   expect(listsExisting(undefined, false)).toBe(false);
 });
 
-describe("accountChain: the accounts a run goes through at its plan's limit", () => {
+describe("nextAccounts: the accounts a run goes on with at its plan's limit, after its own", () => {
   /** Claude accounts with the CLI's own sign-in on the Mac, Ana's unless said otherwise. */
   const claude = (id: string, over: Partial<MachineAccount & { machineId: string }> = {}) =>
     login(id, { label: id, provider: null, keyHint: null, shared: true, serves: "everyone", useOrder: null, ...over });
   const walter = { ownerId: "u_walter", ownerName: "Walter", mine: false };
-  const agent = { id: "ag_ada", ownerId: "u_ana", account: "own1" as string | null };
-  const chainOf = (
+  const agent = { ownerId: "u_ana", account: "own1" as string | null, kind: "claude_code" };
+  const nextOf = (
     accounts: MachineAccount[],
     over: Partial<typeof agent & { pinned: boolean; scope: "mine" | "workspace" }> = {},
-  ) => accountChain(accounts, { ...agent, ...over }).map((a) => a.id);
+  ) => nextAccounts(accounts, { ...agent, ...over })?.map((a) => a.id) ?? null;
 
-  test("its own account, then its owner's others, then those that serve everyone, each by its place", () => {
+  test("its owner's others first, then those that serve everyone, each by its place", () => {
     expect(
-      chainOf([
+      nextOf([
         claude("w1", { ...walter, useOrder: 0 }),
         claude("own1", { useOrder: 3 }),
         claude("old"),
@@ -713,12 +725,12 @@ describe("accountChain: the accounts a run goes through at its plan's limit", ()
         claude("w2", { ...walter }),
         claude("w0", { ...walter, useOrder: 2 }),
       ]),
-    ).toEqual(["own1", "own2", "old", "w1", "w0", "w2"]);
+    ).toEqual(["own2", "old", "w1", "w0", "w2"]);
   });
 
   test("never a key, another kind, one signed out, someone's owner-only one or a one-agent login, even an unused one", () => {
     expect(
-      chainOf([
+      nextOf([
         claude("own1"),
         claude("key", { provider: "zai" }),
         claude("codex", { kind: "codex" }),
@@ -728,38 +740,63 @@ describe("accountChain: the accounts a run goes through at its plan's limit", ()
         claude("mine-only", { serves: "owner" }),
         claude("free", { ...walter, shared: false, usedByIds: [] }),
       ]),
-    ).toEqual(["own1", "mine-only"]);
+    ).toEqual(["mine-only"]);
   });
 
-  test("the right hand: its person's own AI goes on with that person's accounts only, the workspace's never shows a chain", () => {
+  test("on its computer's own sign-in it goes on with the accounts of its kind, never the right hand's", () => {
+    const accounts = [claude("own1"), claude("w1", { ...walter }), claude("codex", { kind: "codex" })];
+    expect(nextOf(accounts, { account: null })).toEqual(["own1", "w1"]);
+    expect(nextOf(accounts, { account: null, kind: "codex" })).toEqual(["codex"]);
+    expect(nextOf(accounts, { account: null, kind: "antigravity" })).toBeNull();
+    expect(nextOf(accounts, { account: null, scope: "mine" })).toBeNull();
+    // Pinned there, it waits for it.
+    expect(nextOf(accounts, { account: null, pinned: true })).toEqual([]);
+  });
+
+  test("the right hand: its person's own AI goes on with that person's accounts only, the workspace's never moves", () => {
     const accounts = [
       claude("own1", { mine: true }),
       claude("w1", { ...walter }),
       claude("mine-only", { mine: true, ownerId: "u_viewer", serves: "owner" }),
     ];
-    expect(chainOf(accounts, { scope: "mine" })).toEqual(["own1", "mine-only"]);
-    expect(chainOf(accounts, { scope: "workspace" })).toEqual(["own1"]);
+    expect(nextOf(accounts, { scope: "mine" })).toEqual(["mine-only"]);
+    expect(nextOf(accounts, { scope: "workspace" })).toBeNull();
     // Its person's AI on a plan someone else gave them waits for that plan.
-    expect(chainOf(accounts, { scope: "mine", account: "w1" })).toEqual(["w1"]);
+    expect(nextOf(accounts, { scope: "mine", account: "w1" })).toBeNull();
   });
 
-  test("pinned, a key, or a kind that never moves: its own account alone; none without one", () => {
+  test("pinned: none, it waits for its own; a key, a kind that never moves or an account not listed: nothing", () => {
     const accounts = [claude("own1"), claude("own2")];
-    expect(chainOf(accounts, { pinned: true })).toEqual(["own1"]);
-    expect(chainOf([claude("own1", { provider: "zai" }), claude("own2", { provider: "zai" })])).toEqual(["own1"]);
-    expect(chainOf([claude("own1", { kind: "antigravity" }), claude("own2", { kind: "antigravity" })])).toEqual([
-      "own1",
-    ]);
-    expect(chainOf(accounts, { account: null })).toEqual([]);
+    expect(nextOf(accounts, { pinned: true })).toEqual([]);
+    expect(nextOf([claude("own1", { provider: "zai" }), claude("own2", { provider: "zai" })])).toBeNull();
+    expect(nextOf([claude("own1", { kind: "antigravity" }), claude("own2", { kind: "antigravity" })])).toBeNull();
+    expect(nextOf(accounts, { account: "gone" })).toBeNull();
   });
 
-  test("at its own account's limit it waits only when no other account of its chain has room", () => {
-    const limited = new Set(["own1", "own2"]);
-    const full = (a: { id: string }) => limited.has(a.id);
-    expect(chainHasRoom([claude("own1"), claude("own2"), claude("w1", walter)], full)).toBe(true);
-    expect(chainHasRoom([claude("own1"), claude("own2")], full)).toBe(false);
-    expect(chainHasRoom([claude("own1")], full)).toBe(false);
-    expect(chainHasRoom([], full)).toBe(false);
+  test("alone on an added account: its computer's own sign-in, chosen instead, would go first with it after", () => {
+    const first = (accounts: MachineAccount[], over: Partial<typeof agent & { pinned: boolean; scope: "mine" }> = {}) =>
+      ownSignInGoesFirst(accounts, { ...agent, ...over });
+    expect(first([claude("own1")])).toBe(true);
+    // Something follows it already, it is pinned, or on that sign-in already: nothing to offer.
+    expect(first([claude("own1"), claude("own2")])).toBe(false);
+    expect(first([claude("own1")], { pinned: true })).toBe(false);
+    expect(first([claude("own1")], { account: null })).toBe(false);
+    // A login made for one agent never follows that sign-in, nor does a key; the right hand's never moves.
+    expect(first([claude("own1", { shared: false, usedByIds: ["ag_ada"] })])).toBe(false);
+    expect(first([claude("own1", { provider: "zai" })])).toBe(false);
+    expect(first([claude("own1", { mine: true })], { scope: "mine" })).toBe(false);
+  });
+
+  test("what it says under the account in use: the next ones by name in order, else that it waits", () => {
+    const t = ((key: string, o?: Record<string, unknown>) =>
+      o ? `${key}(${Object.values(o).join(",")})` : key) as unknown as TFunction;
+    const named = (id: string) => claude(id, { label: id, named: true });
+    expect(limitOrderText(t, [])).toBe("agentPage.work.brain.limit.waits");
+    expect(limitOrderText(t, [named("Work")])).toBe("agentPage.work.brain.limit.next(Work)");
+    expect(limitOrderText(t, [named("Work"), named("Home")])).toBe("agentPage.work.brain.limit.two(Work,Home)");
+    expect(limitOrderText(t, [named("Work"), named("Home"), named("Team"), named("Spare")])).toBe(
+      "agentPage.work.brain.limit.more(Work,Home,2)",
+    );
   });
 
   test("Subir and Descer: the next place, none at either end", () => {
@@ -811,7 +848,7 @@ describe("accountChain: the accounts a run goes through at its plan's limit", ()
   });
 
   test("a CLI login by API key is never a next account: the server says so with `movable`", () => {
-    expect(chainOf([claude("own1"), claude("cli-key", { movable: false }), claude("own2")])).toEqual(["own1", "own2"]);
+    expect(nextOf([claude("own1"), claude("cli-key", { movable: false }), claude("own2")])).toEqual(["own2"]);
   });
 
   test("only accounts a run may move to have a place: the others keep their row with no number, and no Subir or Descer", () => {
@@ -878,6 +915,30 @@ describe("an account's sign-ins, read from every login of it", () => {
     expect(signInNote(t, fine, false)).toBeNull();
     expect(againLogin(fine)?.id).toBe("d1");
   });
+
+  test("signed out by a refusal the computer saw: when and why, the CLI's words where its owner may read them", () => {
+    const at = "2026-12-04T12:00:00Z";
+    const now = new Date("2026-12-04T12:30:00Z");
+    const said = { at, httpStatus: 401, said: "OAuth token has been revoked." };
+    const [out] = groupPlans([team("e1", { usedBy: ["Ada"], status: "signed_out", signedOut: said })]);
+    if (!out) throw new Error("group");
+    const note = signInNote(t, out, false, "en");
+    expect(note?.state).toBe("out");
+    expect(note?.text).toStartWith("aiAccounts.page.signedOutWhy(");
+    expect(signedOutWhy(t, "en", { signedOut: said }, now)).toStartWith("aiAccounts.page.signedOutWhy(format.todayAt(");
+    expect(note?.text).toEndWith(",OAuth token has been revoked)");
+    expect(signedOutWhy(t, "en", { signedOut: { ...said, said: null } }, now)).toEndWith(
+      ",aiAccounts.page.refusedReasonHttp(401))",
+    );
+    expect(signedOutWhy(t, "en", { signedOut: { at, httpStatus: null, said: null } }, now)).toEndWith(
+      ",aiAccounts.page.refusedReason)",
+    );
+    expect(signedOutWhy(t, "en", { signedOut: null })).toBeNull();
+    // A key's refusal says to replace the key, never to sign in again.
+    const [key] = groupPlans([login("k2", { status: "signed_out", keyHint: "AbCd", signedOut: said })]);
+    if (!key) throw new Error("group");
+    expect(signInNote(t, key, true, "en")).toEqual({ state: "out", text: "aiAccounts.page.keyRefused" });
+  });
 });
 
 test("an order row of an account signed in once per agent shows its newest reading, not its first login's", () => {
@@ -885,4 +946,66 @@ test("an order row of an account signed in once per agent shows its newest readi
   const fresh = usage("2026-11-02T10:00:00Z", 20);
   expect(newestUsage([{ usage: old }, { usage: null }, { usage: fresh }])).toBe(fresh);
   expect(newestUsage([{ usage: null }])).toBeNull();
+});
+
+test("nextAccountOf: where a removed account's agents go, as the server picks it", () => {
+  const gemini = (id: string, over: Partial<MachineAccount & { machineId: string }> = {}) =>
+    login(id, {
+      kind: "antigravity",
+      provider: null,
+      keyHint: null,
+      shared: true,
+      email: `${id}@example.com`,
+      ...over,
+    });
+  const gone = [gemini("a")];
+  const others = [
+    gemini("out", { status: "signed_out" }),
+    gemini("one", { shared: false }),
+    gemini("theirs", { ownerId: "u_bo" }),
+    gemini("elsewhere", { machineId: "m2" }),
+    login("claude", { shared: true }),
+  ];
+  expect(nextAccountOf(gone, [...gone, ...others])).toBeNull();
+  // First in the order of use, the unplaced after.
+  const all = [...gone, ...others, gemini("b"), gemini("c", { useOrder: 0 })];
+  expect(nextAccountOf(gone, all)?.id).toBe("c");
+  expect(nextAccountOf(gone, all.slice(0, -1))?.id).toBe("b");
+  // Nobody's account goes nowhere.
+  expect(nextAccountOf([gemini("x", { ownerId: null })], all)).toBeNull();
+});
+
+test("a run's account pill and its card say one name, the card adds the plan the name doesn't say", () => {
+  const t = ((key: string, o?: Record<string, string>) =>
+    o ? `${key}(${Object.values(o).join(",")})` : key) as TFunction;
+  const walters = login("w", {
+    label: "Claude",
+    plan: "max",
+    mine: false,
+    ownerName: "Walter",
+    provider: null,
+    keyHint: null,
+  });
+  const found = { account: walters, computer: "MacBook" };
+  const name = runAccountName(t, { name: "Claude (Walter)" }, found);
+  expect(name).toBe("Claude (Walter)");
+  expect(accountCardFacts(t, walters, "MacBook", name)).toEqual([
+    "Max",
+    "accountRef.of(Walter)",
+    "accountRef.on(MacBook)",
+  ]);
+  // A name that already says its plan doesn't repeat it.
+  expect(accountCardFacts(t, walters, "MacBook", "Claude Max")).toEqual([
+    "accountRef.of(Walter)",
+    "accountRef.on(MacBook)",
+  ]);
+  // The viewer's own account reads as every app titles it, on the pill and the card alike.
+  const mine = login("m", { label: "Claude", email: "walter@example.com", mine: true, provider: null, keyHint: null });
+  expect(runAccountName(t, { name: "Claude 2" }, { account: mine })).toBe("walter@example.com");
+  // Gone from the workspace: the name it went by.
+  expect(runAccountName(t, { name: "Claude (Walter)" }, null)).toBe("Claude (Walter)");
+  // A computer's own sign-in: stored by the computer's name ("the MacBook account"), with no card.
+  expect(runAccountName(t, { name: "MacBook" }, null)).toBe("MacBook");
+  expect(ownSignInRun({ id: "own" })).toBe(true);
+  expect(ownSignInRun({ id: "acct_w" })).toBe(false);
 });

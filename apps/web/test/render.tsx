@@ -27,6 +27,7 @@ import { routeTree } from "@/routeTree.gen";
 import { fakeLiveOf } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { fakeSockets } from "./fake-socket";
+import { fakeCallMedia } from "./fakes/calls";
 
 // Screen tests check end states: with reduced motion, streamed text shows whole at once and scrolls
 // jump instead of gliding. The reveal pace itself is unit-tested in `chat-motion.test.ts`.
@@ -47,7 +48,7 @@ export function makeServices(
   });
   // A query that retries by itself (an invitation that got no answer) does so at once.
   queryClient.setDefaultOptions({ queries: { retry: false, retryDelay: 0, refetchOnWindowFocus: false } });
-  return { api, auth, queryClient, i18n, toasts, createSocket };
+  return { api, auth, queryClient, i18n, toasts, createSocket, connectCall: fakeCallMedia(api) };
 }
 
 /** Lets pending promises and React updates settle. */
@@ -62,6 +63,62 @@ export async function settle(times = 3) {
 export const afterSealing = (check: () => void) => waitFor(check, { timeout: 10_000 });
 
 export const screen = () => within(document.body);
+
+/** Opens the ⋯ ("Mais opções") inside `scope` from the keyboard, as Radix menus open in a test, and returns the menu. */
+export async function openMore(scope: HTMLElement) {
+  const trigger = within(scope).getByRole("button", { name: "Mais opções" });
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  return within(screen().getByRole("menu"));
+}
+
+/** A menu entry's own name, without its description or the value at its end. */
+const entryName = (item: HTMLElement) => {
+  const label = item.querySelector(".ac-menu__label");
+  return label?.querySelector(":scope > span:not(.ac-menu__desc)")?.textContent ?? label?.textContent ?? "";
+};
+
+/** The entries of the ⋯ inside `scope`, by name, with what each says under it and at its end; then it closes. */
+export async function moreItems(scope: HTMLElement) {
+  const menu = await openMore(scope);
+  const items = menu.getAllByRole("menuitem").map((i) => ({
+    name: entryName(i),
+    description: i.querySelector(".ac-menu__desc")?.textContent ?? null,
+    hint: i.querySelector(".ac-menu__hint")?.textContent ?? null,
+  }));
+  await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+  await settle(2);
+  return items;
+}
+
+/** Picks the entry named `name` in the ⋯ inside `scope`. */
+export async function pickMore(scope: HTMLElement, name: string) {
+  const menu = await openMore(scope);
+  const item = menu.getAllByRole("menuitem").find((i) => entryName(i) === name);
+  if (!item) throw new Error(`no "${name}" in the menu`);
+  await act(async () => fireEvent.click(item));
+  await settle(4);
+}
+
+/**
+ * A channel's settings, opened as a person does: the channel's name in its header opens the channel's menu, and
+ * "Editar canal" ("Detalhes" for one who doesn't manage it) opens them. Returns the dialog.
+ */
+export async function openChannelSettings(scope: HTMLElement = screen().getByRole("main")) {
+  const trigger = scope.querySelector<HTMLElement>(".channel__header .channel__name-menu");
+  if (!trigger) throw new Error("no channel name in the header");
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  const item = within(screen().getByRole("menu"))
+    .getAllByRole("menuitem")
+    .find((i) => ["Editar canal", "Detalhes do canal"].includes(entryName(i)));
+  if (!item) throw new Error("no Editar canal in the channel's menu");
+  await act(async () => fireEvent.click(item));
+  await settle(4);
+  return screen().getByRole("dialog");
+}
 
 /** A conversation header's search field, opened from its icon when it is still closed. */
 export function headerSearchBox(header = document.querySelector(".channel__header") as HTMLElement) {
@@ -79,6 +136,22 @@ export async function showIn(services: { i18n: AppServices["i18n"] }, lang: Loca
   await settle(4);
   // Only words changed, which the capture doesn't watch for: it saves the screen in this language now.
   (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+}
+
+/** A talk line's words ("Ada ⇄ Atlas"), its arrows icon read as "⇄". */
+export function talkWords(line: Element | null | undefined) {
+  const text = line?.querySelector(".ac-eventpill__text")?.cloneNode(true) as HTMLElement | undefined;
+  for (const arrows of text?.querySelectorAll(".talk-line__arrows") ?? []) arrows.replaceWith(" ⇄ ");
+  return text?.textContent;
+}
+
+/** A talk line's state as its arrows carry it: their tone, and the words their label ends with. Null once done. */
+export function talkState(line: Element | null | undefined) {
+  const arrows = line?.querySelector(".talk-line__arrows");
+  const tone = arrows?.getAttribute("class")?.match(/talk-line__arrows--(\w+)/)?.[1];
+  if (!arrows || !tone) return null;
+  const label = arrows.getAttribute("aria-label") ?? "";
+  return { tone, words: label.slice(label.lastIndexOf(", ") + 2) };
 }
 
 /**

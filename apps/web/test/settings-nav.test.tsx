@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { domWindow, setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -19,6 +19,8 @@ const openMenu = async (trigger: HTMLElement) => {
 };
 /** An item's name without its count chip, shortcut or description. */
 const itemName = (el: Element) => el.querySelector(".ac-mo__name")?.firstChild?.textContent ?? "";
+/** The drawing of an element's first icon. */
+const drawing = (el: Element | null | undefined) => el?.querySelector("svg")?.innerHTML;
 const go = async (path: string, state = seedState()) => {
   const r = await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(state) });
   await settle(6);
@@ -32,16 +34,24 @@ describe("finding the settings", () => {
     expect(within(menu).getAllByRole("menuitem").map(itemName)).toEqual([
       "Convidar pessoas",
       "Membros",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Agentes e acesso",
       "Skills",
       "Configurações do workspace",
     ]);
-    await click(within(menu).getByRole("menuitem", { name: /^Conectores/ }));
+    // Apps wears the app store's icon, as the sidebar's store tile draws it, never the plug (ADR 0016 addendum).
+    const store = drawing(document.querySelector(".sidebar__store"));
+    expect(store).toBeTruthy();
+    const apps = within(menu).getByRole("menuitem", { name: /^Aplicativos/ });
+    expect(drawing(apps)).toBe(store);
+    await click(apps);
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
-    // The section's own title (the connectors card has a "Conectores" heading too).
-    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Conectores e MCPs");
+    // The entry's title, first in the page, its tabs under it.
+    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Aplicativos");
+    // Settings' list draws the same icon for it.
+    const sections = screen().getByRole("navigation", { name: "Seções das configurações" });
+    expect(drawing(within(sections).getByRole("link", { name: /^Aplicativos/ }))).toBe(store);
   });
 
   test("the workspace menu lists my workspaces (this one marked) and a digit opens an option", async () => {
@@ -83,27 +93,31 @@ describe("finding the settings", () => {
     const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
     expect(within(menu).getAllByRole("menuitem").map(itemName)).toEqual([
       "Membros",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Skills",
       "Configurações do workspace",
     ]);
   });
 
-  test("the account card is one button, no gear beside it (settings open from its menu and the workspace's)", async () => {
+  test("the account card is one button, no gear beside it (settings open from its menu, the workspace's and the column's)", async () => {
     await go("issues");
+    const foot = document.querySelector(".sidebar__foot") as HTMLElement;
+    expect(within(foot).queryByRole("link", { name: "Configurações" })).toBeNull();
+    // The one gear in the sidebar is the tool column's, under Agora (ADR 0260).
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
-    expect(within(nav).queryByRole("link", { name: "Configurações" })).toBeNull();
+    const gears = within(nav).getAllByRole("link", { name: "Configurações" });
+    expect(gears.map((g) => g.closest(".sidebar__col") !== null)).toEqual([true]);
   });
 
   test("every section has its own URL, with the sub-nav marking it", async () => {
-    // Each with the entry of the list that holds it.
+    // Each with the entry of the list that holds it, whose name titles the page, its tabs under it.
     const sections: [string, string, string][] = [
       ["account", "Sua conta", "account"],
-      ["general", "Geral", "general"],
-      ["members", "Membros", "members"],
-      ["invites", "Convites", "members"],
-      ["access", "Agentes e acesso", "connectors"],
-      ["connectors", "Conectores e MCPs", "connectors"],
+      ["general", "Workspace", "general"],
+      ["members", "Pessoas", "members"],
+      ["invites", "Pessoas", "members"],
+      ["access", "Aplicativos", "connectors"],
+      ["connectors", "Aplicativos", "connectors"],
       ["storage", "Armazenamento", "storage"],
       ["devices", "Dispositivos", "devices"],
       ["usage", "IA e uso", "usage"],
@@ -134,6 +148,26 @@ describe("finding the settings", () => {
     expect(head.closest("nav")?.getAttribute("aria-label")).toBe("Seções das configurações");
     expect(head.querySelector("h1.ac-pagehead__title")?.textContent).toBe("Configurações");
     expect(org.parentElement?.className).toBe("ac-pagehead__meta");
+  });
+
+  test("on a phone the top bar names the workspace: the settings' header doesn't say it again", async () => {
+    const media = spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(max-width: 760px)",
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      await go("settings/general");
+      expect(document.querySelector(".shell__bar-name")?.textContent).toBe("Acme");
+      expect(document.querySelector(".settings__org")).toBeNull();
+      expect(document.querySelector(".settings__head h1")?.textContent).toBe("Configurações");
+    } finally {
+      media.mockRestore();
+    }
   });
 
   test("Sobre o agentes.chat: for a member too, with the license's attribution, the version and the source", async () => {
@@ -298,7 +332,7 @@ describe("finding the settings", () => {
       await go("settings/account", state);
       const item = screen().getByRole("button", { name: /^Fuso horário/ });
       // On a line of its own, as Perfil's: a long name ("Los Angeles (Pacífico dos EUA)") has the row's width.
-      const line = item.querySelector(".settings-row__status")?.textContent;
+      const line = item.querySelector(".ac-setrow__status")?.textContent;
       expect({ zone, line }).toEqual({ zone, line: words });
       cleanup();
     }
@@ -341,9 +375,10 @@ describe("the sections' strip on a phone", () => {
       const i = [...strip.querySelectorAll(".settings__link")].indexOf(this);
       return box(16 + i * (wide + 4) - strip.scrollLeft, wide) as DOMRect;
     };
-    // The strip is only ever asked with options. happy-dom's own scroll lands a smooth one on the next timer tick.
+    // The strip is only ever asked with options (a section's own tabs centre theirs too: not counted). happy-dom's own
+    // scroll lands a smooth one on the next timer tick.
     Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions) {
-      asked.push(options?.behavior);
+      if (this.classList.contains("settings__groups")) asked.push(options?.behavior);
       Reflect.apply(real.scrollTo, this, [options]);
     } as typeof Element.prototype.scrollTo;
   }

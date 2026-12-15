@@ -1,22 +1,32 @@
 import { type Message, useApi } from "@agenteschat/client";
-import { type ConsultNoticeFold, handOffOf, pairItemOf } from "@agenteschat/client/lib/consult-group";
+import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
-import { consultationOfNotice, joinLineOf, noticeOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
+import { joinLineOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
+import { type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
 import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
+import { useSyncLayout } from "@legendapp/list/react-native";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { StickerCanvas } from "@/agent/StickerCanvas";
-import { EventPill, EventPillAction, EventPillText, ProviderLogo, useReducedMotion, useToast } from "@/ui";
+import {
+  Button,
+  DecisionRow,
+  EventPill,
+  EventPillAction,
+  EventPillText,
+  ProviderLogo,
+  useReducedMotion,
+  useToast,
+} from "@/ui";
 import { fullLook } from "../agents/edit";
 import { Face } from "../shared/Face";
 import { useOrgId, useWhen } from "../shared/hooks";
 import { ConsultPairRow } from "./ConsultGroup";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { eventLineOf } from "./logic";
-import { useQuietInset } from "./look";
+import { eventLineOf, eventRowFrame } from "./logic";
 import { MessageText } from "./MessageText";
 import { useRowDirectory } from "./row-data";
 import { StoppedLine } from "./StoppedLine";
@@ -27,7 +37,7 @@ import { StoppedLine } from "./StoppedLine";
  * respondeu", "Nota de Dev", "Chegou o resultado que Ada esperava"), as one pill (`EventPill`) with its time; the
  * text opens under it on "Show". The agent's own reply, if it has one, follows as a normal message.
  * An answer the reply that asked shows (`ConsultGroup`, `fold`): nothing when that reply is close, the two agents'
- * pair row when it is farther up (a tap opens their conversation).
+ * talk line when it is farther up (a tap opens their conversation).
  * A task a person stopped has its own pill (`StoppedLine`), drawn in the stopped reply's when that reply is here.
  * Drawn again only when what it shows changes (the conversation redraws its rows when a receipt or a thread changes),
  * and opened, it comes back open when its row comes back into view (`keptOpen`).
@@ -35,10 +45,12 @@ import { StoppedLine } from "./StoppedLine";
 export const EventLine = memo(function EventLine({
   message,
   fold,
+  talk,
   gap,
 }: {
   message: Message;
   fold?: ConsultNoticeFold;
+  talk?: TalkNotice[];
   gap: number;
 }) {
   const { t } = useTranslation();
@@ -46,57 +58,76 @@ export const EventLine = memo(function EventLine({
   const when = useWhen();
   const keep = `event:${message.id}`;
   const [open, setOpen] = useState(() => keptOpen(keep));
-  const inset = useQuietInset();
+  const syncLayout = useSyncLayout();
   // A person stopped one of the agent's tasks (ADR 0128): its own line, with the reason, or a way to give one.
   const stopped = stoppedNoticeOf(message.meta);
   if (stopped) return <StoppedLine message={message} notice={stopped} gap={gap} />;
   if (fold?.fold === "hide") return null;
-  // Farther up than the reply that asked: the same row of their talk where the answer arrived, opening their
-  // conversation.
+  // Agents asking one another, folded into one line with the rows right after it ("Theo and Iris ⇄ Atlas").
+  if (talk && talk.length > 1) {
+    const first = talk[0] as TalkNotice;
+    return (
+      <View style={{ marginTop: gap }}>
+        <ConsultPairRow
+          askerId={first.askerId}
+          askers={talkSides(talk).askers}
+          channelId={message.channelId}
+          items={talk.map((x) => x.item)}
+          handed={first.handed}
+        />
+      </View>
+    );
+  }
+  // Farther up than the reply that asked: the same talk line where the answer arrived, opening their conversation.
   if (fold?.fold === "line")
     return (
       <View style={{ marginTop: gap }}>
         <ConsultPairRow askerId={fold.consultation.agentId} channelId={message.channelId} items={[fold.consultation]} />
       </View>
     );
-  // Another agent's request in this agent's DM: its row, opening the exchange.
-  const handed = handOffOf(message.meta);
-  if (handed)
+  // Another agent's request in this agent's DM, or an answer from another agent with its question, its reply not here:
+  // the one talk line, never the text written for the agents; a tap opens what they said.
+  const notice = talkNoticeOf(message.meta);
+  if (notice)
     return (
       <View style={{ marginTop: gap }}>
         <ConsultPairRow
-          askerId={handed.askerId}
+          askerId={notice.askerId}
           channelId={message.channelId}
-          items={[handed.item]}
-          handed
-          askedIn={handed.askedIn}
+          items={[notice.item]}
+          handed={notice.handed}
         />
       </View>
     );
-  // An answer from another agent that carries the consultation, its reply not here: the same row a reply has (who
-  // asked whom), never the text written for the agent; a tap opens what they said.
-  const consulted = consultationOfNotice(message.meta);
   const line = eventLineOf(message, {
     author: dir.nameOf(message.author) || t("channel.unknownAgent"),
     agentByHandle: (handle) => agentsByAnyHandle([...dir.agentById.values()]).get(handle.toLowerCase())?.name ?? null,
     nameOf: (m) => (m.type === "agent" ? (dir.anyAgent(m.id)?.name ?? null) : (dir.memberById.get(m.id)?.name ?? null)),
     list: (names) => joinNames(names, t),
   });
-  if (consulted)
-    return (
-      <View style={{ marginTop: gap }}>
-        <ConsultPairRow
-          askerId={consulted.askerId}
-          channelId={message.channelId}
-          items={[pairItemOf(consulted.consultation)]}
-        />
-      </View>
-    );
   if (!line) return null;
-  const kind = noticeOf(message.meta)?.kind;
   const join = joinLineOf(message.meta);
+  const show = line.detail
+    ? {
+        label: open ? t("chat.notice.hide") : t("chat.notice.show"),
+        expanded: open,
+        onPress: () => {
+          keepOpen(keep, !open);
+          setOpen(!open);
+          // Measure the new height in the same update, before the footer can cover the next event.
+          syncLayout();
+        },
+      }
+    : null;
+  const footer =
+    line.kind === "card" ? (
+      <DecisionRow
+        main={line.answer ? <AnswerGitHub messageId={message.id} /> : null}
+        other={show ? <Button variant="secondary" size="ask" wide wrap muted {...show} /> : null}
+      />
+    ) : null;
   return (
-    <View style={[styles.line, { paddingLeft: inset, marginTop: gap }]}>
+    <View style={eventRowFrame(gap, line.kind)}>
       <EventPill
         mark={
           join ? (
@@ -106,27 +137,15 @@ export const EventLine = memo(function EventLine({
             ) : (
               <JoinFace message={message} />
             )
-          ) : kind === "github_event" || kind === "github_check" ? (
+          ) : line.icon === "github" ? (
             <ProviderLogo id="github" size="xs" />
           ) : (
             line.icon
           )
         }
         time={when.time(message.createdAt)}
-        actions={[
-          line.answer ? <AnswerGitHub key="answer" messageId={message.id} /> : null,
-          line.detail ? (
-            <EventPillAction
-              key="show"
-              label={open ? t("chat.notice.hide") : t("chat.notice.show")}
-              expanded={open}
-              onPress={() => {
-                keepOpen(keep, !open);
-                setOpen(!open);
-              }}
-            />
-          ) : null,
-        ]}
+        actions={line.kind === "notice" && show ? <EventPillAction {...show} /> : null}
+        footer={footer}
         below={
           open && line.detail ? (
             <EventPillText>
@@ -180,7 +199,7 @@ function JoinFace({ message }: { message: Message }) {
 
 /**
  * "Pedir resposta" on what someone the agent doesn't answer wrote on GitHub: the agent answers them there, with this
- * person behind it. The pill changes in place once the server has it; a refusal says why.
+ * person behind it. The card changes in place once the server has it; a refusal says why.
  */
 function AnswerGitHub({ messageId }: { messageId: string }) {
   const { t } = useTranslation();
@@ -189,7 +208,11 @@ function AnswerGitHub({ messageId }: { messageId: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   return (
-    <EventPillAction
+    <Button
+      variant="secondary"
+      size="ask"
+      wide
+      wrap
       label={t("chat.notice.github.ask")}
       loading={busy}
       onPress={() => {
@@ -202,8 +225,3 @@ function AnswerGitHub({ messageId }: { messageId: string }) {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  // Aligned with the messages' words, like `IssueTakenLine`; left aligned, never centered. The list sets its top.
-  line: { paddingRight: 16 },
-});

@@ -14,7 +14,8 @@ import { addContextItemByPerson, editContextItem, holdsSecret, looksLikeSecret }
 import { nextCronTime, zonedParts } from "./cron";
 import { sha256 } from "./crypto";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { requirePermission } from "./organizations";
+import { handleLetters } from "./format";
+import { can, requirePermission } from "./organizations";
 import type { RoutineHookConfig } from "./routine-hooks";
 import { createRoutine, type RoutineDeps, type RoutineTriggerInput, routineTimezone, updateRoutine } from "./routines";
 import { localDate, nextOccurrence, normalizeRule, type ScheduleRule } from "./rrule";
@@ -35,7 +36,7 @@ export interface MigrationBundle {
   routines: BundleRoutine[];
   notes: BundleNote[];
   todo: {
-    kind: "connection" | "app" | "secret" | "model" | "file" | "path" | "webhook";
+    kind: "connection" | "app" | "secret" | "model" | "file" | "path" | "webhook" | "computer";
     label: string;
     url?: string;
     agents: string[];
@@ -55,6 +56,12 @@ export interface BundleAgent {
   model: string | null;
   appearance: { color?: string; eyes?: string; accessory?: string };
   skills: string[];
+  /**
+   * How much it asks, from the source's approval mode: set when it is made, never changed by a later import, and
+   * out of its hash like the model. `never` lands only for who manages agents; `always` for anyone, since a file may
+   * make an agent stricter, never wider.
+   */
+  approvals?: "always" | "never";
 }
 
 export interface BundleSkill {
@@ -136,6 +143,8 @@ export interface ImportItemResult {
   trimmed?: string[];
   renamedTo?: string;
   targetId?: string;
+  /** A new agent's own approvals level from the bundle; none: it follows the workspace's. */
+  approvals?: "always" | "never";
 }
 
 export interface ImportInput {
@@ -201,6 +210,8 @@ export interface ImportState {
   /** This workspace's right hand (ADR 0137), where a bundle's right hand lands. */
   rightHand: string | null;
   now: Date;
+  /** The importer manages agents: only then does a bundle's `never` (no approvals) land. */
+  manageAgents?: boolean;
 }
 
 type Work =
@@ -213,6 +224,7 @@ type Work =
       model: string | null;
       look: AgentAppearance | null;
       skills: string[];
+      approvals?: "always" | "never";
     }
   | { kind: "skill"; skill: ParsedSkill }
   | { kind: "channel"; name: string; topic: string; adopt: boolean; agents: { key: string; autoReply: boolean }[] }
@@ -237,15 +249,6 @@ function fit(text: string, max: number, field: string, trimmed: string[]) {
   trimmed.push(field);
   return text.slice(0, max);
 }
-
-/** Letters and digits without accents, as the apps make a handle from a name (`handleFrom` in packages/client). */
-const handleLetters = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/g, "")
-    .slice(0, 32);
 
 /** What OpenBot.run calls an agent nobody named. */
 const UNNAMED = /^new agent$/i;
@@ -424,9 +427,10 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
     }
     const r = read.get(a.key);
     if (!r || !take("agent", a.key)) continue;
-    // The model is chosen here when the agent is created (onboarding picks one the workspace's key runs):
-    // never a change at the source.
-    const hash = digest({ ...a, model: null });
+    // The model and how much it asks are chosen here when the agent is created (onboarding picks a model the
+    // workspace's key runs): never a change at the source.
+    const { approvals: wantedApprovals, ...hashed } = a;
+    const hash = digest({ ...hashed, model: null });
     const item = { kind: "agent" as const, key: a.key, label: r.name || a.handle || a.key, hash };
     if (!r.name) {
       skip(item, "invalid");
@@ -452,13 +456,18 @@ export function planImport(input: ImportInput, state: ImportState): { items: Pla
       continue;
     }
     const { trimmed, name, role, instructions, look } = r;
+    const approvals =
+      step.action === "create" && (wantedApprovals === "always" || (wantedApprovals === "never" && state.manageAgents))
+        ? wantedApprovals
+        : undefined;
     add({
       ...item,
       ...step,
       ...(step.action === "create" && a.model && !model ? { reason: "model_not_in_catalog" as const } : {}),
       ...(handle !== r.wanted ? { renamedTo: handle } : {}),
+      ...(approvals ? { approvals } : {}),
       trimmed,
-      work: { kind: "agent", name, handle, role, instructions, model, look, skills: a.skills },
+      work: { kind: "agent", name, handle, role, instructions, model, look, skills: a.skills, approvals },
     });
   }
 
@@ -735,9 +744,10 @@ export async function applyImport(
   defaults: { model: string },
 ): Promise<ImportPlan> {
   const { db, pubsub } = deps;
-  await requirePermission(db, actorId, orgId, "create_agents");
+  const membership = await requirePermission(db, actorId, orgId, "create_agents");
+  const manageAgents = can(membership, "manage_agents");
   const { source } = input.bundle;
-  const state = await loadImportState(db, actorId, orgId, source);
+  const state = { ...(await loadImportState(db, actorId, orgId, source)), manageAgents };
   const plan = planImport(input, state);
   if (input.dryRun) return { items: plan.items.map(publicItem) };
   const writes = plan.items.filter((i) => i.action === "create" || i.action === "update").length;
@@ -827,8 +837,10 @@ export async function applyImport(
         let agentId = item.targetId;
         if (!agentId) {
           const model = work.model ? { model: work.model } : {};
-          const input = { ...fields, ...model, handle: work.handle };
-          agentId = (await createAgent(db, actorId, orgId, input, defaults, { pubsub })).id;
+          const asks = work.approvals && manageAgents ? { approvalsLevel: work.approvals } : {};
+          const input = { ...fields, ...model, ...asks, handle: work.handle };
+          const asksAlways = work.approvals === "always";
+          agentId = (await createAgent(db, actorId, orgId, input, defaults, { pubsub, asksAlways })).id;
         } else await updateAgent(db, actorId, orgId, agentId, fields, { pubsub });
         await remember(item, agentId);
         if (work.look) await setAgentAppearance(db, actorId, orgId, agentId, work.look, { pubsub });
@@ -1006,7 +1018,7 @@ function driveTitle(folder: string, path: string) {
  * agent (its page lists it; the audit names the importer). A path the agent already has a file at (outside the
  * trash, whatever its folder is named now) stays as it was: `exists`, so importing again never overwrites. Never a credential store, by its name (`isSecretFile`) or
  * by what it holds, whatever its type (`holdsSecret`: a private key, or a key or a password in its text, as for
- * memory). The Drive's limits apply: 50 MB a file, the workspace's storage and daily uploads (409 `storage.full`,
+ * memory). The Drive's limits apply: 256 MB a file, the workspace's storage and daily uploads (409 `storage.full`,
  * `storage.daily_full`). Who may import, into an agent their own import brought (or one they manage).
  */
 export async function copyImportedFile(

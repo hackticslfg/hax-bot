@@ -12,13 +12,23 @@ Everything it keeps is in Postgres, except uploaded files, which the compose fil
 `PUBLIC_URL` must be the exact address people open, scheme, host and port included
 (`https://agentes.tail1234.ts.net`, `https://chat.example.com`, or `http://localhost:3000` on your
 own machine). The setup writes it for you. Sign-in cookies, the only browser origin allowed to change
-anything, and every link the app sends come from it. Opened at any other address, sign-in fails with
+anything, and the default address for links come from it. Opened at any other address, sign-in fails with
 "Invalid origin" and saving fails with `bad_origin`. To reach the same instance at more than one
 address (the machine's LAN IP and a tunnel hostname, say), list the others in
 `EXTRA_TRUSTED_ORIGINS`, comma-separated; `PUBLIC_URL` stays trusted either way. With the operator
 API on (below), a browser that opens the app at a hostname that is neither of these nor a host registered
 through that API sees only an "address isn't set up yet" page, so a proxy in front must pass the
 browser's `Host` through unchanged.
+
+**Public Drive links.** Each link opens one saved version of a file. Upgrading revokes any existing
+links to folders or the entire Drive. Visitors need the link and network access to the server. For a
+workspace on a private network or behind a sign-in proxy, you can set
+`DRIVE_PUBLIC_URL=https://files.example.com`.
+Point that hostname at the same server. Forward only GET and HEAD for `/api/public-drive/`, `/s/` and
+`/assets/` without a sign-in prompt, preserving range requests. Keep link paths out of proxy logs and
+caches. The hostname needs no entry in `EXTRA_TRUSTED_ORIGINS`. Setting the URL alone does not make
+a private host reachable. Share a test file and open the copied address from a signed-out browser on
+the recipient's network.
 
 The server needs no model key of its own. Each organization adds its own keys (Claude, OpenAI,
 Gemini, DeepSeek, Kimi, Z.ai, MiniMax, Command Code or OpenRouter) in **Settings → AI and usage**. Keys are stored encrypted with a key derived from `AGENTES_SECRET` and are
@@ -163,7 +173,7 @@ one's container (Caddy or Tailscale), which `docker compose up` alone would leav
    **Connected**.
 2. Install the agentes.chat app.
 3. Point the phone's camera at a QR code for your instance. The setup prints one at the end; in the
-   web app, **Open on your phone** (**Abrir no celular** in Portuguese) in **Settings › Your account**
+   web app, **Open on another device › Phone** (**Abrir em outro dispositivo › Celular** in Portuguese) in **Settings › Your account**
    shows one that also signs you in. Or, on the app's sign-in screen, tap the server line
    (**Server: agentes.chat · Change**, or **Servidor: agentes.chat · Trocar**), then
    **Scan QR code** (**Escanear QR code**), or type the address and tap **Use this server**
@@ -177,6 +187,16 @@ If the app can't reach the server, open the Tailscale app, check that it's conne
 The QR code is a link, `agenteschat://connect?server=<the address, URL-encoded>`, the one the setup
 prints as **App**. The web app's adds `&token=<a one-time sign-in>`, which works once, within 3
 minutes, for whoever scans it: show it to your own phone only.
+
+To sign in on another computer without a password, open **Settings › Your account › Open on another
+device › Computer** on a device where you are signed in (or **Sign in on a computer** in the phone
+app's account page). Type its 8-character code at **Have a code?** on the other computer's sign-in
+page, or open its link there. It works once, within 3 minutes, and shows in your inbox and the
+audit log.
+
+A sign-in on a self-hosted server doesn't end from disuse: it is renewed each day it is used, and only
+400 days with no use at all (the longest a browser keeps a cookie), signing out, a new password, a block
+or deleting the account end it. To end idle sign-ins after a number of days, set `SESSION_IDLE_DAYS`.
 
 </details>
 
@@ -193,8 +213,9 @@ build isn't notarized by Apple yet and the Windows installer isn't signed, so th
 **System Settings › Privacy & Security › Open Anyway**, right after you try to open it; Windows: **More info ›
 Run anyway**). `/download` shows each step with pictures. Then:
 
-1. On its first screen, under **Sign in to agentes.chat**, click **Use your own server**, then
-   **Connect to my server**.
+1. On its first screen, under **Other ways to use it**, click **Sign in to my company's server**. A
+   server found on this computer or on your tailnet shows on top of that first screen, with its own
+   button.
 2. Type your address (`https://agentes.<your-tailnet>.ts.net`), or click **Use** next to one the app
    found: it looks on this computer and, when Tailscale is connected, on your tailnet. Plain http works
    only for an instance on the same computer (`http://127.0.0.1:…`), which the app then opens at the
@@ -202,15 +223,15 @@ Run anyway**). `/download` shows each step with pictures. Then:
 3. Sign in, as in the browser. The link the setup prints at the end (`agenteschat://connect?…`) does
    steps 1 and 2 for you; the app shows the address in large type and asks before it connects.
 
-**Servers** in the app's Preferences (and its menus) switches between instances; each keeps its own
-sign-in.
+The site's workspace switcher (and the app's menus) switches between instances; each keeps its own
+sign-in. The servers the app opens are also listed in **Settings › This Mac › App settings**.
 
 - **Agents on that computer:** in the instance's onboarding or **Settings › Devices**, click **Use
   this Mac** (**Use this PC** on Windows, **Use this computer** on Linux). The app asks first, in its
   own dialog naming the instance and the organization. Its agents start with commands, the browser and
   Claude Code or Codex when the computer has them, and no folders of yours. Commands are on by
-  default. Turn them off in the app's **Preferences › Tools**, where each workspace on the computer
-  has its own switch. Folders are added in **Preferences › Folders**. The app pairs a computer
+  default. Turn them off in the app's **Settings › This Mac › Folders and tools**, where each workspace
+  on the computer has its own switch. Folders are added there too. The app pairs a computer
   with agentes.chat Cloud the same way. Until you pair it,
   nothing of the computer is used. The app never offers the computer that runs the instance: its agents
   work there through the instance itself (This server as the agents' computer, below).
@@ -481,7 +502,8 @@ point the proxy at `127.0.0.1:3000`. The proxy must:
 
 - upgrade WebSockets on `/api/ws` (browsers), `/api/machines/connect` (connected computers), and
   `/api/desktop`, `/api/terminal` and `/api/machines/stream` (agents' screens and terminals);
-- accept request bodies up to 100 MB: files for the Drive (50 MB each) and agents' git pushes (up to 100 MB);
+- allow request bodies of at least 257 MiB for Drive uploads (256 MiB per file plus multipart headers).
+  Skill archives can use about 194 MiB on the wire, including base64. A smaller proxy limit still blocks those requests;
 - keep sockets open: the app and its clients exchange a ping at least every 30 s, so a read timeout
   of 60 s (nginx's default) or more works;
 - send the client's address in `X-Forwarded-For`.
@@ -634,56 +656,81 @@ It listens on this computer only (`127.0.0.1`), and answers only at its own addr
 `localhost`, it sends the browser there). To reach it from your phone or a teammate's computer, put it
 on your tailnet with `tailscale serve` (on this computer:
 `tailscale serve --bg --https=443 http://127.0.0.1:4310`) and set `PUBLIC_URL` in `~/.agentes/.env` to
-the `https://…ts.net` address it prints, then start it again. The desktop app does both with one
-switch.
+the `https://…ts.net` address it prints, then start it again. The desktop app does both for you, through
+the Tailscale you installed, or uses an address of your own instead (below).
 
-**From the desktop app** (macOS, Windows and Linux). On its first screen, click **Use your own server**,
-then **Run agentes.chat on this Mac** (this PC on Windows, this computer on Linux). On Windows the folder is
-`%USERPROFILE%\.agentes`. Your name comes from this computer; type
-your email (your team sees it). **Reach it from your phone and teammates** puts it on your tailnet
-(off; you can turn it on later), and **Send anonymous usage statistics** is on (it writes `TELEMETRY`
-in `~/.agentes/.env`). **Start agentes.chat** then prepares the folder and the database (the first time
-takes a little longer), starts it, creates your owner account, makes this computer your agents'
-computer and opens agentes.chat, signed in.
+**From the desktop app** (macOS, Windows and Linux). On its first screen, under **Other ways to use it**,
+click **Run free on this Mac** (this PC on Windows, this computer on Linux). On Windows the folder is
+`%USERPROFILE%\.agentes`. Three steps, all in the app's one window:
+
+1. **Who will be the owner?** Your name and email (your team sees it). **Send anonymous usage
+   statistics** is on (it writes `TELEMETRY` in `~/.agentes/.env`).
+2. **Where will you use it?** Only on this computer, or also on your phone and with your team. You can
+   change it any time in **Settings › This Mac › Server on this Mac**.
+3. **How do the phone and the team get here?** (only with the second) The app carries no network
+   software of its own; pick one:
+   - **Tailscale**, installed from Tailscale's own download page (on a Mac its standalone download: the
+     App Store one can't share). The app reads the Tailscale on this computer; when it is missing or
+     signed out, the step says what to do and waits, with no time limit, until it is connected. Then
+     it shares the server on your tailnet with `tailscale serve` over HTTPS (never Funnel). Already
+     connected, this step is skipped.
+   - **An address of your own**: a tunnel or proxy running on this computer that leads to
+     `http://127.0.0.1:<PORT>` (the step shows the port, with Copy). It must be `https://`, with no
+     path. The app checks that it leads to this very server before and after moving `PUBLIC_URL` to
+     it, and says why when it doesn't (not https, doesn't open, another server, an error).
+
+It then prepares the folder and the database (the first time takes a little longer), starts it,
+creates your owner account, makes this computer your agents' computer and opens agentes.chat, signed
+in; with the phone and the team, it ends with the phone's QR code. The window on this computer always
+opens it at `http://127.0.0.1:<PORT>`, so an outage of Tailscale or of your tunnel never locks you out
+here; the phone, the team and the links the site hands out use the address for people (`PUBLIC_URL`).
 
 - **It runs inside the app.** It starts with the app (Open at login turns on), starts again by itself
   if it stops, and stops when you quit the app (which asks first: nobody can use it until you open the
   app again). Its files come with the app and update with it; the previous version and a copy of the
   database stay in `~/.agentes`, and an update that doesn't answer within 3 minutes goes back to them by
   itself, and stays there until the next version.
+- **Replacing the app by hand** (a new download or package over the old one): quit it first. A new app
+  stops a server an older one left running in `~/.agentes` (one ended without quitting) before it starts
+  its own, and an app replaced in its place while it was open (same file or bundle) restarts on the new
+  version the next time you open it.
 - **Only its own answer counts.** Other programs and accounts on this computer can listen on its port,
   so the app trusts the server only once its own process answers there (it names itself in
   `~/.agentes/server.json`, which only you can write). Until then nothing of yours goes to that port: not
   your sign-in, not this computer's token, not your agents' connections (they pause while it is down).
-  If something else holds the port when it starts, it moves to a free one. With reach on, Tailscale
-  shares it only while it runs.
+  If something else holds the port when it starts, it moves to a free one. With reach on through
+  Tailscale, Tailscale shares it only while it runs.
 - **Agents with Commands on can reach everything on this Mac**, the server's data in `~/.agentes`
-  included. Commands are on by default. Turn them off in the app's **Preferences › Tools**.
+  included. Commands are on by default. Turn them off in the app's **Settings › This Mac › Folders and
+  tools**.
 - **No password:** the app signs you in, and on its sign-in screen **Continue on this Mac** does it again
   whenever your session ends, for as long as your account exists. For a browser on another device, add one in
   **Settings › Your account**, **Add a password**.
 - **When the owner deletes their account** (**Settings › Your account**), it goes for good 7 days later,
   with the workspaces only they were in; before then, signing in and pressing **Restore account** brings it
-  back. After that, with no account left, the app opens its welcome window on the account step to make a new
+  back. After that, with no account left, the app opens its first run on the owner step to make a new
   owner. With other accounts left, **Continue on this Mac** signs no one in, and each person signs in with
   their own email.
-- **Preferences › Servers › agentes.chat on this Mac:** reach (Tailscale needs HTTPS turned on for your
-  tailnet, which **Turn it on** opens; on Linux, connect Tailscale with `sudo tailscale up`, and run
-  `sudo tailscale set --operator=$USER` once), the phone's QR code, usage statistics, **Back up now**
-  (`~/.agentes/backups/agentes-<date>.tar.gz`, with the database, the files and `.env`), Restart, Stop,
-  and **Stop running it here…**, which keeps its data and stops its agents here; **Start it here** there
-  brings both back.
+- **Settings › This Mac › Server on this Mac:** Restart; **Reach from anywhere**, its address for
+  people with Copy and the way it goes, **Change** to pick the other way and **Turn off** (through
+  Tailscale, HTTPS must be on for your tailnet, which **Open Tailscale's page** opens; on Linux, connect
+  Tailscale with `sudo tailscale up`, and run `sudo tailscale set --operator=$USER` once; while
+  something keeps people from it, that row says what and its one fix, and the app checks it every
+  minute); the phone's QR code and inviting your team while people can reach it; the nightly backup
+  and a copy elsewhere; **Back up now** (`~/.agentes/backups/agentes-<date>.tar.gz`, with the database,
+  the files and `.env`), Stop, and **Stop running it here…**, which keeps its data and stops its agents
+  here; **Start it here** there brings both back. Usage statistics are in **App settings**.
 - **Erase and start over…**, beside it: stops it, moves `~/.agentes` whole to
   `~/agentes.chat erased <YYYY-MM-DD>` (a number after it when that name is taken), deletes its agents'
   homes for this computer in `~/.agentes-runner/orgs`, forgets its addresses and their sign-ins in the
-  app, and opens the welcome window for a new setup with a new owner. Its workspaces go for everyone; the
+  app, and opens the first run for a new setup with a new owner. Its workspaces go for everyone; the
   agents' files in `~/agentes` stay. Only for the folder the app made, never a terminal install's.
   To bring it back: quit the app, move a newer `~/.agentes` out of the way, rename the erased folder to
   `~/.agentes`, and set it up on this computer again. It starts with its workspaces and its owner (the
   owner key is in the folder); its agents' homes are gone, so they sign in again.
 - **The Trash removes nothing.** All of the above lives outside the app, so trashing it leaves every folder
   and doesn't stop a running app. To remove it entirely, in this order: turn off **Open at login**
-  (**Preferences › General**), quit the app (**Quit agentes.chat**: on a Mac in the agentes.chat menu or
+  (**Settings › This Mac › App settings**), quit the app (**Quit agentes.chat**: on a Mac in the agentes.chat menu or
   ⌘Q, on Windows and Linux from its icon by the clock; **Quit** if it asks; closing the window only hides
   it), delete the app, stop a server you installed in `~/.agentes` from the terminal with its own
   `~/.agentes/app/<version>/bin/agentes-server service uninstall` (quitting the app doesn't stop it), then
@@ -837,8 +884,12 @@ internet instead, and need it public:
 - Routines started by a GitHub or Sentry webhook (the address the routine shows, `/api/webhooks/…`).
 - Routines started by a webhook of their own (the address on the routine's page, `/api/hooks/…`).
 - A GitHub App's events (`/api/github-app/webhook`): what people write on the pull requests, issues and discussions
-  agents worked on, or that name the app, wakes the agent. Without them agents don't hear GitHub, and the GitHub
-  panel in **Settings → Connectors** checks the installations with GitHub when it opens.
+  agents worked on, or that name the app, wakes the agent at once. Without them (a private network, or an app with no
+  webhook secret) the server reads GitHub every minute instead, on the repositories agents worked on in the last 30
+  days and those of open code sessions (at most 25 per installation): comments, reviews on pull requests agents
+  opened, merges and closes, and items opened naming the app. Mentions of the app on other repositories, a failed
+  check on an agent's branch, discussions and review requests aren't heard then. The GitHub panel in
+  **Settings → Connectors** says so, and checks the installations with GitHub when it opens.
 - Composio's events (`/api/webhooks/composio`, with `COMPOSIO_API_KEY`): new mail for routines, and connector
   accounts that expired.
 - A Telegram bot's messages arrive at `/api/webhooks/telegram/…` when the internet reaches the instance; otherwise the
@@ -848,6 +899,17 @@ internet instead, and need it public:
   (`/api/webhooks/meta/…`) need it too.
 - AI apps that call from their own servers (Apps de IA, below): claude.ai, the Claude apps and ChatGPT reach
   `/mcp` from the internet. Claude Code, Cursor and VS Code on a computer that reaches the server don't need it.
+- MCP servers that sign in a client by its metadata document instead of registering it (CIMD, ADR 0297): the vendor
+  fetches `PUBLIC_URL` + `/oauth/connector-client`, so this way needs an https `PUBLIC_URL` at a public address. On a
+  private network or plain http the app says so when such a server is connected, and the server logs why it skipped
+  this way. The document's URL is your server's own client ID: a vendor that lets in only clients it listed knows the
+  Cloud's (`https://app.agentes.chat/oauth/connector-client`), not yours. Behind Cloudflare, never challenge that
+  path. If `PUBLIC_URL` changes, accounts signed in this way stop renewing: disconnect them and connect them again.
+- MCP servers that let in only the apps they listed and apps on a person's computer can sign in through the
+  agentes.chat desktop app (ADR 0299), with any `PUBLIC_URL`, private or plain http included (the vendors known to need
+  it stay "Em breve" in the catalog until a real sign-in proves each; added by their address, they use it): the vendor returns to `http://127.0.0.1:47823` on the person's computer, and the app hands the return to
+  the server its window shows. Port 47823 must be free on that computer; when it isn't, or there is no app, the dialog
+  takes the address the sign-in ended on instead. Nothing to open on the server.
 
 **Tailscale Funnel** opens the same address to the internet, still with no domain and no open port.
 The whole instance becomes public, as on a domain: sign-up stays closed (the default), and the owner
@@ -879,6 +941,7 @@ ones a self-hosted instance usually touches:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PUBLIC_URL` | `http://localhost:3000` | The exact address people open. |
+| `DRIVE_PUBLIC_URL` | | Optional public origin for the Drive viewer and direct file links, such as `https://files.example.com`. |
 | `EXTRA_TRUSTED_ORIGINS` | | Other addresses this instance is opened at, comma-separated, each an origin such as `http://192.168.0.10:3000` or `https://agentes.tail1234.ts.net`. Sign-in and saving work from them too; `PUBLIC_URL` is always trusted. |
 | `AGENTES_SECRET` | required | Master secret, at least 32 characters. Never change it on an instance in use. |
 | `POSTGRES_PASSWORD` | required | Database password. Read by the compose file only. |
@@ -940,9 +1003,32 @@ OUTBOUND_ALLOW_HOSTS=*.tail1234.ts.net
 Restart the server after changing them. Name the narrowest range and suffix you can: anyone who can make a name
 under an allowed suffix can point it at your network. Every request is checked again when it connects, so a name
 that changes after it was saved can't move it onto an address you didn't allow. Loopback (`127.0.0.1`, `::1`,
-`localhost`), link-local and cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`) stay
-refused whatever you set. An address refused for this shows in the server's log as
+`localhost`; a custom MCP server excepted, below), link-local and cloud metadata addresses (`169.254.169.254`,
+`fd00:ec2::254`, `100.100.100.200`) stay refused whatever you set. An address refused for this shows in the server's log as
 `outbound address refused: private network`, with its host. agentes.chat Cloud ignores both settings.
+
+A custom MCP server on a listed host or range may also be plain `http://` (`http://192.168.1.20:8080/mcp`), and so
+may its sign-in. `http://` never reaches a public address, where a key would cross the internet in clear text.
+For an MCP server on this same machine, list it exactly: `localhost` in `OUTBOUND_ALLOW_HOSTS`, or `127.0.0.1`
+or `::1` alone in `OUTBOUND_ALLOW_CIDRS` (a range, even `0.0.0.0/0`, never opens loopback); only custom MCP
+servers get through, nothing else a workspace types. In Docker, `localhost` is the container: list the host's LAN
+address, or `host.docker.internal`, instead. Listing loopback opens every port on this machine, the agentes.chat
+server included, to everyone who can add a custom MCP server (admins, and members where personal connectors are
+allowed; with `ALLOW_SIGNUP=true`, strangers; with the desktop app's server, your own computer), so do it only with
+sign-up closed. A LAN address listed alone is narrower.
+
+**MCP servers on the computer you connected.** An MCP server that runs as a local program (stdio) on a computer
+you connected, or listens on its `localhost`, is never reached by this server. Its agents' Claude Code can load it
+there instead: on the agent's page, **Settings → (its name)'s PC → Use your MCP servers**. Add the server on that
+computer with user scope (`claude mcp add --scope user mytool -- node server.js`; the default local scope holds only
+in the folder where you ran it, never the agent's), then turn it on for the agent. Only whoever connected the
+computer turns a server on; anyone who manages the agent turns it off. Each of its tools asks in the chat as the
+agent's approvals say, and "Always approve" keeps one tool. A program-type server can also get Vault keys, which only
+that server receives, in its own environment. Where agents don't work as their own users, a determined command of an
+agent can still read another process's environment, so give keys there only to agents you trust. It works with a
+saved account too (what the servers read then reaches that account's plan), needs an up-to-date agentes.chat program
+there, and doesn't work where each agent runs as its own user. A project's `.mcp.json` and `.claude/settings*.json`,
+and your own `~/.claude/settings.json`, never load.
 
 **Sign-up.** The first account is allowed unless an owner link or the desktop app's owner key holds
 it (below). After it, with `ALLOW_SIGNUP=false` (the default), only invited people get in: invited by
@@ -992,6 +1078,8 @@ except one a sign-in provider confirmed, which needs email to change.
 
 Recordings are kept with your files, outside the Drive, for `VOICE_RETENTION_DAYS` (90 by default; 0 keeps them forever). A daily sweep then deletes the audio; the message and its words stay for agents and search, and the player says the recording is gone.
 
+**Search by words, out of the box.** With only Postgres (no embeddings, `EMBEDDINGS_PROVIDER` unset), search and agents' memory match words forgivingly: accents don't matter ("anuncio" finds "anúncio"), a word of four letters or more finds its longer forms ("anúncio" finds "anúncios", ranked after the exact word), and when the words match nothing, a near spelling still finds the newest documents that hold it ("planejamneto"). Accents fold with Postgres's `unaccent` extension and near spellings come from `pg_trgm`; both ship with Postgres (the compose file's image has them) and the migrations create them. A Postgres without them, or a database user not allowed to create extensions, still works: Latin accents are folded without `unaccent`, and there is no near-spelling search without `pg_trgm` (create it later with `CREATE EXTENSION pg_trgm;` and restart). The migration that brings this builds one index over the search index with `CREATE INDEX CONCURRENTLY`: writes go on meanwhile, and on a big install the first start after the upgrade takes longer.
+
 **Search across languages.** Search matches words, so a request in Portuguese misses a memory saved in English, and one in other words misses it too. Before every run an agent searches its memory with the message that started it; with vectors it finds what it needs by meaning, in any language. Set `EMBEDDINGS_PROVIDER=openai` and `EMBEDDINGS_URL` to a server with OpenAI's embeddings API, with `EMBEDDINGS_API_KEY` if it asks for a key:
 
 | Server | `EMBEDDINGS_URL` | `EMBEDDING_MODEL` |
@@ -1018,7 +1106,8 @@ them the service doesn't show as connectable.
 **Services through Composio (optional).** Google Drive, Google Calendar, Sheets and Docs, Slack,
 Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Instagram, Facebook Pages, LinkedIn, YouTube,
 Pinterest, Reddit and WhatsApp Business have no server that connects to us directly;
-Asana, Figma, Canva, Intercom, Dropbox and Square have one that doesn't let us in yet. With `COMPOSIO_API_KEY`
+Asana, Figma, Canva, Intercom, Dropbox and Square have one that doesn't let us in yet; Meta Ads has one that takes
+only an app of your own, and goes through Composio first (unless you set its app above). With `COMPOSIO_API_KEY`
 set to the key of a project of yours at https://composio.dev, they connect through it: people sign in on
 Composio's page with Composio's own app (in English, and the service's consent screen says "Composio"),
 with no key to paste. Without it they don't show in **Add connector**, and the ones waiting on their
@@ -1251,8 +1340,8 @@ either way:
 answering, an agent's run that failed, the desktop app's server that won't start) and in **Settings → General**,
 **Send a report** shows a report in full, then sends it to the agentes.chat team only when someone presses **Send**,
 so it goes even with `TELEMETRY=off`. The server posts it as JSON to `PROBLEM_REPORT_URL`
-(`https://telemetry.agentes.chat/v1/problem-report`); the desktop app posts its own (its cover and Preferences →
-Activity) when the server is down or out of reach. Set `PROBLEM_REPORT_URL=off` and the button only copies the
+(`https://telemetry.agentes.chat/v1/problem-report`); the desktop app posts its own (its cover and Settings →
+This Mac → Activity) when the server is down or out of reach. Set `PROBLEM_REPORT_URL=off` and the button only copies the
 report. A report holds:
 
 | Field | What it is |
@@ -1325,19 +1414,22 @@ party only when you turn that service on:
 | TypeSafe Jev | `TYPESAFE_API_KEY`, or the key the owner adds in **Settings → AI and usage** (the variable wins). Either way it is your own key, so TypeSafe bills your account; with an OpenRouter key (`sk-or-…`) the same requests go through OpenRouter, which passes them on to TypeSafe and bills your OpenRouter account. | To pick which agent answers a message nobody @mentioned: the channel's name and topic, the message (up to 4,000 characters), recent messages (up to 800 each), and the name, role, description and tools of the channel's agents. To pick an agent's model or the tools it loads: its name, role and instructions (up to 1,500 characters), the message (up to 2,000) and recent messages (up to 400 each). Also the messages and memory items it is asked to judge (a request to stop, a hand-off, a permission change, whether to archive a memory), a long run's task and latest words with the tool calls and the start of the results it may set aside, a mission's commands it is asked to rate with the mission's goal and current step, the names and descriptions of a connector's tools, and, when a message meets no AI connected, that message (up to 4,000 characters), to tell whether it asks to connect one. On agents' computers, what is on the screen it is asked to look at: the page's address, its text and a screenshot. Without it, a small model on one of the organization's API keys picks and judges instead, each person's own plan picks for their own messages on a server that had a workspace before 2026-11-18, and simple rules do the rest. Some memory and tool decisions go back to what they did before Jev, nothing guesses what to connect, and nothing is read from images. |
 | Voyage AI, DeepInfra, OpenAI or another embeddings server | `EMBEDDINGS_PROVIDER=voyage` with `VOYAGE_API_KEY`, or `EMBEDDINGS_PROVIDER=openai` with `EMBEDDINGS_URL` | The text of what `EMBEDDINGS_KINDS` lists (memory items by default) as it is indexed, up to 8,000 characters each, and search queries. The `embeddings` profile keeps them on this machine. Without one, search is full-text only. |
 | Web search for agents | Always on: DuckDuckGo's HTML page with no key, unless `BRAVE_SEARCH_API_KEY` (Brave Search) or `SEARXNG_URL` (your own SearXNG) is set; an agent with a browser on its computer searches there instead (Google, then Bing or DuckDuckGo) | The words an agent searches for (`web_search`). `web_fetch` opens the public pages an agent asks for, from this server: never an internal or private address. |
+| Websites' icons | Always on | Each website whose icon the apps show beside a link, a login or a browser: by its registrable domain alone (`example.com`, never the page), once and then about once a day while people look at it, its own front page and icon files, from this server. Only for a site a person typed or saved, one an agent's search found or its browser opened, or a well-known one (a list built in). For a well-known site that turns the server away, DuckDuckGo's icon service (`icons.duckduckgo.com`) gets its domain instead. The apps load the icons from this server only. Offline, the apps show the site's letter. |
 | Composio | `COMPOSIO_API_KEY` | Gmail and Outlook mailboxes for agents, and the services connected through it (Google Drive, Calendar, Sheets and Docs, Slack, Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Asana, Figma, Canva, Intercom, Dropbox, Square, Instagram, Facebook, LinkedIn, YouTube, Pinterest, Reddit and WhatsApp Business): Composio holds those connections, and what agents read or write there passes through it, files included. IMAP mailboxes and the other connectors connect directly. |
 | MillionSend or Resend | `MILLIONSEND_API_KEY` | Each email the app sends: recipients, subject and body, links included. `SMTP_URL` uses your own mail server instead. |
 | agentes.chat push relay | A phone signed in to the instance: an Android phone unless `FIREBASE_SERVICE_ACCOUNT` is set, an iPhone unless `APNS_KEY` is, neither when `PUSH_SENDER` is `direct` or `off` | Once, to register the instance: its version. Then, for each push to that phone: its push token (FCM's or Apple's; for an iPhone also the app's bundle id), a title (up to 80 characters), a line of text (up to 180) and what the notification opens (ids of the workspace, conversation or request), which the relay passes to Firebase Cloud Messaging or to Apple without keeping them. |
 | Firebase Cloud Messaging (Google) | An Android phone signed in to the instance (through the relay above, or directly with `FIREBASE_SERVICE_ACCOUNT`) | For each push to that phone: its FCM token, the title, the line of text and what the notification opens. Directly, also a request signed with the service account's key, for an access token. |
 | Apple Push Notification service | An iPhone signed in to the instance (through the relay above, or directly with `APNS_KEY`) | For each push to that iPhone: its device token, the app's bundle id, the title, the line of text and what the notification opens. Directly, each request also carries a token signed with the APNs key. |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | Someone turns on **Notifications in this browser** (`WEB_PUSH=off` hides it) | For each push to that browser: the notification encrypted to that browser (RFC 8291), which the push service can't read, the instance's public key, and a contact for the instance: `PUBLIC_URL` when it is a public https address, else the `EMAIL_FROM` address, else agentes.chat's site. |
-| A Sentry-compatible server you choose | `SENTRY_DSN`, `SENTRY_WEB_DSN`, `SENTRY_MOBILE_DSN` | Error reports, below. |
+| A Sentry-compatible server you choose | `SENTRY_DSN`, `SENTRY_WEB_DSN`, `SENTRY_DESKTOP_DSN`, `SENTRY_MOBILE_DSN` | Error reports, below. |
+| A Chatwoot-compatible support chat you choose | `SUPPORT_CHAT_URL`, `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, all three | When a signed-in person opens **Chat with us**, their browser or phone loads that server's chat page and sends it their id (signed with `SUPPORT_CHAT_HMAC_TOKEN` by this server), name and email, the workspace's id, their role and the app's version, then what they write there. Nothing before they open it. |
 | Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
 
 **Error reports (optional).** With `SENTRY_DSN` (a project's DSN on a Sentry-compatible server), the
 server reports its unexpected errors: crashes, requests that fail with a 500, background jobs that fail,
 socket handlers that fail, and a boot that fails. With `SENTRY_WEB_DSN`, the web app and the desktop app
-report theirs, and a page that breaks shows the code of its report. The phone app reports its own to
+report theirs, and a page that breaks shows the code of its report; with `SENTRY_DESKTOP_DSN`, the desktop app
+reports to a project of its own. The phone app reports its own to
 `SENTRY_MOBILE_DSN`, else to `SENTRY_WEB_DSN`, including a view of an agent's screen that never opens. A report holds the error and its
 stack, the version (`APP_VERSION`, else the server's own), `SENTRY_ENVIRONMENT`, the route as a pattern
 (`/api/app/organizations/:orgId/channels`), the request id, the HTTP method and status, a job's kind and
@@ -1389,8 +1481,9 @@ There are two ways to set the app up:
   `GITHUB_APP_CLIENT_SECRET` and, with a webhook, `GITHUB_APP_WEBHOOK_SECRET`. Register it with:
   - Callback URL `{PUBLIC_URL}/api/app/github-app/callback`, with **Request user authorization (OAuth) during
     installation** on.
-  - Webhook URL `{PUBLIC_URL}/api/github-app/webhook`, optional: without it, agents don't hear what happens on
-    GitHub, and the GitHub panel checks the installations with GitHub when it opens. Subscribe it to Issues, Issue
+  - Webhook URL `{PUBLIC_URL}/api/github-app/webhook`, optional: without it, the server reads GitHub every minute
+    on the repositories agents worked on (see "What needs a public URL"), and the GitHub panel checks the
+    installations with GitHub when it opens. Subscribe it to Issues, Issue
     comment, Pull request, Pull request review, Pull request review comment, Pull request review thread, Discussion,
     Discussion comment and Check run (an app made from Settings has them; one made before shows its owner which to
     tick, with its page on GitHub).
@@ -1927,6 +2020,23 @@ computer, with every tool off, in a few seconds, and only while nothing else run
 never picks for other people's messages, a sign-in made with an API key never picks, and a Windows
 computer doesn't pick yet.
 
+**Going on at a plan's limit.** When the account an agent thinks with hits its plan's limit, the agent
+goes on with the next Claude (or ChatGPT) account on the same computer, and back to its own once that
+resets. The computer's own Claude Code or Codex sign-in takes part only as the agent's own: with the
+agent on it, the added accounts follow. Add a second account in the agent's **Who thinks** (**Add
+another account**) or in **Settings → AI and usage**, where **Order of use** sets which goes first and
+lets an admin go on with the workspace's API key once every plan is at its limit. An agent set to
+**This account only** waits instead, and so do Gemini, Grok, Cursor and OpenCode.
+
+**Memory needs an API key with a small model.** What agents learn on their own from finished work, the
+summaries of long threads and conversations, and memory's nightly upkeep run on a small model through an
+API key: the workspace's own in **Settings → AI and usage**, or the server's `PLATFORM_ANTHROPIC_API_KEY`
+(or another `PLATFORM_*_API_KEY`) for every workspace that has none. With plans alone, agents still read
+and search what was said and remember what they save themselves, but nothing is learned or summarized for
+them, and **Settings → AI and usage** says so. For memory found by meaning and across languages, not only
+by its exact words, add vectors (Search across languages, under Configuration): the `embeddings` profile
+with `EMBEDDINGS_PROVIDER=openai` keeps them on this machine.
+
 **Coding plans.** A GLM Coding Plan, Kimi Code, MiniMax or OpenCode Go key thinks through Claude Code
 on that computer, in its own account folder: the key is encrypted in the browser to the computer and
 kept only in the folder (`provider.json`, mode 600); the server keeps its last 4 characters. Where a
@@ -2002,8 +2112,8 @@ on its own.
 Migrations run when the new version starts, so that is the whole upgrade for a small instance. The
 compose file runs `ghcr.io/agentes-chat/agentes:latest`, the latest release, for amd64 and arm64;
 `:1.2.3` and `:1.2` tags exist alongside it, and `:edge` is built from every push to `main` that
-passes CI. To hold a version, set `AGENTES_IMAGE` in `.env` to a version tag or a digest
-(`ghcr.io/agentes-chat/agentes@sha256:…`), and keep that version's compose file. This prints the digest you have:
+passes CI, which also tags it `:sha-<full commit>`. To hold a version, set `AGENTES_IMAGE` in `.env`
+to a version tag or a digest (`ghcr.io/agentes-chat/agentes@sha256:…`), and keep that version's compose file. This prints the digest you have:
 
 ```sh
 docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/agentes-chat/agentes:latest
@@ -2140,6 +2250,17 @@ Either way its `/api/health` says `overloaded`
 reverse proxy in front of several app processes at that one (Caddy: `health_uri /api/health?load=1`),
 so it sends new requests to the others. Never on a single process's check: it would take out the only one.
 
+A restart drops no request when a proxy with an active health check and a retry window sits in front
+(Caddy: `health_uri /api/health`, `health_interval 1s`, `lb_try_duration 45s`) and the app has
+`SHUTDOWN_DELAY_MS=2000`. On `SIGTERM` its `/api/health` answers 503 (`draining`) at once, so the proxy
+holds new requests for the next process; then it stops taking requests, lets runs in progress finish
+or hands them to the next process, and closes every open connection asking it to come back at a moment
+of its own (the apps after 1 to 3 seconds and more, the computers spread over 30 seconds). Each process
+takes at most `MACHINE_HELLOS_AT_ONCE` computers' reconnects at once and asks the rest to try again a
+few seconds later. `/api/health` is the readiness check (whether to send requests); `/api/health/live`
+answers 200 whenever the process answers at all, database down or draining included, for a supervisor
+that restarts a stuck process.
+
 </details>
 
 <details>
@@ -2226,6 +2347,10 @@ from the last 26 hours (the interval plus 2), and `docker compose logs backup` s
 Outside R2, set `S3_PROVIDER` to rclone's name for the store (`AWS`, `Minio`, `Other` and so on) and
 `S3_REGION` if it needs one. The service runs `ghcr.io/agentes-chat/backup`, published with each
 release under the app's tags; `AGENTES_BACKUP_IMAGE` holds a version the way `AGENTES_IMAGE` does.
+A dump of 200 MiB or more goes up in parts of 32 MiB, each one write request, which stores bill or
+count against a free allowance; `BACKUP_PART_SIZE` sets another size (`64M`, at least `5M`). Only a
+dump under 256 MiB keeps parts in memory as it uploads, four at most (128 MiB at 32 MiB); a bigger
+one is read from disk part by part.
 
 ```sh
 docker compose run --rm backup now     # a dump right away, before a big upgrade for example
@@ -2332,8 +2457,10 @@ pgvector for its Postgres version (15 or newer).
 **`refusing to migrate: the database's migrations don't match this build`, then the app exits.** The
 `reason` in that log line says which case. "It was migrated by a newer version": the image is older
 than the database, after a rollback; run that version or a newer one, or restore the dump taken
-before the upgrade. "Migration … was changed after it was applied": the image was built from edited
-migrations, and committed migrations never change.
+before the upgrade. "Migration … does not match the database's applied migration": the reason names
+the migration, the field that differs (hash or date) and both values. Either the image was built from
+edited migrations (committed migrations never change), or the database once ran a build that was never
+released. Nothing was migrated; open an issue with that line.
 
 **`Invalid configuration`, then restarts.** A required value is missing or malformed in `.env`; the
 log lists each one.

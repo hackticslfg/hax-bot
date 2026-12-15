@@ -1,0 +1,244 @@
+/*
+ * Settings › This computer on the app layer (ADR 0265 §6): the kit's `Dialog` with `DialogSections`, so its frame,
+ * insets, close and dismissal are every dialog's. What is here is only the page's own: one height for every section,
+ * the head's room for a section's actions, the groups' rhythm and the states in words (never pills).
+ */
+.dk-sx {
+  height: min(720px, calc(100dvh - 48px - var(--window-top)));
+  /* Proportional figures in words; times and counts ask for tabular ones themselves. */
+  font-feature-settings: normal;
+}
+/* A section's actions land in the head's line as its own. */
+.dk-sx__acts {
+  display: contents;
+}
+/* The window's top bar still drags the window over the scrim (a Mac, Windows without the system's title bar). */
+.dk-sx__drag {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: calc(var(--z-dialog) + 1);
+  height: var(--layer-bar, 48px);
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Something on this computer needs the person: a dot in the waiting colour after Overview. */
+.dk-sx__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: var(--space-2);
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: middle;
+}
+
+/* The page: its groups 24 apart, the kit's sections inside spaced by the same gap alone. */
+.dk-page,
+.dk-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+:is(.dk-page, .dk-group) > .ac-section + .ac-section {
+  margin-top: 0;
+}
+/* A workspace picker over what it filters: the page's gap is its room. */
+:is(.dk-page, .dk-group) > .dk-orgpick {
+  margin-bottom: 0;
+}
+/* A section's state line, when it has one, starts the page. */
+.dk-pagelead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+/* What belongs to a row (a workspace's switch each): rows of their own under it, from its edge. */
+.dk-under-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* A row's picture about as tall as its title's line, as the kit's rows want it: a 30 or 32 px tile over that 22 px
+   line would reach into the line under it. */
+.dk-sx .ac-setrow__lead > :is(.dk-logo, .ac-brand--sm) {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px 8px 8px 3px;
+}
+.dk-sx .ac-setrow__lead > .dk-logo > :is(.ac-icon, .dk-tailscale) {
+  width: 16px;
+  height: 16px;
+}
+/* Faces after a line's words, a gap apart. */
+.ac-setrow__status > .dk-avs {
+  margin-inline-start: var(--space-2);
+  vertical-align: middle;
+}
+/* One Check again for the programs not here, its ⓘ centred beside it. */
+.dk-checkline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* A folder's agents, under its path, with room above for a face's hat, which reaches up past its tile. */
+.dk-folder__agents {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+/* The kit's and the desktop's smaller lines, on this dialog's scale: notes 13/18, paths and commands 12 in mono. */
+.dk-sx .dk-help,
+.dk-sx .dk-honest,
+.dk-sx .dk-reach-stage {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Its own box, so a long path wraps on its own 18px lines, not the row line's taller ones. */
+.dk-sx .dk-path {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.dk-sx .dk-code-inline {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0;
+  background: none;
+}
+.dk-sx .dk-upd__label {
+  font-size: 14px;
+  line-height: 20px;
+}
+.dk-sx .dk-steps-list,
+.dk-sx .dk-changes {
+  gap: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* ---- States in words ---- */
+.dk-sx__ok,
+.dk-sx__on {
+  color: var(--ok);
+  font-weight: 600;
+}
+.dk-sx__on {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.dk-sx__warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+/* In a row's line, a state reads in its colour at the line's own weight. */
+.ac-setrow__status :is(.dk-sx__warn, .dk-sx__ok) {
+  font-weight: 500;
+}
+/* A phone's state, first on its line: on the line's top, so its words share the baseline of the words after it (an
+   inline box with a face would sit on the face's bottom). */
+.dk-sx__state {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.dk-sx__state[data-tone="warn"] {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* ---- Overview: the computer's picture, its name, whether it needs the person, and a line under ---- */
+.dk-sx__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.dk-sx__headtext {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dk-sx__headtext h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+/* Rename stays quiet beside the name: a fainter ink until the name is under the pointer (never its opacity). */
+.dk-sx__headtext h2 .ac-btn {
+  color: var(--faint);
+}
+.dk-sx__headtext h2:hover .ac-btn,
+.dk-sx__headtext h2 .ac-btn:focus-visible {
+  color: var(--muted);
+}
+/* The line under the name: its state first, then who uses it and the version. */
+.dk-sx__headtext > p {
+  margin: var(--space-1) 0 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.dk-sx__rename .ac-input {
+  max-width: 320px;
+}
+.dk-sx__sub {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+/* The phone's QR code at its row's end, on white so any camera reads it, edged with a hairline. */
+.dk-sx__qr {
+  display: block;
+  flex: none;
+  width: 92px;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* Quiet links under a row ("Change", "Turn off", "Back up now"), from the row's edge (ADR 0265 §4). */
+.dk-sx__rowlinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: 13px;
+  line-height: 18px;
+}
+.dk-sx__rowlinks .ac-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* How people get here, chosen inline under reach's row: the shared picker, then Cancel and the button that applies
+   it. */
+.dk-sx__choose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dk-sx__chooseacts {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

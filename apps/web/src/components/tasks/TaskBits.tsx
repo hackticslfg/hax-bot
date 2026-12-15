@@ -1,5 +1,5 @@
 import type { ManagedTask } from "@agenteschat/client";
-import { useCatalog, useContinueTasks, useStopReason, useStopTasks } from "@agenteschat/client";
+import { useCatalog, useContinueTasks, useStopTasks } from "@agenteschat/client";
 import { activityVerb, appLabel } from "@agenteschat/client/lib/activity";
 import { capitalize, joinNames } from "@agenteschat/client/lib/format";
 import { brainName } from "@agenteschat/client/lib/outages";
@@ -15,15 +15,25 @@ import {
   taskWaitGroups,
   taskWaitGroupText,
   taskWaitWords,
-  waitsOnPerson,
+  type WaitLead,
+  waitLeadOf,
+  waitsOnYou,
 } from "@agenteschat/client/lib/task-manager";
 import { callLogo } from "@agenteschat/client/lib/work";
-import { Button, Chip, cx, Icon, Input, Locked, PixelStop, Popover, ProviderLogo, Spinner, Tip } from "@agenteschat/ui";
+import { Button, Chip, cx, Icon, Input, PixelStop, Popover, ProviderLogo, Spinner, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  type ButtonHTMLAttributes,
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar, WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { WaitMark } from "@/components/RequestCard";
 import { useCallLogo } from "@/components/ToolCalls";
@@ -95,75 +105,103 @@ export function useTaskStop() {
 }
 
 /**
- * "Dizer por quê" after a stop (only who stopped it, once): a field and Mandar; the agent reads it on its next turn.
- * Enter sends, Esc leaves it.
- */
-export function SayWhy({
-  runId,
-  onSent,
-  onCancel,
-  autoFocus = false,
-  className,
-}: {
-  runId: string;
-  onSent: (reason: string) => void;
-  onCancel?: () => void;
-  autoFocus?: boolean;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const save = useStopReason(org.id);
-  const [text, setText] = useState("");
-  const send = () => {
-    const why = text.trim();
-    if (!why || save.isPending) return;
-    save.mutate({ runId, reason: why }, { onSuccess: () => onSent(why) });
-  };
-  return (
-    <span className={cx("tm-saywhy", className)}>
-      <Locked when={save.isPending}>
-        <ReasonInput
-          value={text}
-          onChange={setText}
-          onEnter={send}
-          onEscape={onCancel}
-          placeholder={t("taskManager.stopped.whyPlaceholder")}
-          autoFocus={autoFocus}
-        />
-      </Locked>
-      <Button size="sm" disabled={!text.trim()} loading={save.isPending} onClick={send}>
-        {t("taskManager.stopped.send")}
-      </Button>
-    </span>
-  );
-}
-
-/**
  * A wait: what holds the task and what comes next, in as many lines as they take ("Pausada: plano a 99% da semana",
- * "Volta sáb às 18:00"). Amber only for what waits on a person; a computer, a plan or a budget stay grey. `line`: only
- * what holds it, on one line (a table's row, whose tip says what comes next).
+ * "Volta sáb às 18:00"). Amber only for what waits on you; someone else's ok or answer, a computer, a plan or a budget
+ * stay grey. `line`: only what holds it, on one line (a table's row, whose tip says what comes next). Pressed, it opens
+ * what it waits on (`WaitLeads`).
  */
 function WaitState({ task, line = false }: { task: ManagedTask; line?: boolean }) {
   const { t, i18n } = useTranslation();
   const now = useNow(30_000);
   const words = taskWaitWords(t, i18n.language, task, now);
   if (!words) return null;
-  const person = waitsOnPerson(task);
+  const yours = waitsOnYou(task);
   return (
-    <span className="tm-state ac-iconline" data-wait={person || undefined}>
-      {person ? <WaitMark /> : <Icon name={task.wait?.code === "usage_pause" ? "pause" : "clock"} size={14} />}
+    <WaitLeads task={task} className="tm-state ac-iconline" data-wait={yours || undefined}>
+      {yours ? <WaitMark /> : <Icon name={task.wait?.code === "usage_pause" ? "pause" : "clock"} size={14} />}
       <span className="tm-state__text">
         <b>{words.state}</b>
         {words.next && !line && <small>{words.next}</small>}
       </span>
-    </span>
+    </WaitLeads>
   );
 }
 
 /**
- * "Trabalhando" (the orbit in the agent's color), a wait in its words (`WaitState`), "Na fila", "Parando…". `line`: one
- * line, for a table's row.
+ * What the page opens a computer's line with ("Ver fila"), for a wait in that line to open it too. Outside the task
+ * manager a wait in line opens the computer's page.
+ */
+export const OpenQueue = createContext<((machineId: string) => void) | null>(null);
+
+/**
+ * `children` (a task's wait in words), pressable to open what it waits on (`waitLeadOf`): the card, the usage page, its
+ * computer's line or page, or the task's own place. As they are when it leads nowhere.
+ */
+export function WaitLeads({
+  task,
+  className,
+  children,
+  ...rest
+}: {
+  task: ManagedTask;
+  className?: string;
+  children: ReactNode;
+  "data-wait"?: boolean;
+}) {
+  const { t } = useTranslation();
+  const follow = useFollowWait();
+  const lead = waitLeadOf(task);
+  if (!lead)
+    return (
+      <span className={className} {...rest}>
+        {children}
+      </span>
+    );
+  return (
+    <Button
+      variant="bare"
+      className={cx(className, "tm-lead")}
+      title={
+        lead.to === "usage"
+          ? t("taskManager.capacity.usage")
+          : lead.to === "queue"
+            ? t("queue.see")
+            : lead.to === "computer"
+              ? (task.machine?.name ?? t("taskManager.capacity.computers"))
+              : t("taskManager.actions.open")
+      }
+      onClick={() => follow(task, lead)}
+      {...rest}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Opens what a wait waits on (`waitLeadOf`). */
+function useFollowWait() {
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const openTask = useOpenTask();
+  const openQueue = useContext(OpenQueue);
+  return (task: ManagedTask, lead: WaitLead) => {
+    if (lead.to === "card") return openTask({ ...task, messageId: lead.messageId });
+    if (lead.to === "task") return openTask(task);
+    if (lead.to === "usage")
+      return void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
+    if (lead.to === "queue" && openQueue) return openQueue(lead.machineId);
+    if (lead.machineId)
+      return void navigate({
+        to: "/org/$orgId/settings/computers/$machineId",
+        params: { orgId: org.id, machineId: lead.machineId },
+      });
+    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "computers" } });
+  };
+}
+
+/**
+ * "Trabalhando" in words (the agent's face beside it, in its aura, says it: ADR 0084 §26), a wait in its words
+ * (`WaitState`), "Na fila", "Parando…". `line`: one line, for a table's row.
  */
 export function TaskStateChip({
   task,
@@ -177,8 +215,7 @@ export function TaskStateChip({
   const { t } = useTranslation();
   if (stopping) return <Chip lead={<Spinner size={14} />}>{t("taskManager.state.stopping")}</Chip>;
   const state = taskState(task);
-  if (state === "working")
-    return <Chip lead={<AgentSpinner agentId={task.agentId} size={14} />}>{t("taskManager.state.working")}</Chip>;
+  if (state === "working") return <Chip>{t("taskManager.state.working")}</Chip>;
   if (state === "waiting") return <WaitState task={task} line={line} />;
   return <Chip icon="clock">{t("taskManager.state.queued")}</Chip>;
 }
@@ -241,14 +278,18 @@ function TaskWaitLine({ group }: { group: TaskWaitGroup }) {
   );
 }
 
-/** The small mark before a task's title: the orbit while it works, the waiting square, the clock in the queue. */
-export function TaskMark({ task }: { task: ManagedTask }) {
+/**
+ * The small mark before a task's title: its agent's face at work while it works (ADR 0084 §26), the waiting square, the
+ * clock in the queue. `besideFace`: the agent's own face is beside it and says the work, so a working task shows none.
+ */
+export function TaskMark({ task, besideFace = false }: { task: ManagedTask; besideFace?: boolean }) {
   const state = taskState(task);
+  if (state === "working" && besideFace) return null;
   return (
     <span className="tm-mark" aria-hidden="true">
       {state === "working" ? (
-        <AgentSpinner agentId={task.agentId} size={14} />
-      ) : state === "waiting" && waitsOnPerson(task) ? (
+        <WorkingFace agentId={task.agentId} />
+      ) : state === "waiting" && waitsOnYou(task) ? (
         <WaitMark />
       ) : (
         <Icon name="clock" size={14} />
@@ -367,8 +408,8 @@ export function ProgramStack({ tasks }: { tasks: ManagedTask[] }) {
 }
 
 /**
- * "Parar": the stop square and the word; "Parando…" with the orbit once pressed. `compact`: only the square (the
- * agent's panel, where the word crowds the title), its words for screen readers and on hover.
+ * "Parar": the stop square and the word; "Parando…" with the orbit once pressed. `compact`: only the square (a
+ * long work's card, where the word crowds the title), its words for screen readers and on hover.
  */
 export function StopTaskButton({
   label,
@@ -617,7 +658,7 @@ export function StopAllInline({
   return (
     <div className={cx("tm-cfm", className)} role="alertdialog" aria-label={title}>
       <span className="tm-cfm__text ac-iconline">
-        <AgentSpinner agentId={agentId} size={14} />
+        <WorkingFace agentId={agentId} />
         <span>
           <b>{title}</b> {helpers ? t("taskManager.confirm.chainBody") : t("taskManager.confirm.short", { name })}
         </span>
@@ -654,7 +695,7 @@ export function taskSub(t: TFunction, task: Pick<ManagedTask, "plan">, where: st
 export const rowTip = (title: string, lines: string[]) => (
   <>
     <b>{title}</b>
-    {lines.map((line) => (
+    {lines.filter(Boolean).map((line) => (
       <span key={line}>{line}</span>
     ))}
   </>

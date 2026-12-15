@@ -12,6 +12,7 @@ import {
   lt,
   ne,
   or,
+  rowsOf,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -25,7 +26,7 @@ import type { Message } from "./messages";
 import { stripSentinel } from "./reply-policy";
 import { holdsMessages } from "./run-hold";
 import { inChannelRun } from "./run-scope";
-import { type AgentRun, addRunStep, replyThreadOf } from "./runs";
+import { type AgentRun, addRunStep, BOUNDARY_IN_FLIGHT, replyThreadOf } from "./runs";
 
 const { agentConsultations, agentRunSteps, agentRuns, agentWorks, agents, approvals, channels, messages, users } =
   schema;
@@ -35,8 +36,8 @@ const { agentConsultations, agentRunSteps, agentRuns, agentWorks, agents, approv
  * the run is active (one active run per agent and conversation), read at its next step. The rule
  * that makes delivery safe: a message is only ever queued on a run that is still active, and when
  * a run ends (done, failed, canceled, interrupted) whatever it hasn't read goes to a run of its own.
- * Nothing sent to an agent is dropped (unless it was archived), nor left on a dead run; the sweeper is the
- * safety net.
+ * Nothing sent to an agent is dropped (unless it was archived, or the code session it was sent in closed), nor left
+ * on a dead run; the sweeper is the safety net.
  */
 export const ACTIVE_RUN_STATUSES = ["queued", "running", "waiting_approval", "waiting_input"] as const;
 
@@ -230,6 +231,29 @@ export async function takeInbox(
     if (taken) return taken;
     await Bun.sleep(TRIAGE_POLL_MS);
   }
+}
+
+export { BOUNDARY_IN_FLIGHT };
+
+/**
+ * Puts what a tool boundary handed a turn and nobody confirmed back at the front of the run's inbox. Returns those ids.
+ * `db` should be a transaction: the row is locked between the read and the move.
+ */
+export async function returnInFlight(db: Executor, runId: string): Promise<string[]> {
+  // One statement: every turn's end calls this, and almost always nothing is in flight.
+  const held = sql`${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text`;
+  const rows = rowsOf<{ held: unknown }>(
+    await db.execute(sql`with old as (
+      select ${agentRuns.id} as id, ${held} as held from ${agentRuns}
+      where ${agentRuns.id} = ${runId} and jsonb_typeof(${held}) = 'array' for update)
+    update ${agentRuns}
+    set pending_message_ids = array(select jsonb_array_elements_text(old.held)::uuid) || ${agentRuns.pendingMessageIds},
+      transcript = ${agentRuns.transcript} - ${BOUNDARY_IN_FLIGHT}::text
+    from old where ${agentRuns.id} = old.id
+    returning old.held`),
+  );
+  const ids = rows[0]?.held;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
 /**
@@ -544,9 +568,12 @@ async function handOn(
   const [agent] = await db.select({ archivedAt: agents.archivedAt }).from(agents).where(eq(agents.id, run.agentId));
   if (!agent || agent.archivedAt) return null;
   const [channel] = await db
-    .select({ kind: channels.kind, dmKey: channels.dmKey })
+    .select({ kind: channels.kind, dmKey: channels.dmKey, archivedAt: channels.archivedAt })
     .from(channels)
     .where(eq(channels.id, run.channelId));
+  // Nothing runs in a closed code session (ADR 0215 §17): what its runs gave back, a turn's live messages included, ends
+  // with it.
+  if (channel?.kind === "code" && channel.archivedAt) return null;
   const betweenAgents = Boolean(channel && isAgentOnlyDm(channel));
   // Between agents, a colleague's result the run didn't read is already in the answer it owes (`handBack`): no run
   // starts to read it.
@@ -666,6 +693,23 @@ export const INBOX_SWEEP_GRACE_MS = 30_000;
  */
 export const INBOX_SWEEP_MAX_AGE_MS = 60 * 60_000;
 
+/** The sweep's read (`sweepEndedInboxes`), every tick on every replica: it must stay on `agent_runs_inbox_idx`. */
+export function endedInboxesQuery(db: Database, cutoff: Date, limit: number) {
+  return db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(
+        inArray(agentRuns.status, ["done", "failed", "canceled"]),
+        // Unread, or left for after its task: the exact predicate of the partial index.
+        sql`cardinality(${agentRuns.pendingMessageIds}) + cardinality(${agentRuns.afterMessageIds}) > 0`,
+        sql`coalesce(${agentRuns.finishedAt}, ${agentRuns.updatedAt}) < ${cutoff.toISOString()}::timestamptz`,
+      ),
+    )
+    .orderBy(asc(agentRuns.updatedAt))
+    .limit(limit);
+}
+
 /**
  * Safety net: ended runs (done, failed, canceled) still holding unread messages, finished more
  * than `graceMs` ago (whatever ended them didn't hand them on: a crash between the end and the
@@ -679,19 +723,7 @@ export async function sweepEndedInboxes(
   const now = options.now ?? new Date();
   const cutoff = new Date(now.getTime() - (options.graceMs ?? INBOX_SWEEP_GRACE_MS));
   const stale = now.getTime() - (options.maxAgeMs ?? INBOX_SWEEP_MAX_AGE_MS);
-  const ended = await deps.db
-    .select()
-    .from(agentRuns)
-    .where(
-      and(
-        inArray(agentRuns.status, ["done", "failed", "canceled"]),
-        // Unread, or left for after its task.
-        sql`cardinality(${agentRuns.pendingMessageIds}) + cardinality(${agentRuns.afterMessageIds}) > 0`,
-        sql`coalesce(${agentRuns.finishedAt}, ${agentRuns.updatedAt}) < ${cutoff.toISOString()}::timestamptz`,
-      ),
-    )
-    .orderBy(asc(agentRuns.updatedAt))
-    .limit(options.limit ?? 100);
+  const ended = await endedInboxesQuery(deps.db, cutoff, options.limit ?? 100);
   let swept = 0;
   for (const run of ended) {
     // Nobody waits for an answer this late: the inbox is just emptied (an archived agent's always is, `handOn`).

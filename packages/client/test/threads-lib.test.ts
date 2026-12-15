@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message, ThreadInfo } from "../src/index";
 import {
   excludedRuns,
+  hasThreadWork,
   hiddenByThreads,
   moveEdge,
   opensInConversation,
@@ -10,11 +11,13 @@ import {
   selectionInfo,
   selectionOf,
   stepEdge,
+  stopThreadWork,
   suggestRange,
   threadAnchor,
   threadMessageCount,
   threadStartOf,
   threadStatus,
+  threadTitle,
   timeSpan,
 } from "../src/lib/threads";
 
@@ -225,5 +228,55 @@ describe("where a thread opens", () => {
     expect(threadAnchor(thread({ context: { ...context, channelId: "other" } }))).toBe("root");
     expect(threadAnchor(thread({ state: "closed" }))).toBe("root");
     expect(threadAnchor(thread({ state: "archived" }))).toBeNull();
+  });
+});
+
+describe("a thread's work, as the task manager lists it", () => {
+  test("stopping the thread leaves a channel run on the same root alone", async () => {
+    const stopped: string[] = [];
+    const active = {
+      agentId: "ada",
+      channelId: "c",
+      threadId: "root",
+      triggerMessageId: "root",
+      status: "running",
+    } as const;
+    await stopThreadWork(
+      {
+        agents: {
+          activeRuns: async () => [
+            { ...active, runId: "channel", replyInThread: false },
+            { ...active, runId: "under-root", replyInThread: true },
+            { ...active, runId: "inside", triggerMessageId: "reply", replyInThread: false },
+          ],
+          cancelRun: async (_org, id) => {
+            stopped.push(id);
+          },
+        },
+      },
+      "org",
+      [thread({ working: true })],
+    );
+    expect(stopped).toEqual(["under-root", "inside"]);
+  });
+
+  test("a run at it or one waiting (approval, answer, computer, line) is work that closing asks about", () => {
+    expect(hasThreadWork({ working: true, wait: null })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "input" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "approval" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: null })).toBe(false);
+    expect(hasThreadWork({ working: false })).toBe(false);
+  });
+});
+
+describe("threadTitle", () => {
+  const names: Record<string, string> = { ada: "Ada", joao: "João" };
+  const nameOf = (handle: string) => names[handle.toLowerCase()];
+  test("its mentions by the names they stand for, as the message shows them; unknown handles and emails as typed", () => {
+    const thread = { title: null, rootText: "@ada login answers 401. **@Joao** and @someone, mail walter@example.com" };
+    expect(threadTitle(thread, nameOf)).toBe("@Ada login answers 401. @João and @someone, mail walter@example.com");
+    // Without names: as written, the text the title is edited from.
+    expect(threadTitle(thread)).toBe("@ada login answers 401. @Joao and @someone, mail walter@example.com");
+    expect(threadTitle({ title: "Ask @ada", rootText: "x" }, nameOf)).toBe("Ask @Ada");
   });
 });

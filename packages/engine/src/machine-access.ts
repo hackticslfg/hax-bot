@@ -8,6 +8,7 @@ import {
   type PubSub,
   permissionAllowedText,
   type RunnerAccess,
+  type RunnerBrowserInfo,
   type RunnerFrame,
   type RunnerInfo,
   type RunnerToolchains,
@@ -54,6 +55,21 @@ const { machines, machineAccessRequests, agentRuns } = schema;
  * agent's thread and wakes it there, like a background task's end.
  */
 export type AccessRequestRow = typeof machineAccessRequests.$inferSelect;
+
+/** The programs and tools a computer lets agents use, each with its own switch (`RunnerTools`). */
+export const MACHINE_TOOLS = [
+  "claude",
+  "codex",
+  "cursor",
+  "opencode",
+  "grok",
+  "antigravity",
+  "devin",
+  "commands",
+  "browser",
+  "desktop",
+  "terminal",
+] as const satisfies readonly (keyof RunnerTools)[];
 
 export interface AccessDeps {
   db: Database;
@@ -105,6 +121,30 @@ export function storedExecutors(stored: schema.MachineExecutors | null | undefin
 }
 
 /**
+ * `outSince` on Claude Code's and Codex's entries: when the computer's own sign-in of that CLI was first reported out,
+ * kept for as long as it stays out (team watch's episode of a computer's own sign-in), dropped once it is back.
+ */
+export function stampSignOuts<T extends { claude?: object; codex?: object }>(
+  prev: schema.MachineExecutors | null | undefined,
+  next: T,
+  now: Date,
+): T {
+  const out = { ...next };
+  for (const cli of ["claude", "codex"] as const) {
+    const entry = next[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    if (!entry) continue;
+    const { outSince: _, ...rest } = entry;
+    const before = prev?.[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    out[cli] = (
+      entry.loggedIn === false
+        ? { ...rest, outSince: (before?.loggedIn === false && before.outSince) || now.toISOString() }
+        : rest
+    ) as T[typeof cli];
+  }
+  return out;
+}
+
+/**
  * `executors.changed` (protocol 41): the coding CLIs the runner found since `hello`. Only those keys are replaced;
  * what `hello` stored beside them (the browser, the desktops, the own sign-ins' usage) stays.
  */
@@ -113,7 +153,12 @@ export async function storeMachineExecutors(
   machineId: string,
   executors: NonNullable<RunnerInfo["executors"]>,
 ) {
-  const next = JSON.stringify({ ...executors, detectedAt: new Date().toISOString() });
+  const now = new Date();
+  const [prev] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const next = JSON.stringify({ ...stampSignOuts(prev?.executors, executors, now), detectedAt: now.toISOString() });
   const [row] = await deps.db
     .update(machines)
     .set({
@@ -145,6 +190,27 @@ export async function storeMachineToolchains(deps: AccessDeps, machineId: string
     .where(eq(machines.id, machineId))
     .returning({ orgId: machines.orgId });
   if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { toolchains: true });
+}
+
+/**
+ * `browser.changed`: what `hello.browser` said, replaced whole (a Chrome installed or removed, the runner's Chrome for
+ * Testing fetched); the rest of `executors` stays. What it said before, for whoever tells a Chrome that went missing.
+ */
+export async function storeMachineBrowser(deps: AccessDeps, machineId: string, browser: RunnerBrowserInfo) {
+  const [before] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const [row] = await deps.db
+    .update(machines)
+    .set({
+      executors: sql`coalesce(${machines.executors}, '{}'::jsonb) || jsonb_build_object('browser', ${JSON.stringify(browser)}::jsonb)`,
+      updatedAt: new Date(),
+    })
+    .where(eq(machines.id, machineId))
+    .returning({ orgId: machines.orgId });
+  if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { browser: true });
+  return before?.executors?.browser ?? null;
 }
 
 /** `permissions.changed`: the OS permissions the computer waits on, replaced whole; the rest of `executors` stays. */

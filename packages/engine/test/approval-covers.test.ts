@@ -228,4 +228,15 @@ test("coveredFor: never a mailbox's action, access for good, or past what Ana is
   expect(highRisk("gmail_send", "mail:send")).toBe(true);
   expect(highRisk("gmail_draft", "mail:draft")).toBe(false);
   expect(highRisk("request_approval", "")).toBe(false);
+  expect(highRisk("send_dm", "")).toBe(false);
+  expect(highRisk("send_dm", "custom:abc:write")).toBe(true);
+  expect(highRisk("slack_send_dm", "")).toBe(true);
+  // The risky words are read in the tool's own name: MillionSend's draft broadcast sends nothing.
+  expect(highRisk("millionsend_create_broadcast", "custom:c1:write", "create_broadcast")).toBe(false);
+  expect(highRisk("millionsend_send_broadcast", "custom:c1:write", "send_broadcast")).toBe(true);
+  expect(highRisk("millionsend_deploy_site", "custom:c1:write", "deploy_site")).toBe(true);
+  // The Drive's own trash keeps a file 30 days with Undo; a connected server's tool of the same name deletes for good.
+  expect(highRisk("delete_files", "drive:write")).toBe(false);
+  expect(highRisk("restore_files", "drive:write")).toBe(false);
+  expect(highRisk("delete_files", "custom:abc:write")).toBe(true);
 });

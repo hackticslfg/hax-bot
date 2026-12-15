@@ -1,5 +1,5 @@
 import { cleanChart, SLIDE_CHART_LIMITS, type SlideChart } from "@agenteschat/live/slides";
-import { Button, Dialog, DialogBody, DialogFooter, Field, Input, Segmented } from "@agenteschat/ui";
+import { Button, CloseButton, Dialog, DialogBody, DialogFooter, Field, Input, Segmented } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChartView } from "@/components/ChartBlock";
@@ -125,9 +125,12 @@ export function ChartDialog({
   onSave: (chart: SlideChart) => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(() =>
+  const [first] = useState(() =>
     draftOf(chart, locale, { item: t("live.slides.chart.item"), series: t("live.slides.chart.series") }),
   );
+  const [draft, setDraft] = useState(first);
+  // Only edits are worth asking about: an untouched chart closes on a press outside like any dialog.
+  const edited = JSON.stringify(draft) !== JSON.stringify(first);
   const result = chartOfDraft(draft, locale);
   const pie = draft.type === "pie";
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -171,8 +174,7 @@ export function ChartDialog({
       onOpenChange={(o) => !o && onClose()}
       title={chart ? t("live.slides.chart.editTitle") : t("live.slides.chart.newTitle")}
       closeLabel={t("common.close")}
-      width={720}
-      unsaved
+      unsaved={edited}
     >
       <DialogBody className="sl-chartdlg">
         <Segmented<ChartType>
@@ -225,6 +227,7 @@ export function ChartDialog({
                         <Input
                           value={s.name}
                           maxLength={40}
+                          className="sl-chartdlg__cell"
                           aria-label={t("live.slides.chart.seriesName", { n: col + 1 })}
                           onChange={(e) =>
                             setDraft((d) => ({
@@ -234,11 +237,8 @@ export function ChartDialog({
                           }
                         />
                         {columns.length > 1 && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon="close"
-                            aria-label={t("live.slides.chart.removeSeries", { name: s.name })}
+                          <CloseButton
+                            label={t("live.slides.chart.removeSeries", { name: s.name })}
                             onClick={() => removeSeries(col)}
                           />
                         )}
@@ -256,6 +256,7 @@ export function ChartDialog({
                       <Input
                         value={label}
                         maxLength={60}
+                        className="sl-chartdlg__cell"
                         aria-label={t("live.slides.chart.labelN", { n: row + 1 })}
                         onChange={(e) => set({ labels: draft.labels.map((l, i) => (i === row ? e.target.value : l)) })}
                       />
@@ -268,7 +269,7 @@ export function ChartDialog({
                           <Input
                             value={value}
                             inputMode="decimal"
-                            className="tabular"
+                            className="sl-chartdlg__cell tabular"
                             invalid={bad(value)}
                             aria-label={t("live.slides.chart.cell", { label, series: s.name })}
                             onChange={(e) => setCell(row, col, e.target.value)}

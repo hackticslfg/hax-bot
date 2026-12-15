@@ -6,15 +6,18 @@ import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import { Icon } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { messageRefHref } from "../links/app-links";
 import { useColors } from "../shared/hooks";
 import { messageRefWords } from "./logic";
 import { useRowEnv } from "./row-env";
+import { UnreachableRef } from "./UnreachableRef";
 
 /**
  * A message's link in a message (the web's `MessageRef`): "#general › 💬", "@Ana › 💬" in a DM, "#general › Thread ›
  * 💬" for a reply; a tap opens the conversation at that message. One the viewer can't see is a plain "Mensagem sem
- * acesso" that names nothing of its place.
+ * acesso" that names nothing of its place (`UnreachableRef`).
  */
 export function MessageRefText({ link }: { link: MessageLink }) {
   const { t } = useRowEnv();
@@ -30,11 +33,7 @@ export function MessageRefText({ link }: { link: MessageLink }) {
     );
   }
   const m = card.data;
-  if (!m) {
-    return (
-      <RNText style={[styles.ref, { backgroundColor: c.sunken, color: c.muted }]}>{messageRefLabel(t, null)}</RNText>
-    );
-  }
+  if (!m) return <UnreachableRef label={messageRefLabel(t, null)} />;
   return (
     <RNText
       accessibilityRole="link"
@@ -49,5 +48,7 @@ export function MessageRefText({ link }: { link: MessageLink }) {
 }
 
 const styles = StyleSheet.create({
-  ref: { fontWeight: "600", borderRadius: 4 },
+  // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on
+  // Android.
+  ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },
 });

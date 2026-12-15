@@ -9,6 +9,7 @@ import {
   orgTopic,
   type Presence,
   type PubSub,
+  personTopic,
   type RateLimiter,
   STREAM_LIMITS,
   type Unsubscribe,
@@ -161,6 +162,8 @@ export interface BrowserSocketData {
   browserOrder: number;
   /** Each agent's newest `browser.fps` and its number: a watch still in its checks when it came takes that rate. */
   browserFps: Map<string, { maxFps: number; order: number }>;
+  /** Agents whose computer this person opened (`browser.watch` with `open`): their closed browsers open. */
+  browserOpens: Set<string>;
 }
 
 /**
@@ -553,6 +556,7 @@ export function createRealtime(deps: RealtimeDeps) {
       if (!step) return;
       try {
         const sent = await step.sent;
+        if (sent.copied !== undefined) send(ws, { type: "browser.copied", agentId, text: sent.copied });
         if (sent.refused) send(ws, { type: "error", code: "not_in_control", agentId });
         else if (sent.failed) send(ws, { type: "error", code: "input_failed", agentId });
         else if (sent.nowhere) send(ws, { type: "error", code: "no_field", agentId });
@@ -689,6 +693,7 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type === "browser.unwatch") {
       ws.data.browsers.get(agentId)?.();
       ws.data.browsers.delete(agentId);
+      ws.data.browserOpens.delete(agentId);
       // Its rate goes too, unless one came after the unwatch (for a watch again behind it).
       if ((ws.data.browserFps.get(agentId)?.order ?? order) < order) ws.data.browserFps.delete(agentId);
       // Unwatched for good: its frame socket goes too (a watch again keeps it).
@@ -698,6 +703,9 @@ export function createRealtime(deps: RealtimeDeps) {
     if (frame.type !== "browser.watch") return;
     const limit = await deps.rateLimiter.consume(`ws:${ws.data.connectionId}`, { limit: 60, windowMs: 10_000 });
     if (!limit.allowed) return send(ws, { type: "error", code: "rate_limited", agentId });
+    // The newest watch says it, also to one still starting.
+    if (frame.open) ws.data.browserOpens.add(agentId);
+    else ws.data.browserOpens.delete(agentId);
     const previous = ws.data.browsers.get(agentId);
     // Still starting: a second `browser.watch` meanwhile only changes the rate (the client sends no `browser.fps`
     // for it: a card opened while a thumbnail's watch starts asks the top rate this way).
@@ -794,6 +802,7 @@ export function createRealtime(deps: RealtimeDeps) {
           userId: user.id,
           // Backed up (a slow phone link): the pacer holds the newest frame until it drains (`deliver`), never skips.
           send: (message) => pacer.send(message),
+          open: () => ws.data.browserOpens.has(agentId),
           // The computer sends the next frame only while some viewer has room for it (ADR 0040 §7.1); a backed-up
           // socket has none, it would only wait. Nothing tells when it drains: the owed ack goes within
           // `BROWSER_VIEW.ackOwedMs` anyway.
@@ -891,6 +900,7 @@ export function createRealtime(deps: RealtimeDeps) {
         frameSockets: new Map(),
         browserOrder: 0,
         browserFps: new Map(),
+        browserOpens: new Set(),
       };
       return server.upgrade(req, { data }) ? undefined : new Response("WebSocket upgrade failed", { status: 400 });
     },
@@ -988,6 +998,10 @@ export function createRealtime(deps: RealtimeDeps) {
             }
           }),
           deps.pubsub.subscribe(userTopic(orgId, user.id), (event) => {
+            if (ws.readyState === 1) sendEvent(ws, event, { scope: "user" });
+          }),
+          // The person's own, whichever workspace this socket is for (a connector sign-in's relay, ADR 0299).
+          deps.pubsub.subscribe(personTopic(user.id), (event) => {
             if (ws.readyState === 1) sendEvent(ws, event, { scope: "user" });
           }),
         );
@@ -1167,6 +1181,17 @@ export function createRealtime(deps: RealtimeDeps) {
     ...realtime,
     /** The apps' open sockets in this process (`LOAD_SHED_MAX_SOCKETS`). */
     sockets: () => browsers.size,
+    /**
+     * Shutdown: every app's socket closes as going away and waits 1 to 3 seconds of its own first (`retry-after=`,
+     * which the app spreads further), not all into the next process at once. 1001, not 1012: the app marks 1012 as
+     * events missed and reads everything again, where a brief gap (`BRIEF_GAP_MS`) only needs what is on screen.
+     * Returns how many it closed.
+     */
+    closeForRestart(random = Math.random) {
+      const closing = [...browsers];
+      for (const ws of closing) ws.close(1001, retryAfterReason(1 + Math.floor(random() * 3), "server restarting"));
+      return closing.length;
+    },
     websocket: {
       ...realtime.websocket,
       open: guarded("open", open),

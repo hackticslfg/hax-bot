@@ -5,6 +5,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -15,6 +16,29 @@ import { users } from "./auth";
 import { channels } from "./chat";
 import { machines } from "./machines";
 import { organizations } from "./tenancy";
+
+/** One item of a code session's plan, in the mission plan's words (ADR 0215 §14). */
+export interface CodeSessionPlanItem {
+  title: string;
+  status: "todo" | "doing" | "done";
+}
+
+/** The plan its CLI keeps (`TodoWrite`), the boxes pinned on top of the session; `at`: when it last changed. */
+export interface CodeSessionPlan {
+  items: CodeSessionPlanItem[];
+  at: string;
+}
+
+/**
+ * A phone a code session shows (ADR 0215 §18). `removed`: a person took it out, so the agent's next use doesn't add
+ * it back.
+ */
+export interface CodeSessionDevice {
+  phoneId: string;
+  addedBy: { type: "person" | "agent"; id: string };
+  at: string;
+  removed?: { by: string; at: string };
+}
 
 /**
  * A code session (ADR 0215): one request worked on in its own git worktree on the agent's computer, with its own
@@ -68,10 +92,45 @@ export const codeSessions = pgTable(
     added: integer().notNull().default(0),
     removed: integer().notNull().default(0),
     statAt: timestamp({ withTimezone: true }),
+    /** The plan its CLI keeps, as the session pins it on top; null until it keeps one. */
+    plan: jsonb().$type<CodeSessionPlan>(),
+    /**
+     * The phones its work shows (ADR 0215 §18), in the order they were added, with who added each and when. One a
+     * person took out stays as `removed`, so the agent doesn't add it back. At most 4 are shown, and a phone gone from
+     * the workspace is left out when read.
+     */
+    devices: jsonb().$type<CodeSessionDevice[]>().notNull().default([]),
+    /**
+     * The run whose turn changes the worktree's files now (ADR 0215 §15, one writer at a time); null: nobody does. No
+     * foreign key: whether that run still holds it is always read from `agent_runs`.
+     */
+    writerRunId: uuid(),
+    /**
+     * The conversation (its root message) whose turn last pushed the branch (ADR 0215 §16): a failing check is told
+     * there, and in the first conversation while this is null.
+     */
+    pushThreadId: uuid(),
+    /**
+     * What the worktree started from (ADR 0215 §3): the remote's default branch, as fetched just before (`remote`) or
+     * as an earlier fetch left it (`remote_cached`), or the checkout's branch (`checkout`). Null before the worktree is
+     * ready, for a project only on the agent's computer (no remote), and on a computer older than protocol 107.
+     */
+    baseFrom: text().$type<"remote" | "remote_cached" | "checkout">(),
+    /**
+     * The commit keeping what wasn't committed when the session closed (ADR 0215 §17), under
+     * `refs/agentes/sessions/<id>/saved` on its computer. Null until closing has kept it, when there was nothing to
+     * keep, and on a computer older than protocol 107, which removes the worktree with what wasn't committed in it.
+     */
+    savedSha: text(),
+    /** How many conversations the session has (ADR 0215 §16): its first one, and each one people added. */
+    conversations: smallint().notNull().default(1),
     createdBy: text().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    /** Closed by a person: out of the list; the worktree is removed from the computer. */
+    /**
+     * Closed by a person: out of the list. What wasn't committed is kept first (`saved_sha`, ADR 0215 §17), then the
+     * worktree is removed from the computer.
+     */
     archivedAt: timestamp({ withTimezone: true }),
   },
   (t) => [

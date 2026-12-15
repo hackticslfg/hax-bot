@@ -40,19 +40,6 @@
   flex: none;
 }
 
-.pu-summary {
-  margin: 0;
-  font-size: 14.5px;
-  color: var(--muted);
-}
-.pu-summary [data-tone="near"] {
-  color: var(--warn);
-  font-weight: 600;
-}
-.pu-summary [data-tone="at"] {
-  color: var(--danger);
-  font-weight: 600;
-}
 .pu-hint {
   display: flex;
   align-items: center;
@@ -309,12 +296,25 @@ th.pu-num .pu-sort {
 .pu-days .ac-usage-days {
   height: 110px;
 }
+/* A column per day, as the chart above draws them (`.ac-usage-days`, whose 3px gaps move a number at most 1.5px):
+   each number under its own day's bar, the first and the last kept inside the chart's edges. */
 .pu-axis {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
   margin: 6px 0 8px;
   font-size: 12.5px;
   color: var(--faint);
+}
+.pu-axis > span {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.pu-axis > :first-child {
+  justify-content: flex-start;
+}
+.pu-axis > :last-child {
+  justify-content: flex-end;
 }
 .pu-agents,
 .pu-recent {
@@ -391,16 +391,7 @@ th.pu-num .pu-sort {
   .pu-head {
     flex-direction: column;
   }
-  /* A control stays on its row's line while the words wrap, down to 14 characters a line (at 320 it goes under them,
-     on the rows' right edge); the lone Salvar fills the card. */
-  .pu-limits .settings-row > .ac-actrow__text {
-    flex-basis: 14ch;
-  }
-  .pu-limits .settings-row > .settings-row__end {
-    flex-basis: auto;
-    margin-left: auto;
-    padding-left: 0;
-  }
+  /* The lone Salvar fills the card. */
   .pu-pick__select {
     width: 176px;
   }

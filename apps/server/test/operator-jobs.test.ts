@@ -327,7 +327,7 @@ beforeAll(async () => {
       kind: "router",
       provider: "typesafe",
       model: "jev-1",
-      requestedModel: "jev-1",
+      requestedModel: "follow_through",
       inputTokens: 30,
       outputTokens: 0,
       costNanoUsd: 300,
@@ -385,7 +385,7 @@ const EVERY_READ = [
   `/jobs?runId=${RUN}`,
   `/jobs?summary=true&${JANUARY}`,
   `/usage?${JANUARY}`,
-  ...["agent", "day", "hour", "model", "provider", "payer"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
+  ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
   `/usage?orgId=${ADA}&groupBy=agent&${JANUARY}`,
   `/usage?agentId=${DEV}&groupBy=model&${JANUARY}`,
   `/usage?runId=${RUN}&groupBy=hour&to=2026-02-01T00:00:00Z`,
@@ -624,6 +624,12 @@ test("usage: in all and by group, of the instance, a workspace, an agent or a ru
     ["claude-sonnet-5-5", 3],
     ["jev-1", 1],
   ]);
+  // A platform judgment by its kind, any other call by the model it asked for.
+  expect(await groups("groupBy=purpose")).toEqual([
+    ["claude-opus-5", 1],
+    ["claude-sonnet-5-5", 3],
+    ["follow_through", 1],
+  ]);
   expect(await groups("groupBy=provider")).toEqual([
     ["claude_code", 1],
     ["anthropic", 3],
@@ -698,6 +704,7 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     lastUsedAt: TIME,
     // The run: work, not a visit.
     workedAt: TIME,
+    routineDueAt: null,
     executors: [
       { name: "browser", version: "0.9.1" },
       { name: "claude", version: "2.0.31 (Claude Code)" },
@@ -740,6 +747,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 2,
     waitingRuns: 1,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   const mac = {
     id: MAC,
@@ -755,6 +767,7 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     busy: false,
     lastUsedAt: null,
     workedAt: null,
+    routineDueAt: null,
     executors: [],
     accounts: [],
     accountCount: 0,
@@ -762,6 +775,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 0,
     waitingRuns: 0,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   expect(await ok(await get(`/orgs/${ADA}/machines`))).toEqual({
     machines: [box, mac],

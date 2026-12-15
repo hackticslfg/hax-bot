@@ -281,6 +281,7 @@ export function AddWorkspacePage() {
           icon="person"
           label={t("mobile.me.addAccount")}
           sub={t("mobile.me.addAccountSub", { host: server === CLOUD_SERVER ? "agentes.chat" : serverHost(server) })}
+          subLines={0}
           chevron
           onPress={() => void addAccount(server)}
         />
@@ -295,7 +296,6 @@ export function AddWorkspacePage() {
           }}
         />
       </GroupedList>
-      <GroupedFooter>{t("mobile.me.addWorkspaceFoot")}</GroupedFooter>
     </SheetScreen>
   );
 }

@@ -3,7 +3,7 @@ import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, RefreshControl, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
@@ -18,6 +18,7 @@ import {
   ListRow,
   Locked,
   padPastFold,
+  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -265,6 +266,7 @@ export function WikiAgentsScreen({ ids }: { ids: string[] }) {
                   leading={<AgentFace agentId={a.id} size={GROUPED_ROW.lead} live={false} />}
                   label={a.name}
                   checked={on}
+                  many
                   onPress={() => {
                     const next = new Set(picked);
                     if (on) next.delete(a.id);

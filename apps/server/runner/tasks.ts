@@ -74,6 +74,7 @@ import {
   type McpTaskInfo,
   missionBranchPrefix,
   missionExecutorArgs,
+  NO_MCP_RESULT_FILES_ENV,
   newMcpToken,
   shellArg,
 } from "./mcp";
@@ -134,7 +135,10 @@ export const TASK_CEILING = 64;
 /** How long a task without room waits while idle CLIs and browsers close for it, before `no_slot`. */
 export const TASK_RECLAIM_MS = 5_000;
 
-/** The room a task start reads: free memory now (null: unknown here) and whether the processor stays near full. */
+/**
+ * The room a task start reads: free memory now (null: unknown here) and whether the processor stays near full, which
+ * is only shown: a busy processor makes a task slower, never holds it.
+ */
 export interface TaskRoomReading {
   free: number | null;
   cpuBusy: boolean;
@@ -1072,7 +1076,7 @@ export class TaskManager {
 
   /** Why one more task can't start now, or null when it can. */
   private noRoom(push: boolean): string | null {
-    const { free, cpuBusy } = this.opts.room?.() ?? { free: null, cpuBusy: false };
+    const free = this.opts.room?.().free ?? null;
     if (free === null) {
       const max = this.opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_TASKS;
       return this.running >= max
@@ -1084,10 +1088,7 @@ export class TaskManager {
     }
     const floor = push ? PUSH_HARDER_FREE_BYTES : MIN_FREE_BYTES;
     if (free - this.settling() * TASK_BYTES < floor) {
-      return `No room for another task right now: ${gb(free)} of memory free. The next one starts when one ends.`;
-    }
-    if (cpuBusy && !push) {
-      return "No room for another task right now: the processor has been over 90% busy for the last minute. The next one starts when it calms down.";
+      return `Not enough free memory on this computer for another task: ${gb(free)} free, and ${gb(floor)} stays free for the person's own apps. Start it again once a running task ends, or cancel one that isn't needed.`;
     }
     return null;
   }
@@ -1098,7 +1099,7 @@ export class TaskManager {
     if (free === null) return null;
     const pushHarder = this.opts.pushHarder === true;
     const left = free - this.settling() * TASK_BYTES - (pushHarder ? PUSH_HARDER_FREE_BYTES : MIN_FREE_BYTES);
-    const fit = left < 0 || (cpuBusy && !pushHarder) ? 0 : Math.floor(left / TASK_BYTES) + 1;
+    const fit = left < 0 ? 0 : Math.floor(left / TASK_BYTES) + 1;
     return {
       more: Math.min(fit, Math.max(0, TASK_CEILING - this.running)),
       freeGb: Math.round((free / 1024 ** 3) * 10) / 10,
@@ -1111,7 +1112,8 @@ export class TaskManager {
   private async admit(push: boolean) {
     let why = this.noRoom(push);
     const reclaim = this.opts.reclaim;
-    if (why && reclaim && this.opts.room?.().free != null) {
+    // Closing idle CLIs and browsers frees memory, so only a memory refusal waits on it.
+    if (why && reclaim && this.opts.room?.().free != null && this.running < TASK_CEILING) {
       const until = Date.now() + TASK_RECLAIM_MS;
       while (why && Date.now() < until && (await reclaim().catch(() => false))) why = this.noRoom(push);
     }
@@ -1328,6 +1330,7 @@ export class TaskManager {
               away ? path.resolve(missionRoot) : undefined,
               {
                 runnerHome: path.dirname(this.opts.root),
+                home: os.homedir(),
               },
             ),
             ...accountSettings,
@@ -1447,7 +1450,7 @@ export class TaskManager {
       const base: NodeJS.ProcessEnv = {
         ...own,
         ...(secrets?.env ?? {}),
-        ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {}),
+        ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...NO_MCP_RESULT_FILES_ENV } : {}),
       };
       // As a turn's (ADR 0041 §5): the account's folder is the CLI's home and nothing else signs it in; a plan's key
       // goes in the env under the plan's name, a token only on descriptor 3 (`spawnWrapper`).

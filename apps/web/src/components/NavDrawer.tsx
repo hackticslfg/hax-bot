@@ -1,5 +1,6 @@
+import { badgeCount } from "@agenteschat/client/lib/unread";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, CountBadge, OPEN_LAYER } from "@agenteschat/ui";
+import { Button, CountBadge, OPEN_LAYER, PHONE_QUERY } from "@agenteschat/ui";
 import { useRouterState } from "@tanstack/react-router";
 import {
   createContext,
@@ -14,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useWaitingTotal } from "@/hooks/useInboxWaiting";
 import { droppedCount, useArrivals } from "./lodi-cursor/arrivals";
 import { useOrg } from "./org-context";
 import { MyFace, OrgMark } from "./ProfilePhoto";
@@ -24,7 +26,7 @@ import { openPalette } from "./palette";
  * phone ≤ 640px · compact ≤ 760px (sidebar = drawer, panels = full-screen sheets)
  * · tablet 761–1199px (sidebar = icon rail) · desktop ≥ 1200px.
  */
-export const PHONE_QUERY = "(max-width: 640px)";
+export { PHONE_QUERY };
 export const COMPACT_QUERY = "(max-width: 760px)";
 export const DESKTOP_QUERY = "(min-width: 1200px)";
 /** The sidebar's id: the menu buttons control it. */
@@ -183,31 +185,46 @@ export function NavDrawerProvider({ children }: { children: ReactNode }) {
   return <NavDrawerContext.Provider value={value}>{children}</NavDrawerContext.Provider>;
 }
 
-/** "Abrir menu": only on narrow screens (the sidebar is always there otherwise). */
-export function NavToggle({ className }: { className?: string }) {
+/**
+ * "Abrir menu": only on narrow screens (the sidebar is always there otherwise). Its count is what waits for me behind
+ * it (the inbox, unread DMs and mentions) plus what Lodi's cursor dropped into the closed menu, so a phone knows when
+ * to open it.
+ */
+export function NavToggle() {
   const { t } = useTranslation();
   const drawer = useNavDrawer();
   // What Lodi's cursor dropped into the closed menu (a new team at phone width), counted until it opens.
   const dropped = droppedCount(useArrivals().inDrawer);
   if (!drawer?.compact) return null;
-  const button = (
-    <Button
-      variant="ghost"
-      iconOnly
-      icon="menu"
-      className={className ? `nav-toggle ${className}` : "nav-toggle"}
-      aria-label={t("shell.openNav")}
-      aria-controls={NAV_ID}
-      aria-expanded={drawer.open}
-      onClick={drawer.toggle}
-    />
-  );
-  if (dropped === 0) return button;
   return (
-    <span className="nav-toggle-wrap">
-      {button}
-      <CountBadge aria-label={t("lodiCursor.inMenu", { count: dropped })}>{dropped}</CountBadge>
+    <span className="nav-toggle">
+      <Button
+        variant="ghost"
+        iconOnly
+        icon="menu"
+        aria-label={t("shell.openNav")}
+        aria-controls={NAV_ID}
+        aria-expanded={drawer.open}
+        onClick={drawer.toggle}
+      />
+      <NavCount dropped={dropped} />
     </span>
+  );
+}
+
+/** The menu button's count: only inside the workspace's drawer, so its queries are the sidebar's, already loaded. */
+function NavCount({ dropped }: { dropped: number }) {
+  const { t } = useTranslation();
+  const waiting = useWaitingTotal(useOrg().org.id);
+  const count = waiting + dropped;
+  if (count === 0) return null;
+  return (
+    <CountBadge
+      role="img"
+      aria-label={waiting > 0 ? t("shell.navWaiting", { count }) : t("lodiCursor.inMenu", { count })}
+    >
+      {badgeCount(count)}
+    </CountBadge>
   );
 }
 

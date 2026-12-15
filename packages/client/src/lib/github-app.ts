@@ -18,6 +18,8 @@ export interface GitHubAppPanel {
   connectAccount: boolean;
   /** No app on this server: its owner makes one (a hint for the admins who aren't the owner). */
   ownerHint: boolean;
+  /** Installed, on a server GitHub's webhook doesn't reach: agents read GitHub every minute (`githubApp.polled`). */
+  polled: boolean;
 }
 
 /** What the panel shows, or null when there is nothing: no app here, none installed, nobody to point to. */
@@ -38,6 +40,7 @@ export function githubAppPanel(
       info.installable && installations.length === 0 && github && !appOnly ? (github.accountLabel ?? null) : null,
     connectAccount: admin && appOnly,
     ownerHint,
+    polled: installations.length > 0 && info.polled === true,
   };
 }
 
@@ -71,6 +74,27 @@ export const missingEventsText = (t: TFunction, setup: Pick<GitHubAppSetup, "eve
         ),
       })
     : null;
+
+/**
+ * What this server's GitHub app still waits on, for its owner in Connectors (web and phone): not created, a saved app
+ * this server can't open, events to tick on GitHub, or installed nowhere here; null when nothing.
+ */
+export function serverAppNeedText(t: TFunction, info: GitHubAppInfo | undefined): string | null {
+  const setup = info?.setup;
+  if (!setup) return null;
+  if (setup.canCreate) return t("connectors.store.appMissing");
+  if (setup.state === "invalid") return t("githubApp.server.state.invalid");
+  if (missingEventsText(t, setup)) return t("connectors.store.appEvents");
+  if (setup.callback) return t("githubApp.callback.need");
+  return info.installations.length ? null : t("githubApp.none");
+}
+
+/**
+ * Until it exists and is installed here, this server's app is a step to set up, never a connection; again once the
+ * server's address moved and GitHub lacks its new callback URL.
+ */
+export const serverAppToSetUp = (info: GitHubAppInfo | undefined) =>
+  Boolean(info?.setup && (info.setup.state !== "ok" || !info.installations.length || info.setup.callback));
 
 /** An installation's state: suspended on GitHub, or which of its account's repositories it reaches. */
 export const installationReach = (t: TFunction, i: Pick<GitHubAppInstallation, "suspended" | "repositorySelection">) =>
@@ -109,3 +133,45 @@ export function githubDisconnectNote(
   );
   return t(item.viaGithubApp ? "githubApp.disconnectApp" : "githubApp.disconnectKeepsApp", { accounts });
 }
+
+/** GitHub's longest app name. */
+const APP_NAME_MAX = 34;
+
+/** The name a new server app gets ("Acme agents"), the workspace's name shortened to fit GitHub's 34 characters. */
+export function githubAppName(t: TFunction, workspace: string) {
+  const name = t("githubApp.create.name", { workspace });
+  if (name.length <= APP_NAME_MAX) return name;
+  return t("githubApp.create.name", { workspace: workspace.slice(0, workspace.length - (name.length - APP_NAME_MAX)) });
+}
+
+/** The logo GitHub can show for the app, served with the web app (512 × 512). */
+export const BOT_LOGO_PATH = "/icon-512.png";
+
+/**
+ * What the server's app still asks its owner on GitHub, once GitHub said who owns it: a logo (GitHub shows the owner's
+ * picture without one), moving a person's app to the organization it is installed on (`transfer`), and, for an app
+ * under a person's account, linking that account when the reader's isn't (`isYou`). Null until GitHub answered.
+ */
+export function serverAppSteps(info: GitHubAppInfo | undefined) {
+  const setup = info?.setup;
+  const owner = setup?.owner;
+  if (!info || !setup?.settingsUrl || !owner) return null;
+  const personal = owner.type === "User";
+  const org = personal ? info.installations.find((i) => i.accountType === "Organization")?.accountLogin : undefined;
+  return {
+    owner: owner.login,
+    settingsUrl: setup.settingsUrl,
+    transfer: org ? { org, url: `${setup.settingsUrl}/advanced` } : null,
+    isYou: personal && info.installable && info.me?.linked === false,
+  };
+}
+
+/** The reader's GitHub account as the panel says it; null on a server that doesn't say. */
+export function githubMeText(t: TFunction, me: GitHubAppInfo["me"]) {
+  if (!me) return null;
+  if (!me.linked) return t("githubApp.me.notLinked");
+  return me.login ? t("githubApp.me.linkedAs", { login: me.login }) : t("githubApp.me.linked");
+}
+
+/** A GitHub account's login as GitHub allows them: letters, digits and single hyphens, up to 39. */
+export const isGitHubLogin = (login: string) => /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(login);

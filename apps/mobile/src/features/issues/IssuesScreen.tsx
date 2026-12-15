@@ -12,16 +12,16 @@ import { liveProjectFilter, NO_PROJECT } from "@agenteschat/client/lib/issue-pro
 import { assigneeNames } from "@agenteschat/client/lib/issues";
 import { Fragment, memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
+import { ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
-  Button,
   EmptyState,
   Filters,
   Icon,
   LIST_PREVIEW,
   ListRow,
+  RefreshControl,
   Refreshing,
   SCREEN_X,
   SearchField,
@@ -40,7 +40,7 @@ import { useContentWidth, useReadableSide } from "@/ui/pane";
 import { useRowDirectory } from "../chat/row-data";
 import { mayCreate } from "../new/logic";
 import { Face } from "../shared/Face";
-import { FirstUse, LoadFailed } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useColors, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { type BoardColumn, issueBoard, taskListSections, taskTitleText } from "./logic";
@@ -119,7 +119,7 @@ export function IssuesScreen() {
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : all.isError && !all.data ? (
-        <LoadFailed onRetry={() => void all.refetch()} />
+        <LoadFailed onRetry={() => void all.refetch()} size="page" />
       ) : empty ? (
         <FirstUse place="tasks" acts={mayNew} label={t("mobile.issues.new")} onPress={openNew} />
       ) : (
@@ -127,6 +127,7 @@ export function IssuesScreen() {
           <View style={styles.views}>
             <Segmented
               wide
+              size="page"
               items={[
                 { key: "list", label: t("mobile.issues.viewList") },
                 { key: "board", label: t("mobile.issues.viewBoard") },
@@ -149,7 +150,7 @@ export function IssuesScreen() {
           {issues.isLoading ? (
             <SkeletonList rows={4} />
           ) : issues.isError && !issues.data ? (
-            <LoadFailed onRetry={() => void issues.refetch()} />
+            <LoadFailed onRetry={() => void issues.refetch()} size="panel" />
           ) : (
             <Refreshing busy={issues.isPlaceholderData} label={t("common.loading")}>
               {view === "board" ? (
@@ -205,16 +206,13 @@ function TaskList({
       </View>
       {sections.length === 0 ? (
         query ? (
-          <EmptyState
-            size="inline"
-            title={t("mobile.issues.noMatch")}
-            action={<Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />}
-          />
+          <NoResults title={t("mobile.issues.noMatch")} label={t("filters.clearSearch")} onPress={() => setQ("")} />
         ) : project ? (
-          <EmptyState
-            size="inline"
+          <NoResults
+            icon="filter"
             title={t("issues.noResults")}
-            action={<Button variant="secondary" size="sm" label={t("filters.clearAll")} onPress={onAllProjects} />}
+            label={t("filters.clearAll")}
+            onPress={onAllProjects}
           />
         ) : (
           <EmptyState size="inline" title={t("mobile.issues.columnEmpty")} />
@@ -277,6 +275,7 @@ const TaskRow = memo(function TaskRow({
     <ListRow
       divider={divider}
       leading={<Icon name={done ? "checkc" : "circle"} size={CHECK} color={done ? c.ok : c.faint} />}
+      leadingSize={CHECK}
       title={title}
       titleLines={2}
       sub={
@@ -284,7 +283,7 @@ const TaskRow = memo(function TaskRow({
           <View style={styles.person}>
             {i.assignees.length > 1 ? (
               <View style={{ marginTop: axis.face }}>
-                <AssigneeFace issue={i} size={20} live={live} ring={c.bg} />
+                <AssigneeFace issue={i} size={20} live={live} ring={c.bg} running={running} />
               </View>
             ) : i.assignees[0] ? (
               <View style={{ marginTop: axis.face }}>
@@ -297,7 +296,7 @@ const TaskRow = memo(function TaskRow({
             </Text>
           </View>
           {project && i.project ? <ProjectName project={i.project} variant="small" /> : null}
-          {state && words ? <StateWords issue={i} state={state} words={words} /> : null}
+          {state && words ? <StateWords state={state} words={words} /> : null}
         </View>
       }
       accessibilityRole="button"
@@ -400,7 +399,6 @@ function Column({
   unread: ReadonlyMap<string, UnreadTask>;
 }) {
   const { t } = useTranslation();
-  const c = useColors();
   const columnLabel = useColumnLabel();
   // A task that moves to another stage while the person watches leaves this column and fades into its new one;
   // the rest slide into place. The cards there when the board loads don't each fade.
@@ -414,7 +412,7 @@ function Column({
     });
   let card = 0;
   return (
-    <View style={[styles.column, { width, backgroundColor: c.sunken }]}>
+    <View style={[styles.column, { width }]}>
       <LayoutAnimationConfig skipEntering>
         {b.groups.length === 0 ? (
           <Animated.View {...fade}>

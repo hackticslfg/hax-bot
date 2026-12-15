@@ -3,7 +3,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { Icon } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { NEW_CHANNEL_EVENT } from "@/components/sidebar-state";
 import {
   ADA_ID,
@@ -66,13 +68,44 @@ const typeIn = (el: HTMLTextAreaElement, value: string) =>
   });
 
 describe("what a member's sidebar lists", () => {
-  test("only the DMs of agents that answer them, and no agent group", async () => {
+  test("a DM an agent wrote them lists whoever it answers, its owner as its tag; an empty one of hers doesn't", async () => {
     await go(acme("member"));
-    expect(agentRows()).toEqual(["Atlas"]);
+    // Ada answers only João and is unlisted to Walter, but she wrote him: her DM lists, and counts.
+    expect(agentRows()).toEqual(["Atlas", "Ada"]);
+    const ada = nav().querySelector(`[data-agent-row="${ADA_ID}"]`) as HTMLElement;
+    expect(ada.querySelector(".sidebar__kind")?.textContent).toBe("de João");
+    expect(ada.querySelector("a")?.getAttribute("href")).toBe(`/org/${ORG_ID}/dm/agent/${ADA_ID}`);
+    expect(ada.querySelector(".ac-icon")).toBeNull();
     expect(sections()).not.toContain("Integrations");
-    expect(nav().querySelector(".sidebar__lock")).toBeNull();
     // The team's directory stays a click away.
     expect(within(nav()).getByRole("link", { name: "Equipe" })).toBeTruthy();
+    cleanup();
+    const unread = acme("member");
+    const dm = unread.dms.find((d) => d.with.id === ADA_ID);
+    if (dm) dm.unread = 3;
+    await go(unread);
+    expect(document.title.startsWith("(3) ")).toBe(true);
+    cleanup();
+    // Nothing from her: no row.
+    const quiet = acme("member");
+    quiet.dms = quiet.dms.filter((d) => d.with.id !== ADA_ID);
+    quiet.messages = quiet.messages.filter((m) => m.channelId !== `dm-${ADA_ID}`);
+    await go(quiet);
+    expect(agentRows()).toEqual(["Atlas"]);
+  });
+
+  test("a private agent that wrote them can be a favorite: its row moves to Favoritos and stays there", async () => {
+    const state = acme("member");
+    state.sidebarView = { agentSort: "workspace", pins: null, favorites: [`agent:${ADA_ID}`] };
+    await go(state);
+    const favorites = within(nav())
+      .getByRole("button", { name: "Favoritos" })
+      .closest(".sidebar__section") as HTMLElement;
+    expect([...favorites.querySelectorAll("[data-agent-row] .sidebar__item-label")].map((l) => l.textContent)).toEqual([
+      "Ada",
+    ]);
+    // Once, in Favoritos alone.
+    expect(agentRows()).toEqual(["Ada", "Atlas"]);
   });
 
   test("no sector in the list at all: Canais and Mensagens diretas, sectors stay on Equipe (ADR 0260)", async () => {
@@ -133,44 +166,47 @@ describe("what a member's sidebar lists", () => {
     expect(offered).not.toContain("Ada");
   });
 
-  test("Edit agents showing the rest lists only the agents whose DM opens: someone's private agent stays unlisted", async () => {
+  test("Edit agents lists no agent that doesn't answer them unless it wrote them, an old saved choice aside", async () => {
     const keyHolder = acme("member");
     meWithRole(keyHolder, ["manage_agents"]);
-    keyHolder.sidebarView = { agentSort: "workspace", showAllAgents: true, pins: null };
+    keyHolder.dms = keyHolder.dms.filter((d) => d.with.id !== ADA_ID);
+    keyHolder.messages = keyHolder.messages.filter((m) => m.channelId !== `dm-${ADA_ID}`);
+    // An older app's saved choice is gone with the choice.
+    keyHolder.sidebarView = { agentSort: "workspace", showAllAgents: true, pins: null } as typeof keyHolder.sidebarView;
     await go(keyHolder);
-    // Ada answers only João: the key doesn't reach her (ADR 0085 addendum), and private means unlisted, so not even
-    // Team counts her.
+    // Ada answers only João: private means unlisted, so not even Team counts her.
     expect(agentRows()).toEqual(["Atlas"]);
-    expect(sections()).not.toContain("Integrations");
     expect(nav().querySelector(".sidebar__see-all")).toBeNull();
-    cleanup();
-    // With nobody responsible for her, the key reaches her: she shows, locked, and her row opens her DM.
-    const ownerless = acme("member");
-    meWithRole(ownerless, ["manage_agents"]);
-    ownerless.sidebarView = { agentSort: "workspace", showAllAgents: true, pins: null };
-    const ada = ownerless.agents.find((a) => a.id === ADA_ID);
-    if (ada) ada.ownerUserId = null;
-    await go(ownerless);
-    expect(agentRows()).toEqual(["Atlas", "Ada"]);
-    expect(within(nav()).getByRole("link", { name: /^Ada/ }).getAttribute("href")).toBe(
-      `/org/${ORG_ID}/dm/agent/${ADA_ID}`,
-    );
   });
 
-  test("owners and admins see the agents that talk to them until they show the rest, no sector either way", async () => {
-    await go(acme("owner"));
-    expect(sections()).toEqual(["Canais", "Mensagens diretas"]);
-    expect(agentRows()).toEqual(["Atlas"]);
-    cleanup();
+  test("owners and admins: the agents that talk to them, and the ones that wrote them with whose they are", async () => {
     const state = acme("owner");
-    state.sidebarView = { agentSort: "workspace", showAllAgents: true, pins: null };
     await go(state);
     expect(sections()).toEqual(["Canais", "Mensagens diretas"]);
     expect(agentRows()).toEqual(["Atlas", "Ada"]);
-    // The lock explains itself: its title says who it talks to.
     const ada = within(nav()).getByRole("link", { name: /^Ada/ });
-    expect(within(ada).getByRole("img", { name: "Pessoal" })).toBeTruthy();
+    expect(ada.querySelector(".ac-icon")).toBeNull();
+    expect(ada.querySelector(".sidebar__kind")?.textContent).toBe("de João");
+    expect(ada.querySelector(".sidebar__who")?.getAttribute("data-tip-whole")).toBe("Ada · de João");
   });
+});
+
+test("a private channel shows a lock where a public one shows #, in the sidebar and in its header", async () => {
+  const state = seedState();
+  for (const c of state.channels) if (c.id === ENG_ID) c.visibility = "private";
+  await go(state);
+  const glyph = (name: "lock" | "channel") => {
+    const box = document.createElement("div");
+    box.innerHTML = renderToStaticMarkup(<Icon name={name} />);
+    return box.querySelector("svg")?.innerHTML;
+  };
+  const rowIcon = (name: string) =>
+    [...nav().querySelectorAll<HTMLElement>("[data-kind=channel]")]
+      .find((r) => r.querySelector(".sidebar__item-label")?.textContent === name)
+      ?.querySelector(".sidebar__channel-icon")?.innerHTML;
+  expect(rowIcon("eng")).toBe(glyph("lock"));
+  expect(rowIcon("general")).toBe(glyph("channel"));
+  expect(document.querySelector(".channel__title-hash")?.innerHTML).toBe(glyph("lock"));
 });
 
 describe("Equipe, a tile of the tool column", () => {
@@ -225,7 +261,7 @@ describe("bringing agents from another app, where agents are made", () => {
 });
 
 describe("an agent's row", () => {
-  test("compact, one line: its name and its role's tag, the role in its title, the lock alone at the row's end", async () => {
+  test("compact, one line: its name and its role after it, the two said in its tip when cut, nothing at the row's end", async () => {
     const state = withChatPrefs(acme("owner"), { listStyle: "compact" });
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) Object.assign(ada, { role: "Assistente de e-mails e agenda da diretoria", ownerUserId: "u-walter" });
@@ -233,20 +269,20 @@ describe("an agent's row", () => {
     if (ada) ada.audience = { mode: "people", userIds: ["u-joao"] };
     state.sidebarView = {
       agentSort: "workspace",
-      showAllAgents: false,
       pins: { agents: [], channels: [], people: [] },
     };
     await go(state);
     const row = nav().querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
-    expect(row?.querySelector(":scope > .sidebar__item-label")?.textContent).toBe("Ada");
-    expect(row?.querySelector(":scope > .sidebar__kind")?.textContent).toBe(
+    expect(row?.querySelector(":scope > .sidebar__who > .sidebar__item-label")?.textContent).toBe("Ada");
+    expect(row?.querySelector(":scope > .sidebar__who > .sidebar__kind")?.textContent).toBe(
       "Assistente de e-mails e agenda da diretoria",
     );
     expect(row?.querySelector(".sidebar__item-role")).toBeNull();
-    expect(row?.getAttribute("title")).toContain("Assistente de e-mails e agenda da diretoria");
-    // Nothing at the row's end shares the name's line with the role: only the lock.
-    const end = row?.querySelector(":scope > .sidebar__marks");
-    expect(end?.textContent).toBe("");
-    expect(end?.querySelector(".sidebar__lock")).not.toBeNull();
+    expect(row?.querySelector(".sidebar__who")?.getAttribute("data-tip-whole")).toBe(
+      "Ada · Assistente de e-mails e agenda da diretoria",
+    );
+    // Nothing at the row's end shares the name's line with the role: no lock.
+    expect(row?.lastElementChild?.classList.contains("sidebar__who")).toBe(true);
+    expect(row?.querySelector(".ac-icon")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { and, type Database, desc, eq, gt, isNull, ne, or, schema, sql } from "@agenteschat/db";
 import { transcriptKeys } from "./authority";
+import { caches } from "./cache";
 import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
@@ -27,6 +28,8 @@ export const TOOL_GROUPS_TIMEOUT_MS = 1000;
 /** Tool names per group shown to the judge. */
 const NAMES_PER_GROUP = 20;
 
+export const TOOL_GROUP_SOURCES = ["judge", "timeout", "error", "none"] as const;
+
 /** Why a run loaded what it did, for its `context` step. */
 export interface ToolGroupChoice {
   groups: string[];
@@ -37,7 +40,7 @@ export interface ToolGroupChoice {
    * tools and `keep` ("none", and "error" on a server with no Jev key); to every group ("error" otherwise: the judge
    * refused or failed).
    */
-  source: "judge" | "timeout" | "error" | "none";
+  source: (typeof TOOL_GROUP_SOURCES)[number];
   /** Groups loaded without asking (`keptToolGroups`). */
   kept: string[];
   /** "error": what the judge said (`platform_cap`: the workspace's platform AI for the month is used up). */
@@ -85,6 +88,11 @@ export async function chooseToolGroups(
     group?: JudgeGroup;
     /** A run another agent started (a note or a question between agents): a judge that fails loads only `keep`. */
     lean?: boolean;
+    /**
+     * The same work every time (a routine's prompt, as `chooseAutoModel` keys it): what the judge chose for these
+     * groups stands for a day, unasked.
+     */
+    cacheKey?: string;
   },
 ): Promise<ToolGroupChoice> {
   const all = deferrableGroups(input.tools);
@@ -95,6 +103,33 @@ export async function chooseToolGroups(
     input.group?.skip("tool_groups");
     return none("none");
   }
+  if (input.cacheKey) {
+    let asked = false;
+    const key = `${input.cacheKey}:${groups.map((g) => g.key).join(",")}`;
+    const judged = (await caches.routineToolGroups.getOrLoad(
+      key,
+      () => {
+        asked = true;
+        return askToolGroups(judge, input, groups, kept);
+      },
+      (c) => (c as ToolGroupChoice).source === "judge",
+    )) as ToolGroupChoice;
+    if (!asked) input.group?.skip("tool_groups");
+    if (judged.source !== "judge") return judged;
+    const picked = judged.groups.filter((g) => !judged.kept.includes(g));
+    return { ...judged, groups: [...kept, ...picked], kept };
+  }
+  return askToolGroups(judge, input, groups, kept);
+}
+
+async function askToolGroups(
+  judge: Judge,
+  input: Omit<Parameters<typeof chooseToolGroups>[1], "cacheKey">,
+  groups: ToolGroup[],
+  kept: string[],
+): Promise<ToolGroupChoice> {
+  const none = (source: ToolGroupChoice["source"]): ToolGroupChoice => ({ groups: kept, scores: {}, source, kept });
+  const all = deferrableGroups(input.tools);
   const questions = Object.fromEntries(
     groups.map((g, i) => [
       `g${i}`,
@@ -228,7 +263,7 @@ export interface PreviousRun {
   /** The groups it listed (`Transcript.toolGroups`). */
   toolGroups: string[] | null;
   /** Its "Automático" choice (`Transcript.autoModel`). */
-  autoModel: { tier?: unknown; effort?: unknown } | null;
+  autoModel: { tier?: unknown; effort?: unknown; source?: unknown; chosenAt?: unknown } | null;
   /** The tools it called (at most 200 names). */
   calledTools: string[];
 }

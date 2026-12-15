@@ -1,11 +1,23 @@
-import type { PlanOffer } from "@agenteschat/client/lib/billing";
+import type { PlanDiscount, PlanOffer } from "@agenteschat/client/lib/billing";
 import { type FirstArea, nextAreas } from "@agenteschat/client/lib/first-areas";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Dialog, DialogFooter, HintLine, Icon, PixelSky, Spinner, teamSky } from "@agenteschat/ui";
+import {
+  Button,
+  Chip,
+  Dialog,
+  DialogFooter,
+  HintLine,
+  Icon,
+  PixelSky,
+  Spinner,
+  teamGround,
+  teamSky,
+} from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenBilling } from "@/components/BillingLinkButton";
+import { analytics } from "@/lib/analytics";
 import { AREA_ICON } from "./areas";
 import { Box, type ShellFace } from "./Shell";
 import "./hire-step.css";
@@ -14,8 +26,10 @@ import "./hire-step.css";
  * The plan step (ADR 0162, amended by ADR 0264's addendum of 2026-11-27) of a workspace waiting for its first plan
  * (agentes.chat Cloud, ADR 0079): the first agent asleep at night in the middle of the places the next ones can take,
  * one line of what it delivers today (the plan's own line says agents have no limit), then the plan the billing
- * service recommends: its name and
- * price on one line, what it includes, and the way to every plan. "Not now" asks first (without a plan the agent
+ * service recommends: its name and price on one line, what the billing service takes off it for this workspace (the
+ * plan's own price struck before the lowered one, a green chip after the name says how much off and for how long, and
+ * the fine line that Checkout applies it, as the site and the billing service's own pages show it), what it includes,
+ * and the way to every plan. "Not now" asks first (without a plan the agent
  * doesn't start), then leaves the plan for later; the button, there and on the step, opens the plan's Checkout. Back
  * from paying (`confirming`), the payment said as received until the hold lifts. The plan's facts are the billing
  * service's list, never this server's.
@@ -45,7 +59,14 @@ function HireBand({ who, next }: { who: ShellFace; next: readonly FirstArea[] })
           {place(next[1], false)}
           {next[1] && dots}
           <span className="team-scene__agent" data-lead="" style={{ "--i": 0 } as CSSProperties}>
-            <AgentAvatar name={who.name} appearance={who.look} size="lg" framed={false} state="sleeping" />
+            <AgentAvatar
+              name={who.name}
+              appearance={who.look}
+              size="lg"
+              framed={false}
+              ground={teamGround(0)}
+              state="sleeping"
+            />
           </span>
           {next[2] && dots}
           {place(next[2], false)}
@@ -63,6 +84,7 @@ export function HireTeam({
   agent,
   area,
   offer,
+  discount,
   personal,
   confirming,
   skipping,
@@ -74,9 +96,11 @@ export function HireTeam({
   org: string;
   /** The first agent. */
   agent: ShellFace;
-  /** The work it was made for, when it was made from one: its first delivery in the lead. */
+  /** The work it was made for, when it was made from one: the next places on the sky follow it. */
   area: FirstArea | null;
   offer: PlanOffer | null;
+  /** What the billing service takes off that plan for this workspace: its price then follows the plan's own, struck. */
+  discount: PlanDiscount | null;
   personal: boolean;
   /** Back from paying: the payment is being confirmed. */
   confirming: boolean;
@@ -88,6 +112,10 @@ export function HireTeam({
   const { t } = useTranslation();
   const hire = useOpenBilling(orgId, "onboarding", offer?.key);
   const allPlans = useOpenBilling(orgId, "onboarding");
+  const checkout = () => {
+    analytics.track("onboarding_checkout_opened", { plan: offer?.key ?? "any" });
+    hire.mutate();
+  };
   // "Not now" asks first: without a plan the agent doesn't start, and its first delivery waits.
   const [skipAsk, setSkipAsk] = useState(false);
   const subscribe = offer ? t("onboarding.hire.subscribe", { name: offer.name }) : t("onboarding.hire.subscribeAny");
@@ -97,22 +125,20 @@ export function HireTeam({
   const title = personal
     ? t("onboarding.hire.titlePersonal", { agent: the })
     : t("onboarding.hire.title", { org, agent: the });
-  const lead = area
-    ? t("onboarding.hire.lead", { ...who, today: t(`onboarding.areas.list.${area}.today`, { org }) })
-    : t("onboarding.hire.leadAny", who);
   // The people it includes only where people are invited: a personal workspace is its owner's alone.
   const fine = personal
     ? t("onboarding.hire.finePersonal")
     : offer?.people
       ? t("onboarding.hire.fine", { count: offer.people })
       : t("onboarding.hire.fineAny");
+  // Only beside the plan's own price, which it strikes.
+  const cut = offer?.price ? discount : null;
 
   return (
     <Box
       cover={<HireBand who={agent} next={next} />}
       eyebrow={eyebrow}
       title={title}
-      lead={lead}
       note={
         confirming ? (
           // Back from paying: the billing service lifts the hold on its next pass, and the next step opens then.
@@ -120,7 +146,10 @@ export function HireTeam({
             <Spinner size={14} />
             <span>{t("standing.billing.paid")}</span>
           </span>
-        ) : (
+        ) : undefined
+      }
+      wayOut={
+        confirming ? undefined : (
           <button
             type="button"
             className="onbx__back onbx__back--text"
@@ -139,7 +168,7 @@ export function HireTeam({
             data-enter=""
             loading={hire.isPending}
             disabled={skipping}
-            onClick={() => hire.mutate()}
+            onClick={checkout}
           >
             {subscribe}
           </Button>
@@ -152,7 +181,7 @@ export function HireTeam({
         title={t("onboarding.flow.plan.skipTitle")}
         description={t("onboarding.flow.plan.skipText", { agent: the })}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button
@@ -165,7 +194,7 @@ export function HireTeam({
           >
             {t("onboarding.flow.plan.skipGo")}
           </Button>
-          <Button variant="primary" loading={hire.isPending} disabled={skipping} onClick={() => hire.mutate()}>
+          <Button variant="primary" loading={hire.isPending} disabled={skipping} onClick={checkout}>
             {subscribe}
           </Button>
         </DialogFooter>
@@ -177,21 +206,38 @@ export function HireTeam({
             <HintLine name={t("hosting.whyPaid")} hint={t("hosting.whyPaidText")}>
               <b>{offer ? t("onboarding.hire.plan", { name: offer.name }) : t("onboarding.flow.plan.generic")}</b>
             </HintLine>
+            {cut && (
+              <Chip tone="saving">{t("onboarding.hire.discount", { percent: cut.percent, count: cut.months })}</Chip>
+            )}
           </span>
           {offer?.price && (
             <span className="onb-offer__price">
-              <b>{offer.price}</b>
-              <span>{t("onboarding.hire.perMonth")}</span>
+              {cut && (
+                <s>
+                  <span className="ac-visually-hidden">{t("onboarding.hire.discountWas")} </span>
+                  {offer.price}
+                </s>
+              )}
+              <span className="onb-offer__now">
+                <b>{cut?.price ?? offer.price}</b>
+                <span>{t("onboarding.hire.perMonth")}</span>
+              </span>
             </span>
           )}
         </div>
-        <p className="onb-offer__fine">{fine}</p>
+        {/* In the fine line, not a row of its own: the step keeps its height on a phone. */}
+        <p className="onb-offer__fine">
+          {cut ? t("common.joinSentences", { a: fine, b: t("onboarding.hire.discountAtCheckout") }) : fine}
+        </p>
         {offer && (
           <button
             type="button"
             className="ac-link onb__link onb-offer__all"
             disabled={allPlans.isPending || skipping}
-            onClick={() => allPlans.mutate()}
+            onClick={() => {
+              analytics.track("onboarding_checkout_opened", { plan: "all" });
+              allPlans.mutate();
+            }}
           >
             {t("onboarding.flow.plan.all")}
           </button>

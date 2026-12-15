@@ -61,6 +61,7 @@ import {
   agentsArrived,
   agentsSince,
   applyInChunks,
+  asksOf,
   blockedItems,
   bundleOrigin,
   CARD_MARK,
@@ -108,6 +109,7 @@ const TODO_ICON: Record<BundleTodo["kind"], IconName> = {
   file: "file",
   path: "file",
   webhook: "link",
+  computer: "computer",
 };
 /** Why the agents' files stay behind, in the order they're listed. */
 const FILE_LEFT: Record<FileLeft, IconName> = {
@@ -645,7 +647,7 @@ function Picker({
       {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
       <div className="imp-sources" role="group" aria-label={t("onboarding.import.sourcesLabel")}>
         {IMPORT_CARDS.map((c) => (
-          <OptionCard key={c} stacked pressed={open === c} onClick={() => onOpen(c)} className="imp-source">
+          <OptionCard key={c} pressed={open === c} onClick={() => onOpen(c)} className="imp-source imp-source--line">
             <SourceMark card={c} />
             <span className="ac-option__title">{cardName(t, c)}</span>
           </OptionCard>
@@ -1060,6 +1062,8 @@ function Row({
   else {
     if (item.reason === "model_not_in_catalog") notes.push(t("onboarding.import.why.model_not_in_catalog"));
     if (item.action === "update") notes.push(t("onboarding.import.updates"));
+    const asks = item.kind === "agent" ? asksOf(item, index.agents.get(item.key)?.approvals) : null;
+    if (asks) notes.push(t(`onboarding.import.asks.${asks}`));
   }
   if (item.renamedTo && !reason) {
     const wanted = index.agents.get(item.key)?.handle ?? item.key;
@@ -1121,7 +1125,7 @@ function Row({
   );
 }
 
-/** Where a to-do is done: Conectores, the team or the Drive. A secret has no page: the agent asks for it in the chat. */
+/** Where a to-do is done: Conectores, the team, the Drive or the computers. A secret has no page: the agent asks for it in the chat. */
 function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) {
   const { t } = useTranslation();
   if (kind === "secret") return null;
@@ -1143,6 +1147,17 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
   if (kind === "webhook") {
     return (
       <Link to="/org/$orgId/routines" params={{ orgId }} className="ac-link imp-todo__link">
+        {label}
+      </Link>
+    );
+  }
+  if (kind === "computer") {
+    return (
+      <Link
+        to="/org/$orgId/settings/$section"
+        params={{ orgId, section: "computers" }}
+        className="ac-link imp-todo__link"
+      >
         {label}
       </Link>
     );

@@ -5,9 +5,11 @@ import {
   envVars,
   loadConfig,
   mcpCallerIdentity,
+  productAnalyticsOf,
   redactConfig,
   referralsLinkSecret,
   testConfig,
+  unusedAnalyticsSettings,
 } from "./index";
 import { parseFirebaseServiceAccount, parsePemKey } from "./pem";
 
@@ -42,18 +44,39 @@ describe("loadConfig", () => {
     expect(config.EMAIL_FROM).toBeUndefined();
   });
 
+  test("a public Drive host is a web origin and does not change the app's trusted origins", () => {
+    const config = loadConfig({ ...valid, DRIVE_PUBLIC_URL: "https://files.example.com/" });
+    expect(config.DRIVE_PUBLIC_URL).toBe("https://files.example.com");
+    expect(config.PUBLIC_URL).toBe("http://localhost:3000");
+    expect(config.EXTRA_TRUSTED_ORIGINS).toBeUndefined();
+    expect(loadConfig(valid).DRIVE_PUBLIC_URL).toBeUndefined();
+    for (const url of [
+      "https://example.com/app",
+      "https://name@example.com",
+      "https://example.com?x",
+      "ftp://example.com",
+    ])
+      expect(() => loadConfig({ ...valid, DRIVE_PUBLIC_URL: url })).toThrow(/DRIVE_PUBLIC_URL/);
+  });
+
   test("OUTBOUND_ALLOW_HOSTS and OUTBOUND_ALLOW_CIDRS are lists of names and ranges", () => {
     const unset = loadConfig(valid);
     expect(unset.OUTBOUND_ALLOW_HOSTS).toEqual([]);
     expect(unset.OUTBOUND_ALLOW_CIDRS).toEqual([]);
     const set = loadConfig({
       ...valid,
-      OUTBOUND_ALLOW_HOSTS: " *.Tail1234.ts.net , nas.example.com,",
-      OUTBOUND_ALLOW_CIDRS: "100.64.0.0/10, fd7a:115c:a1e0::/48,192.168.1.20",
+      OUTBOUND_ALLOW_HOSTS: " *.Tail1234.ts.net , nas.example.com,LocalHost",
+      OUTBOUND_ALLOW_CIDRS: "100.64.0.0/10, fd7a:115c:a1e0::/48,192.168.1.20,127.0.0.1,::1",
     });
-    expect(set.OUTBOUND_ALLOW_HOSTS).toEqual(["*.tail1234.ts.net", "nas.example.com"]);
-    expect(set.OUTBOUND_ALLOW_CIDRS).toEqual(["100.64.0.0/10", "fd7a:115c:a1e0::/48", "192.168.1.20"]);
-    for (const hosts of ["*", "*.net*", "10.0.0.5", "https://nas.example.com", "*.com"])
+    expect(set.OUTBOUND_ALLOW_HOSTS).toEqual(["*.tail1234.ts.net", "nas.example.com", "localhost"]);
+    expect(set.OUTBOUND_ALLOW_CIDRS).toEqual([
+      "100.64.0.0/10",
+      "fd7a:115c:a1e0::/48",
+      "192.168.1.20",
+      "127.0.0.1",
+      "::1",
+    ]);
+    for (const hosts of ["*", "*.net*", "10.0.0.5", "https://nas.example.com", "*.com", "intranet", "*.localhost"])
       expect(() => loadConfig({ ...valid, OUTBOUND_ALLOW_HOSTS: hosts })).toThrow(/OUTBOUND_ALLOW_HOSTS/);
     for (const cidrs of ["100.64.0.0/33", "fd7a::/129", "tailnet", "100.64.0.0/", "10.0.0.0/8x"])
       expect(() => loadConfig({ ...valid, OUTBOUND_ALLOW_CIDRS: cidrs })).toThrow(/OUTBOUND_ALLOW_CIDRS/);
@@ -176,6 +199,44 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, OPERATOR_API_TOKEN: full, OPERATOR_API_READ_TOKEN: "short" })).toThrow(
       /OPERATOR_API_READ_TOKEN: must be at least 32 characters/,
     );
+  });
+
+  test("calls: the voice service's address and both tokens go together, and the bridge token is its own", () => {
+    const voice = {
+      VOICE_SERVICE_URL: "http://voice.example.com:7890",
+      VOICE_SERVICE_TOKEN: "v".repeat(32),
+      VOICE_BRIDGE_TOKEN: "w".repeat(32),
+    };
+    const on = loadConfig({ ...valid, ...voice });
+    expect(redactConfig(on).VOICE_SERVICE_TOKEN).toBe("********");
+    expect(redactConfig(on).VOICE_BRIDGE_TOKEN).toBe("********");
+    expect(loadConfig(valid).VOICE_SERVICE_URL).toBeUndefined();
+    expect(() => loadConfig({ ...valid, VOICE_SERVICE_URL: voice.VOICE_SERVICE_URL })).toThrow(/go together/);
+    expect(() => loadConfig({ ...valid, ...voice, VOICE_BRIDGE_TOKEN: undefined })).toThrow(/go together/);
+    expect(() => loadConfig({ ...valid, ...voice, VOICE_BRIDGE_TOKEN: voice.VOICE_SERVICE_TOKEN })).toThrow(
+      /VOICE_BRIDGE_TOKEN must differ from VOICE_SERVICE_TOKEN/,
+    );
+    expect(() => loadConfig({ ...valid, ...voice, OPERATOR_API_TOKEN: voice.VOICE_BRIDGE_TOKEN })).toThrow(
+      /VOICE_BRIDGE_TOKEN must differ from OPERATOR_API_TOKEN/,
+    );
+  });
+
+  test("calls' reply model: all four settings or none, its prices two numbers", () => {
+    const reply = {
+      VOICE_REPLY_URL: "https://api.example.com/v1",
+      VOICE_REPLY_API_KEY: "test-key-not-real",
+      VOICE_REPLY_MODEL: "small-model",
+      VOICE_REPLY_PRICES: "0.1, 0.4",
+    };
+    const on = loadConfig({ ...valid, ...reply });
+    expect(on.VOICE_REPLY_PRICES).toEqual({ input: 0.1, output: 0.4 });
+    expect(redactConfig(on).VOICE_REPLY_API_KEY).toBe("********");
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_PRICES: undefined })).toThrow(/go together/);
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_PRICES: "cheap" })).toThrow(/two prices/);
+    expect(on.VOICE_REPLY_STYLE).toBeUndefined();
+    expect(loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "anthropic" }).VOICE_REPLY_STYLE).toBe("anthropic");
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "other" })).toThrow();
+    expect(() => loadConfig({ ...valid, VOICE_REPLY_STYLE: "anthropic" })).toThrow(/VOICE_REPLY_STYLE needs/);
   });
 
   test("the chat surface bridge: its token needs a name and an address, the rest need the token, never an operator token", () => {
@@ -343,6 +404,71 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, TELEMETRY: "sometimes" })).toThrow(/TELEMETRY/);
     expect(loadConfig(valid).INSTALL_MODE).toBeUndefined();
     expect(() => loadConfig({ ...valid, INSTALL_MODE: "kubernetes" })).toThrow(/INSTALL_MODE/);
+  });
+
+  test("product analytics: off unless a collector is named, its key redacted, the web script passed on", () => {
+    expect(loadConfig(valid).ANALYTICS_API_URL).toBeUndefined();
+    expect(productAnalyticsOf(loadConfig(valid))).toBeNull();
+    const on = loadConfig({
+      ...valid,
+      ANALYTICS_API_URL: "https://collector.example/v1/analytics",
+      ANALYTICS_API_KEY: "collector-key",
+      ANALYTICS_COOKIE_PREFIX: "site_",
+      ANALYTICS_COOKIE_DOMAIN: ".example.com",
+    });
+    expect(productAnalyticsOf(on)).toEqual({
+      url: "https://collector.example/v1/analytics",
+      key: "collector-key",
+      cookiePrefix: "site_",
+      cookieDomain: ".example.com",
+      webScriptUrl: null,
+    });
+    expect(redactConfig(on).ANALYTICS_API_KEY).toBe("********");
+    expect(productAnalyticsOf(loadConfig({ ...valid, ANALYTICS_API_URL: "https://collector.example" }))).toEqual({
+      url: "https://collector.example",
+      key: null,
+      cookiePrefix: "pa_",
+      cookieDomain: null,
+      webScriptUrl: null,
+    });
+    const script = "https://scripts.example/analytics.js";
+    const collector = { ...valid, ANALYTICS_API_URL: "https://collector.example" };
+    const withScript = loadConfig({ ...collector, ANALYTICS_WEB_SCRIPT_URL: script });
+    expect(productAnalyticsOf(withScript)?.webScriptUrl).toBe(script);
+  });
+
+  test("product analytics is optional: no ANALYTICS_* value stops the server, an unused one is named for a warning", () => {
+    // Set without a collector: off.
+    for (const alone of [
+      { ANALYTICS_API_KEY: "collector-key" },
+      { ANALYTICS_COOKIE_DOMAIN: ".example.com" },
+      { ANALYTICS_WEB_SCRIPT_URL: "https://scripts.example/analytics.js" },
+      { ANALYTICS_API_URL: "not an address" },
+    ]) {
+      const env = { ...valid, ...alone };
+      expect(productAnalyticsOf(loadConfig(env))).toBeNull();
+      expect(unusedAnalyticsSettings(env, loadConfig(env))).toEqual(Object.keys(alone));
+    }
+    // Not valid, with a collector: as if unset, never a cookie written with what the value carried.
+    const env = {
+      ...valid,
+      ANALYTICS_API_URL: "https://collector.example",
+      ANALYTICS_COOKIE_PREFIX: "a b",
+      ANALYTICS_COOKIE_DOMAIN: "example.com; path=/",
+      ANALYTICS_WEB_SCRIPT_URL: "http://scripts.example/analytics.js",
+    };
+    expect(productAnalyticsOf(loadConfig(env))).toMatchObject({
+      cookiePrefix: "pa_",
+      cookieDomain: null,
+      webScriptUrl: null,
+    });
+    expect(unusedAnalyticsSettings(env, loadConfig(env))).toEqual([
+      "ANALYTICS_COOKIE_PREFIX",
+      "ANALYTICS_COOKIE_DOMAIN",
+      "ANALYTICS_WEB_SCRIPT_URL",
+    ]);
+    const used = { ...valid, ANALYTICS_API_URL: "https://collector.example", ANALYTICS_COOKIE_PREFIX: "site_" };
+    expect(unusedAnalyticsSettings(used, loadConfig(used))).toEqual([]);
   });
 
   test("the bot check's two keys go together, and unset there is none", () => {

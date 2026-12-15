@@ -5,6 +5,7 @@
  * still (and again when its kind or state changes).
  */
 
+import { outOfSight } from "../sight";
 import { onThemeChange } from "../theme";
 import { COMPUTER_ART, type ComputerState, drawComputer, type PortraitKind } from "./portrait.js";
 
@@ -48,8 +49,7 @@ export function drawLiveComputer(c: LiveComputer, t = now()) {
 function tick() {
   timer = 0;
   const t = now();
-  if (typeof document === "undefined" || !document.hidden)
-    for (const c of computers) if (visible.has(c.canvas)) drawLiveComputer(c, t);
+  if (!outOfSight()) for (const c of computers) if (visible.has(c.canvas)) drawLiveComputer(c, t);
   schedule();
 }
 

@@ -53,7 +53,6 @@ export function AgentPickerDialog({
       title={title}
       description={description}
       closeLabel={t("common.close")}
-      width={520}
       className="apk"
     >
       {open && <PickerList agents={agents} value={value} onPick={onPick} onClose={onClose} />}
@@ -143,26 +142,18 @@ function PickerRow({
           <b>{agent.name}</b>
           {agent.role && <small>{agent.role}</small>}
         </span>
-        {connectors && (
+        {/* Its connectors, when it has any: an empty line says nothing. */}
+        {connectors && connectors.length > 0 && (
           <span className="apk-row__conns">
-            {connectors.length === 0 ? (
-              <span className="apk-row__none">{t("agentPicker.noConnectors")}</span>
-            ) : (
-              <>
-                {connectors.slice(0, CONNECTORS_SHOWN).map((c) => (
-                  <Chip
-                    key={c.id}
-                    lead={<ConnectorIcon def={c.item?.def ?? null} image={c.item?.image} label={c.name} />}
-                  >
-                    {c.name}
-                  </Chip>
-                ))}
-                {connectors.length > CONNECTORS_SHOWN && (
-                  <span className="apk-row__more">
-                    {t("agentPicker.more", { count: connectors.length - CONNECTORS_SHOWN })}
-                  </span>
-                )}
-              </>
+            {connectors.slice(0, CONNECTORS_SHOWN).map((c) => (
+              <Chip key={c.id} lead={<ConnectorIcon def={c.item?.def ?? null} image={c.item?.image} label={c.name} />}>
+                {c.name}
+              </Chip>
+            ))}
+            {connectors.length > CONNECTORS_SHOWN && (
+              <span className="apk-row__more">
+                {t("agentPicker.more", { count: connectors.length - CONNECTORS_SHOWN })}
+              </span>
             )}
           </span>
         )}

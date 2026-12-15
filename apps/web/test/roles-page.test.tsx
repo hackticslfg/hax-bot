@@ -128,7 +128,7 @@ const grip = (name: string) => row(name).querySelector<HTMLButtonElement>(".role
 const reach = (name: string) => [...row(name).querySelectorAll(".roles-reach__item")].map((i) => i.textContent?.trim());
 const permRow = (title: string) =>
   [...document.querySelectorAll<HTMLElement>(".roles-perm")].find(
-    (r) => r.querySelector(".settings-row__label")?.textContent === title,
+    (r) => r.querySelector(".ac-setrow__title")?.textContent === title,
   ) as HTMLElement;
 
 /**
@@ -310,7 +310,7 @@ describe("Settings › Cargos, the list (W1)", () => {
       "Financeiro",
     ]);
     // Todos says what everyone has; a cargo what it adds, its channels and agents counted.
-    expect(reach("Todos")).toEqual(["9 permissões", "2 canais", "1 agente"]);
+    expect(reach("Todos")).toEqual(["10 permissões", "2 canais", "1 agente"]);
     expect(reach("Dono")).toEqual(["Pode tudo, sempre"]);
     expect(reach("Admin")).toEqual(["Pode tudo"]);
     expect(reach("Suporte")).toEqual(["+2 permissões", "+1 canal"]);
@@ -459,8 +459,10 @@ describe("a cargo's page (W2, W3, W4)", () => {
     ]);
     expect(box("Suporte").getAttribute("aria-checked")).toBe("false");
     expect(box("Financeiro").getAttribute("aria-checked")).toBe("true");
-    expect(dialog.textContent).toContain("Donos sempre podem.");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe("Deixam de poder: Carla e Diego.");
+    expect(dialog.textContent).not.toContain("Donos sempre podem.");
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
+      "Deixam de poder: Carla e Diego.",
+    );
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(last(state, "roles.setRow")?.slice(1)).toEqual([
       "create_channels",
@@ -561,7 +563,9 @@ describe("a cargo's page (W2, W3, W4)", () => {
     await click(chip());
     const who = screen().getByRole("dialog", { name: "Quem pode aprovar ações" });
     await click(within(who).getByRole("checkbox", { name: /^Suporte/ }));
-    expect(who.querySelector(".roles-line--live")?.textContent).toBe("Deixam de poder: Carla e Diego.");
+    expect(who.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
+      "Deixam de poder: Carla e Diego.",
+    );
     await click(within(who).getByRole("button", { name: "Salvar" }));
     expect(last(again, "roles.setRow")?.slice(1)).toEqual([
       "approve_actions",
@@ -616,7 +620,7 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
       within(dialog).getByRole("checkbox", { name: new RegExp(`^${name}`) }) as HTMLButtonElement;
     expect([box("Financeiro").getAttribute("aria-checked"), box("Financeiro").disabled]).toEqual(["true", false]);
     expect(box("Suporte").getAttribute("aria-checked")).toBe("false");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe(
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe(
       "Quem já está continua. Deixam de ver: Carla e Diego.",
     );
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
@@ -638,6 +642,8 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
         page === SUPORTE ? "false" : "true",
         "true",
       ]);
+      // Who stops talking to it is said beside Save, never under a list that scrolls.
+      expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBeTruthy();
       cleanup();
     }
   });
@@ -786,7 +792,7 @@ describe("REVIEW P1 P2", () => {
         .getByRole("checkbox", { name: /^Suporte/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(dialog.querySelector(".roles-line--live")?.textContent).toBe("Ninguém perde.");
+    expect(dialog.querySelector(".ac-dialog__foot .roles-line--live")?.textContent).toBe("Ninguém perde.");
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(last(state, "roles.setRow")?.slice(1)).toEqual([
       "create_channels",

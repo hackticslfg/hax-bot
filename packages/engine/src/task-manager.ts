@@ -658,7 +658,8 @@ function waitOf(r: Row): TaskWait | null {
   const wait = parsed(r.wait);
   if (r.status !== "waiting_input" || !wait?.code) return null;
   const pause = parsed(r.wait_pause);
-  const maintenance = waitMaintenance(r, wait.moving);
+  // A wait for its computer that began before we said what we do to it (a reconnect, then our word) says it too.
+  const maintenance = waitMaintenance(r, wait.moving || wait.code === "machine_offline");
   return {
     code: wait.code,
     key: str(wait.waitKey),
@@ -674,7 +675,7 @@ function waitOf(r: Row): TaskWait | null {
   };
 }
 
-/** The wait began away for what we do to its computer (`wait.moving`) and that is still said (`shownMaintenance`). */
+/** The wait is for its computer, away for what we do to it, and that is still said (`shownMaintenance`). */
 function waitMaintenance(r: Pick<Row, "machine_said_at" | "machine_maintenance">, moving: boolean | undefined) {
   if (!moving || !r.machine_said_at) return null;
   // Away: the wait began so, and the runs' own wake tells it when it is back.

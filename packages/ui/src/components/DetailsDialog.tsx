@@ -4,7 +4,10 @@ import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
 import { Button } from "./Button";
 import { CountChip } from "./Chip";
-import { UnsavedContext, useUnsavedForms } from "./Dialog";
+import { CloseButton } from "./CloseButton";
+import { DialogShell } from "./Dialog";
+import { Menu } from "./Menu";
+import { ScrollArea } from "./ScrollArea";
 
 export interface DetailsDialogPageLink {
   /** "Abrir em página própria". */
@@ -29,6 +32,12 @@ export interface DetailsDialogProps {
   /** Under the title: where, who, when. */
   subtitle?: ReactNode;
   /**
+   * The title opens the item's menu, as a channel's name opens the channel's (a file's viewer): the title and a ▾ are
+   * the menu's button, with a plate only on hover and while the menu is open. `label` names the menu; `items` are its
+   * entries (`MenuItem`s).
+   */
+  titleMenu?: { label: string; items: ReactNode };
+  /**
    * Header buttons before "abrir em página própria" ("Baixar", "Editar"): beside the title while it fits on one line
    * there, else on a row of their own under it.
    */
@@ -37,7 +46,8 @@ export interface DetailsDialogProps {
   more?: ReactNode;
   /** "Abrir em página própria": the item's own page. */
   page?: DetailsDialogPageLink;
-  closeLabel: string;
+  /** The close's name; "Close" in the person's language by default. */
+  closeLabel?: string;
   /**
    * 720 (reading width, the default), 960 (diffs; an item laid out as its own page) or `xl`, most of the window with a
    * margin all round (a file, a page or a picture to look at).
@@ -64,7 +74,7 @@ export interface DetailsDialogProps {
    * inner step to back out of first, like a reason being typed).
    */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
-  /** It holds edits not saved yet: a press outside or Esc leaves it open, as `Dialog`'s `unsaved`. */
+  /** It holds edits not saved yet: a press outside or Esc asks "Discard changes?" first, as `Dialog`'s `unsaved`. */
   unsaved?: boolean;
 }
 
@@ -86,6 +96,7 @@ export function DetailsDialog({
   eyebrow,
   icon,
   subtitle,
+  titleMenu,
   actions,
   more,
   page,
@@ -100,14 +111,9 @@ export function DetailsDialog({
   onEscapeKeyDown,
   unsaved = false,
 }: DetailsDialogProps) {
-  // Controlled: no Radix Trigger to return focus to, so remember it.
   const wasOpen = useRef(false);
-  const returnTo = useRef<HTMLElement | null>(null);
   const openedAt = useRef(0);
-  if (open && !wasOpen.current && typeof document !== "undefined") {
-    returnTo.current = document.activeElement as HTMLElement | null;
-    openedAt.current = Date.now();
-  }
+  if (open && !wasOpen.current) openedAt.current = Date.now();
   wasOpen.current = open;
   // Opened by a click, the second press of a double click lands on the details: on the scrim it would close them at
   // once, inside it would press whatever is under it. It presses nothing, and the double click opens the item itself
@@ -121,12 +127,28 @@ export function DetailsDialog({
   const openItem = () => {
     if (doubleClicking()) page?.onOpen?.();
   };
-  const forms = useUnsavedForms();
-  const keep = () => unsaved || forms.held();
   const inline = !eyebrow && !titleHidden;
+  const heading = titleMenu ? (
+    <Menu
+      label={titleMenu.label}
+      trigger={
+        // A long title wraps whole (never cut), the ▾ after its last word; the whole title on hover.
+        <button type="button" className="ac-details__name">
+          <span className="ac-details__name-words" title={typeof title === "string" ? title : undefined}>
+            {title}
+          </span>
+          <Icon name="chevronDown" size={16} inline className="ac-details__name-more" />
+        </button>
+      }
+    >
+      {titleMenu.items}
+    </Menu>
+  ) : (
+    title
+  );
   const titles = (
     <div className="ac-details__titles">
-      <RDialog.Title className="ac-details__title">{title}</RDialog.Title>
+      <RDialog.Title className="ac-details__title">{heading}</RDialog.Title>
       {subtitle && <div className="ac-details__subtitle">{subtitle}</div>}
     </div>
   );
@@ -162,7 +184,7 @@ export function DetailsDialog({
       {more}
       {!side && (
         <RDialog.Close asChild>
-          <Button variant="ghost" size="sm" iconOnly icon="close" aria-label={closeLabel} title={closeLabel} />
+          <CloseButton label={closeLabel} />
         </RDialog.Close>
       )}
     </div>
@@ -204,54 +226,37 @@ export function DetailsDialog({
           </>
         )}
       </div>
-      <div className="ac-details__body">{children}</div>
+      <ScrollArea className="ac-details__body">{children}</ScrollArea>
       {footer && <div className="ac-details__foot">{footer}</div>}
     </>
   );
   return (
-    <RDialog.Root open={open} onOpenChange={onOpenChange}>
-      <RDialog.Portal>
-        <RDialog.Overlay className="ac-dialog__scrim" onDoubleClick={openItem} />
-        <RDialog.Content
-          className={cx(
-            "ac-details",
-            size !== "md" && `ac-details--${size}`,
-            fill && "ac-details--fill",
-            side ? "ac-details--side" : undefined,
-            className,
-          )}
-          aria-describedby={undefined}
-          onEscapeKeyDown={(e) => {
-            onEscapeKeyDown?.(e);
-            if (keep()) e.preventDefault();
-          }}
-          onPointerDownOutside={(e) => {
-            if (keep() || doubleClicking()) e.preventDefault();
-          }}
-          onMouseDownCapture={second}
-          onClickCapture={second}
-          onDoubleClick={openItem}
-          onCloseAutoFocus={(e) => {
-            const target = returnTo.current;
-            if (target?.isConnected) {
-              e.preventDefault();
-              target.focus();
-            }
-          }}
-        >
-          <UnsavedContext.Provider value={forms.report}>
-            {side ? (
-              <>
-                <div className="ac-details__main">{main}</div>
-                <div className="ac-details__side">{side}</div>
-              </>
-            ) : (
-              main
-            )}
-          </UnsavedContext.Provider>
-        </RDialog.Content>
-      </RDialog.Portal>
-    </RDialog.Root>
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      className={cx(
+        "ac-details",
+        size !== "md" && `ac-details--${size}`,
+        fill && "ac-details--fill",
+        side ? "ac-details--side" : undefined,
+        className,
+      )}
+      unsaved={unsaved}
+      onEscapeKeyDown={onEscapeKeyDown}
+      ignoreOutside={doubleClicking}
+      describedBy={false}
+      scrimProps={{ onDoubleClick: openItem }}
+      contentProps={{ onMouseDownCapture: second, onClickCapture: second, onDoubleClick: openItem }}
+    >
+      {side ? (
+        <>
+          <div className="ac-details__main">{main}</div>
+          <div className="ac-details__side">{side}</div>
+        </>
+      ) : (
+        main
+      )}
+    </DialogShell>
   );
 }
 

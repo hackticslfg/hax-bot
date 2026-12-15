@@ -3,6 +3,7 @@ import { dueLabel, dueTone, joinNames } from "@agenteschat/client/lib/format";
 import { githubLinkLabel } from "@agenteschat/client/lib/github-link";
 import {
   type CardState,
+  cardKeeps,
   cardState,
   cardStateText,
   cardWaits,
@@ -11,7 +12,6 @@ import {
 } from "@agenteschat/client/lib/issues";
 import { stepPhrase } from "@agenteschat/client/lib/work";
 import { bodyTones } from "@agenteschat/ui/agent/engine";
-import type { TFunction } from "i18next";
 import { memo, type ReactNode, useCallback } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -22,7 +22,6 @@ import {
   Icon,
   IconButton,
   type IconName,
-  PixelOrbit,
   PressScale,
   Sky,
   Text,
@@ -37,7 +36,7 @@ import { SocialMark } from "@/ui/auth/SocialMarks";
 import { mediaRowAxis } from "@/ui/media-row";
 import { router } from "@/ui/navigation";
 import { useRowDirectory } from "../chat/row-data";
-import { Face } from "../shared/Face";
+import { AgentFace, Face } from "../shared/Face";
 import { useColors } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { MentionCount, Tile, useSurface } from "../shared/parts";
@@ -103,20 +102,24 @@ const STATE_ICON: Record<Exclude<IssueState, "running">, IconName> = {
   canceled: "x",
 };
 
-/** The issue's state as a chip: "Trabalhando" with the agent's orbit, "Em revisão · PR #212", "Esperando você"… */
-export function StateChip({ issue }: { issue: Issue }) {
+/**
+ * The issue's state as a chip: "Trabalhando" led by its agent's face in its aura (ADR 0084 §26), "Em revisão · PR
+ * #212", "Esperando você"… `face` false: the agent's face stands beside the chip already, and wears the aura there.
+ */
+export function StateChip({ issue, face = true }: { issue: Issue; face?: boolean }) {
   const { t } = useTranslation();
-  const dir = useRowDirectory();
   const state = issueState(issue);
   const pr = latestPr(issue);
   const label =
     state === "review" && pr
       ? t("mobile.issues.state.reviewPr", { number: pr.number })
       : t(`mobile.issues.state.${state}`);
-  if (state === "running") {
-    const agent = dir.agentById.get(taskAgentId(issue) ?? "");
-    return <Chip label={label} leading={<PixelOrbit color={agentLook(agent).color} size={10} />} />;
-  }
+  if (state === "running")
+    return face ? (
+      <Chip label={label} leading={<AgentFace agentId={taskAgentId(issue)} size={14} mode="run" live={false} />} />
+    ) : (
+      <Chip label={label} />
+    );
   return <Chip label={label} icon={STATE_ICON[state]} />;
 }
 
@@ -124,20 +127,24 @@ export function StateChip({ issue }: { issue: Issue }) {
 const FACES_MAX = 3;
 
 /**
- * Who has it: the agent's living body (moving while it works) or the person's face; nobody: an empty tile. Several:
- * their faces overlapping, three at most and then "+N", read out as their names; only the agent whose run it is moves.
+ * Who has it: the agent's living body (moving while it works, in its aura) or the person's face; nobody: an empty tile.
+ * Several: their faces overlapping, three at most and then "+N", read out as their names; only the agent whose run it
+ * is moves.
  */
 export function AssigneeFace({
   issue,
   size,
   live,
   ring,
+  running,
 }: {
   issue: Pick<Issue, "assignees" | "work">;
   size: number;
   live: boolean;
   /** The surface the faces stand on, which rings each of several (default a card's). */
   ring?: string;
+  /** At work by the card's state (its conversation's work counts too, `cardState`); else by its run's. */
+  running?: boolean;
 }) {
   const { t } = useTranslation();
   const c = useColors();
@@ -151,7 +158,9 @@ export function AssigneeFace({
     <Face
       who={who}
       size={who.type === "agent" ? side : side - 4}
-      mode={working(who) && state === "running" ? "run" : working(who) && state === "stalled" ? "rest" : "idle"}
+      mode={
+        working(who) && (running ?? state === "running") ? "run" : working(who) && state === "stalled" ? "rest" : "idle"
+      }
       live={live}
     />
   );
@@ -189,7 +198,7 @@ export function GithubChip({ url }: { url: string }) {
   return <Chip label={githubLinkLabel(url)} leading={<SocialMark provider="github" color={c.muted} size={12} />} />;
 }
 
-/** A state's mark: the agent's orbit while it works; what calls on a person, or stopped, in the attention color. */
+/** A state's mark: what calls on a person, or stopped, in the attention color; none at work (the face says it). */
 const CARD_STATE_ICON: Record<Exclude<CardState["kind"], "running">, IconName> = {
   approval: "shield",
   question: "help",
@@ -204,23 +213,31 @@ export function useCardState(i: Issue) {
   return { state, words: state ? cardStateText(t, state) : null };
 }
 
-/** A state's mark and words, beside who has it on a card, after the name in a row. */
-export function StateWords({ issue, state, words }: { issue: Issue; state: CardState; words: string }) {
+/**
+ * A state's mark and words, beside who has it on a card, after the name in a row. At work, the words alone: the face of
+ * who has it wears its aura (`AssigneeFace`'s `running`, ADR 0084 §26). Stopped, in the quiet words: nobody works on
+ * it and nothing is asked of the person, as the web's card says it.
+ */
+export function StateWords({ state, words }: { state: CardState; words: string }) {
   const c = useColors();
-  const dir = useRowDirectory();
-  const agent = dir.agentById.get(taskAgentId(issue) ?? "");
+  const rest = state.kind === "stalled";
   return (
     <View style={[styles.inline, styles.state]}>
-      {state.kind === "running" ? (
-        <PixelOrbit color={agentLook(agent).color} size={10} />
-      ) : (
+      {state.kind === "running" ? null : (
         <Icon
           name={state.kind === "blocked" && state.blocked.reason === "failed" ? "info" : CARD_STATE_ICON[state.kind]}
           size={14}
-          color={c.warn}
+          color={rest ? c.muted : c.warn}
         />
       )}
-      <Text variant="small" style={[styles.bold, styles.shrink, { color: state.kind === "running" ? c.agent : c.ink }]}>
+      <Text
+        variant="small"
+        style={[
+          !rest && styles.bold,
+          styles.shrink,
+          { color: state.kind === "running" ? c.agent : rest ? c.muted : c.ink },
+        ]}
+      >
         {words}
       </Text>
     </View>
@@ -229,7 +246,8 @@ export function StateWords({ issue, state, words }: { issue: Issue; state: CardS
 
 /**
  * A card's one row of facts, wrapping between facts: the number, the project, the label, the priority, the date in words (in the
- * attention color today, tomorrow and once late), the criteria, GitHub, the conversation's count with my mentions.
+ * attention color today, tomorrow and once late), the criteria, GitHub, the conversation's count with my mentions. Only
+ * what `cardKeeps` says is news, and one label, as the web's board card.
  */
 function CardFacts({
   issue: i,
@@ -239,13 +257,14 @@ function CardFacts({
 }: {
   issue: Issue;
   mentions: number;
-  unread: boolean;
+  unread: number;
   project: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const dir = useRowDirectory();
-  const [label, ...labels] = i.labels;
+  const keeps = cardKeeps(i, unread, mentions);
+  const [label] = i.labels;
   const due = i.dueDate && isOpen(i) ? { text: dueLabel(t, i18n.language, i.dueDate), tone: dueTone(i.dueDate) } : null;
   const crit = criteriaProgress(i);
   const pr = latestPr(i);
@@ -260,17 +279,12 @@ function CardFacts({
       </Text>
       {project && i.project ? <ProjectName project={i.project} /> : null}
       {label ? <Chip label={label} /> : null}
-      {labels.length > 0 ? (
-        <Text variant="caption" tone="muted" accessibilityLabel={labels.join(", ")}>
-          +{labels.length}
-        </Text>
-      ) : null}
       {handedBy ? (
         <Text variant="caption" tone="muted">
           <Trans i18nKey="issues.handedBy" values={{ name: handedBy }} components={[<Text key="face" />]} />
         </Text>
       ) : null}
-      {i.priority !== "normal" ? (
+      {i.priority !== "normal" && keeps.priority ? (
         <View style={styles.inline}>
           <Icon name="flag" size={12} color={i.priority === "high" ? c.warn : c.faint} />
           <Text variant="caption" tone="muted">
@@ -286,7 +300,7 @@ function CardFacts({
           </Text>
         </View>
       ) : null}
-      {crit ? (
+      {crit && keeps.criteria ? (
         <View style={styles.inline}>
           <Icon name="checkc" size={12} color={crit.done === crit.total ? c.ok : c.faint} />
           <Text variant="caption" tone="muted">
@@ -312,11 +326,11 @@ function CardFacts({
           </Text>
         </View>
       ) : null}
-      {talk > 0 || mentions > 0 ? (
+      {(talk > 0 || mentions > 0) && keeps.talk ? (
         <View style={styles.inline}>
           <Icon name="chat" size={12} color={c.faint} />
           {talk > 0 ? (
-            <Text variant="caption" tone={unread ? "ink" : "muted"} style={unread ? styles.heavy : undefined}>
+            <Text variant="caption" tone={unread > 0 ? "ink" : "muted"} style={unread > 0 ? styles.heavy : undefined}>
               {talk}
             </Text>
           ) : null}
@@ -386,7 +400,7 @@ export const BoardCard = memo(function BoardCard({
         </Animated.View>
       ) : null}
       <TaskTitle title={i.title} variant="subhead" numberOfLines={CARD_TITLE_LINES} style={styles.title} />
-      <CardFacts issue={i} mentions={mentions} unread={unread > 0} project={project} />
+      <CardFacts issue={i} mentions={mentions} unread={unread} project={project} />
       {i.status === "done" && i.backgroundWork?.result ? (
         <Text variant="caption" tone="ink2">
           {i.backgroundWork.result.text}
@@ -396,18 +410,18 @@ export const BoardCard = memo(function BoardCard({
         <View style={styles.who}>
           {who && others.length > 0 ? (
             // Several have it: their faces say who, as the web's card does.
-            <AssigneeFace issue={i} size={24} live={live} />
+            <AssigneeFace issue={i} size={24} live={live} running={state?.kind === "running"} />
           ) : who ? (
             <View style={styles.person}>
               <View style={[styles.face, { marginTop: axis.face }]}>
-                <AssigneeFace issue={i} size={24} live={live} />
+                <AssigneeFace issue={i} size={24} live={live} running={state?.kind === "running"} />
               </View>
               <Text variant="small" tone="ink2" style={[styles.bold, styles.name, { paddingTop: axis.words }]}>
                 {dir.nameOf(who)}
               </Text>
             </View>
           ) : null}
-          {state && words ? <StateWords issue={i} state={state} words={words} /> : null}
+          {state && words ? <StateWords state={state} words={words} /> : null}
         </View>
       ) : null}
     </PressScale>

@@ -21,7 +21,17 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Share, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, PersonAvatar, Text, useToast } from "@/ui";
+import {
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  Locked,
+  PersonAvatar,
+  rowFace,
+  Text,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { CargoMark, RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
@@ -96,12 +106,13 @@ function Invites() {
     void links.refetch();
     void invitations.refetch();
   };
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWorkspaceLink = async () => {
     try {
       const link = await make.mutateAsync();
-      if (!(await copyText(link.url))) return toast({ title: t("mobile.app.failed"), icon: "x" });
+      const ok = await copyText(link.url, { confirm: () => toast({ title: t("common.copied") }) });
+      if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
       successHaptic();
-      toast({ title: t("common.copied") });
     } catch (e) {
       toast({ title: errorText(t, e, i18n.language), icon: "x" });
     }
@@ -124,7 +135,7 @@ function Invites() {
     return (
       <GroupedRow
         key={r.id}
-        leading={<PersonAvatar name={r.name} size={30} />}
+        leading={<PersonAvatar name={r.name} size={rowFace(30)} />}
         label={r.name}
         labelLines={2}
         sub={requestLine(t, i18n.language, r, [])}
@@ -198,7 +209,7 @@ function Invites() {
                   {sent.map((inv) => (
                     <GroupedRow
                       key={inv.id}
-                      leading={<PersonAvatar name={inv.email} size={30} />}
+                      leading={<PersonAvatar name={inv.email} size={rowFace(30)} />}
                       label={inv.email}
                       labelLines={3}
                       sub={invitationLine(t, i18n.language, inv, roles, { resentUntil: resent[inv.id] })}
@@ -231,7 +242,7 @@ function LinkRow({ link, onPress }: { link: InviteLink; onPress: () => void }) {
   const line = linkLine(t, i18n.language, link, meId);
   return (
     <GroupedRow
-      {...(first ? { leading: <CargoMark role={first} size={30} /> } : {})}
+      {...(first ? { leading: <CargoMark role={first} size={rowFace(30)} /> } : {})}
       label={linkTitle(t, roles, link)}
       labelLines={0}
       sub={line}
@@ -281,14 +292,21 @@ function LinkSheet({ link }: { link: InviteLink }) {
           key: "copy",
           icon: "copy",
           label: t("members.copyLink"),
-          // A copy the system refused says so, as any button that did nothing would leave the person guessing.
-          onPress: () =>
-            void copyText(url).then((ok) => {
+          // A copy the system refused says so, as any button that did nothing would leave the person guessing. The
+          // app's word that it copied waits for the sheet to go, and only where the system says nothing (`copyText`).
+          onPress: () => {
+            let said = false;
+            void copyText(url, {
+              confirm: () => {
+                said = true;
+              },
+            }).then((ok) => {
               sheet.close();
               if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
               successHaptic();
-              toast({ title: t("common.copied") });
-            }),
+              if (said) toast({ title: t("common.copied") });
+            });
+          },
         },
         {
           key: "share",

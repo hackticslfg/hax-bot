@@ -12,6 +12,11 @@ export interface PushStrings {
   questionBody: string;
   mentionTitle: (actor: string) => string;
   replyTitle: (actor: string) => string;
+  /** Someone started a call with the person (ADR 0298); the in-app ring is the main way it reaches them. */
+  callIncomingTitle: (actor: string) => string;
+  callIncomingBody: string;
+  callMissedTitle: (actor: string) => string;
+  callMissedBody: string;
   missionStoppedTitle: string;
   routineFailedTitle: string;
   runFailedTitle: (actor: string) => string;
@@ -31,6 +36,14 @@ export interface PushStrings {
   machineConnectedTitle: string;
   computerReadyTitle: string;
   computerReadyBody: string;
+  /** `agents_no_internet`: the title, and the body by cause (`c` the computer cut off). */
+  noInternetTitle: string;
+  noInternetLentOffline: (computer: string) => string;
+  noInternetLentStalled: (computer: string) => string;
+  noInternetOwn: (computer: string) => string;
+  /** `computer_disk_full`: the title (`c` the computer) and the way out. */
+  diskFullTitle: (computer: string) => string;
+  diskFullBody: string;
   browserHandoffTitle: (actor: string) => string;
   browserHandoffReminderTitle: (actor: string) => string;
   browserHandoffBody: string;
@@ -61,6 +74,8 @@ export interface PushStrings {
   sentGif: string;
   sentSticker: string;
   sentVoice: string;
+  /** Leads a DM's body an agent sent for someone else: whom for. */
+  onBehalfOf: (person: string) => string;
   usageWarningTitle: (percent: number) => string;
   usageReachedMineTitle: string;
   usageMineBody: string;
@@ -76,6 +91,9 @@ export interface PushStrings {
   deviceInUseBody: string;
   deviceAccessTitle: (agent: string, person: string, device: string) => string;
   deviceAccessBody: string;
+  /** `talk_request`: `p` asks to talk to the agent `a`, which doesn't answer them yet. */
+  talkRequestTitle: (p: string, a: string) => string;
+  talkRequestBody: string;
   /** `device.tool_request`: someone needs a tool on the person's computer (`a` who, `d` the computer). */
   deviceToolTitle: (a: string, d: string) => string;
   deviceToolBody: string;
@@ -128,6 +146,11 @@ export interface PushStrings {
   liveActivityWorkingStep: string;
   liveActivityQueuedStep: string;
   liveActivityDone: string;
+  /**
+   * The word before the time an agent paused on its plan's or budget's limit runs again ("runs at" 9:30 PM): the phone
+   * draws the time after it, in its own zone and format.
+   */
+  liveActivityResumesAt: string;
 }
 
 export const en: PushStrings = {
@@ -137,11 +160,15 @@ export const en: PushStrings = {
   approvalBody: "Tap to see the request.",
   approvalHighRisk: (what) => `${what}. Open the app to review it.`,
   approvalHighRiskBody: "A high-risk request. Open the app to review it.",
-  approvalFromRoutine: (routine) => `Routine «${routine}»`,
+  approvalFromRoutine: (routine) => `Routine “${routine}”`,
   questionTitle: (a) => `${a} has a question for you`,
   questionBody: "Tap to answer.",
   mentionTitle: (a) => `${a} mentioned you`,
   replyTitle: (a) => `${a} replied`,
+  callIncomingTitle: (a) => `${a} is calling you`,
+  callIncomingBody: "Tap to answer.",
+  callMissedTitle: (a) => `Missed call from ${a}`,
+  callMissedBody: "Tap to call back.",
   missionStoppedTitle: "A mission stopped",
   routineFailedTitle: "A routine didn't finish",
   runFailedTitle: (a) => `${a} couldn't finish`,
@@ -161,6 +188,12 @@ export const en: PushStrings = {
   machineConnectedTitle: "A new computer joined the workspace",
   computerReadyTitle: "Your workspace's computer is ready",
   computerReadyBody: "Open an agent's page to see it live.",
+  noInternetTitle: "Agents have no internet",
+  noInternetLentOffline: (c) => `They use only ${c}'s internet, and it's offline.`,
+  noInternetLentStalled: (c) => `They use only ${c}'s internet, and it isn't sharing it right now.`,
+  noInternetOwn: (c) => `${c} has no internet. Check its connection.`,
+  diskFullTitle: (c) => `${c}'s disk is almost full`,
+  diskFullBody: "Ask an agent to clear caches and files nobody uses anymore.",
   browserHandoffTitle: (a) => `${a} needs you in the browser`,
   browserHandoffReminderTitle: (a) => `${a} still needs you in the browser`,
   browserHandoffBody: "Tap to open the screen.",
@@ -199,6 +232,7 @@ export const en: PushStrings = {
   sentGif: "Sent a GIF",
   sentSticker: "Sent a sticker",
   sentVoice: "Sent a voice message",
+  onBehalfOf: (p) => `On behalf of ${p}`,
   usageWarningTitle: (p) => `You've used ${p}% of your limit this month`,
   usageReachedMineTitle: "You've reached your usage limit this month",
   usageMineBody: "Tap to see your usage.",
@@ -212,6 +246,8 @@ export const en: PushStrings = {
   deviceInUseBody: "Tap to stop it.",
   deviceAccessTitle: (a, p, d) => (p ? `${a} (for ${p}) asks to use your ${d}` : `${a} asks to use your ${d}`),
   deviceAccessBody: "Tap to allow once, always, or say no.",
+  talkRequestTitle: (p, a) => `${p} wants to talk to ${a}`,
+  talkRequestBody: "Let them talk this once, always, or not now.",
   deviceToolTitle: (a, d) => `${a} asks you to turn on a tool on your ${d}`,
   deviceToolBody: "Tap to turn it on in one click.",
   deviceCliTitle: (a, d) => `${a} asks you to install a program on your ${d}`,
@@ -251,4 +287,5 @@ export const en: PushStrings = {
   liveActivityWorkingStep: "Working",
   liveActivityQueuedStep: "In line",
   liveActivityDone: "Done",
+  liveActivityResumesAt: "runs at",
 };

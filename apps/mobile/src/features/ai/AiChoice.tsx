@@ -9,7 +9,6 @@ import {
   giveBackLogin,
   loginHolders,
 } from "@agenteschat/client/lib/ai-choice";
-import { type EffortLevel, effortLevel, shownEffort } from "@agenteschat/client/lib/brain-advanced";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type ReactNode, useState } from "react";
@@ -19,6 +18,7 @@ import { useOrg } from "@/providers/org";
 import { Button, GroupedList, GroupedRow, ProviderLogo, Text, useToast } from "@/ui";
 import { useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { EffortRow } from "./EffortRow";
 import { choiceText, withModel } from "./hub";
 import { Note } from "./parts";
 
@@ -33,6 +33,10 @@ export interface ChoiceExtra {
 }
 
 const GROUP_NAMES = { workspace: null, yours: "yours", others: "others", keys: "keys" } as const;
+
+/** The rows a caller draws (the web's `parts`): an agent's own screen lists its accounts itself, then Modelo and Esforço. */
+export type ChoicePart = "account" | "model" | "effort";
+const ALL_PARTS: readonly ChoicePart[] = ["account", "model", "effort"];
 
 /**
  * The one "Quem pensa" choice on the phone (the web's `<AiChoice>`): Conta, Modelo and Esforço one under the other,
@@ -51,6 +55,7 @@ export function AiChoiceFields({
   ask,
   disabled = false,
   lockAccount = false,
+  parts = ALL_PARTS,
 }: {
   target: AiChoiceTarget;
   /** A choice the caller keeps (several agents, a new agent): shown, and changed through `onChange`. */
@@ -64,6 +69,8 @@ export function AiChoiceFields({
   disabled?: boolean;
   /** The account (a mission's brain after Start) stays; the model still changes. */
   lockAccount?: boolean;
+  /** Which rows show (all three by default). */
+  parts?: readonly ChoicePart[];
 }) {
   const { t, i18n } = useTranslation();
   const { orgId } = useOrg();
@@ -126,7 +133,7 @@ export function AiChoiceFields({
         keywords: text.keywords,
         ...(group ? { section: t(`mobile.aiHub.choice.${group}`) } : {}),
         ...(text.mark
-          ? { leading: { kind: "node" as const, node: <ProviderLogo id={text.mark} size="sm" off={!r.usable} /> } }
+          ? { leading: { kind: "node" as const, node: <ProviderLogo id={text.mark} size="row" off={!r.usable} /> } }
           : {
               leading: {
                 kind: "icon" as const,
@@ -178,29 +185,10 @@ export function AiChoiceFields({
     apply(withModel(current, picked));
   };
 
-  const efforts =
-    active && target.kind !== "mission"
-      ? state.efforts(active, isAuto(model?.value) ? null : (model?.value ?? null))
-      : [];
-  const effort: EffortLevel | null =
-    current?.effort && !isAuto(current.effort) ? shownEffort(effortLevel(current.effort), efforts) : null;
-  const effortName = (e: EffortLevel | null) => t(`agentPage.work.brain.efforts.${e ?? "none"}`);
-  const pickEffort = async () => {
-    if (!current) return;
-    const picked = await pickOne({
-      title: t("mobile.aiHub.choice.effort"),
-      options: efforts.map((e) => ({ key: e, label: effortName(e) })),
-      value: effort,
-      lit: true,
-    });
-    // Against what is stored, not shown: a stored level the model doesn't take shows as the one under it, which then
-    // saves when picked.
-    if (picked === null || picked === current.effort) return;
-    apply({ ...current, effort: picked as EffortLevel });
-  };
+  const autoModel = !model || isAuto(model.value);
+  const efforts = active && target.kind !== "mission" ? state.efforts(active, autoModel ? null : model.value) : [];
 
   const account = selected ? choiceText(t, selected, i18n.language) : null;
-  const autoModel = !model || isAuto(model.value);
   // Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ.
   const partial =
     active && state.sandboxPartial(active)
@@ -209,31 +197,38 @@ export function AiChoiceFields({
   return (
     <>
       <GroupedList>
-        <GroupedRow
-          label={t("mobile.aiHub.choice.account")}
-          value={extraOn?.option.label ?? account?.label ?? ""}
-          {...(partial ? { hint: partial } : {})}
-          {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
-          menu={!lockAccount}
-          disabled={locked || lockAccount || state.loading}
-          onPress={() => void pickAccount()}
-        />
-        {models.length > 0 ? (
+        {parts.includes("account") ? (
+          <GroupedRow
+            label={t("mobile.aiHub.choice.account")}
+            value={extraOn?.option.label ?? account?.label ?? ""}
+            {...(partial ? { hint: partial } : {})}
+            {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
+            menu={!lockAccount}
+            disabled={locked || lockAccount || state.loading}
+            onPress={() => void pickAccount()}
+          />
+        ) : null}
+        {/* While the accounts load, Modelo and Esforço hold their rows (read-only), so nothing under them jumps. */}
+        {parts.includes("model") && (models.length > 0 || state.loading) ? (
           <GroupedRow
             label={t("mobile.aiHub.choice.model")}
             value={model?.label ?? ""}
             menu
-            disabled={locked}
+            disabled={locked || models.length === 0}
             onPress={() => void pickModel()}
           />
         ) : null}
-        {efforts.length > 0 && !autoModel ? (
-          <GroupedRow
-            label={t("mobile.aiHub.choice.effort")}
-            value={effortName(effort ?? "medium")}
-            menu
-            disabled={locked}
-            onPress={() => void pickEffort()}
+        {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
+        {parts.includes("effort") &&
+        target.kind !== "mission" &&
+        (models.length > 0 || efforts.length > 0 || state.loading) ? (
+          <EffortRow
+            value={current?.effort}
+            onChange={(effort) => current && apply({ ...current, effort })}
+            levels={efforts}
+            kind={active?.brain}
+            autoModel={autoModel}
+            disabled={locked || !current}
           />
         ) : null}
       </GroupedList>

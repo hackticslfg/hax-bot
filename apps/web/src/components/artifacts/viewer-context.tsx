@@ -1,14 +1,28 @@
-import type { ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
+import type { Artifact, ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
 import { keys } from "@agenteschat/client";
-import { isPreviewImage } from "@agenteschat/client/lib/files";
+import { whoSees } from "@agenteschat/client/lib/drive";
+import { isPreviewImage, previewKind } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
+import { InfoHint } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, Suspense, useCallback, useContext, useMemo, useState } from "react";
-import { knownLive, openLivePage } from "@/components/live/open";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  createContext,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { FilePanelContext, knownLive, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lazyDialog } from "@/lib/lazy-dialog";
+import { albumMedia } from "./album";
 
 /*
  * Opening a file in the workspace's side panel, as the shell holds it: the context, its provider and the hooks. The
@@ -39,6 +53,8 @@ interface ViewerTarget extends ViewerItem {
   key: string;
   /** Opened with its comments open (the chat's line under it, a link to one). */
   comments?: ViewerCommentsAt | undefined;
+  /** The page it opened over: a link inside it that goes to another page closes it, never left over that page. */
+  path: string;
 }
 
 const ViewerContext = createContext<{
@@ -52,31 +68,38 @@ export function ArtifactViewerProvider({ children }: { children: ReactNode }) {
   const { org } = useOrg();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathNow = useRef(pathname);
+  pathNow.current = pathname;
   const orgId = org.id;
   const open = useCallback(
     (id: string, version?: number, set?: ViewerItem[], comments?: ViewerCommentsAt) => {
       // A spreadsheet, a presentation or a canvas opens on its own page (ADR 0196 §9), not in the viewer.
       if (knownLive(qc, orgId, id)) openLivePage(navigate, orgId, id, { version });
-      else setTarget({ id, version, set, key: id, comments });
+      else setTarget({ id, version, set, key: id, comments, path: pathNow.current });
     },
     [qc, orgId, navigate],
   );
   const close = useCallback(() => setTarget(null), []);
   const value = useMemo(() => ({ open, close }), [open, close]);
+  const shown = target?.path === pathname ? target : null;
+  useEffect(() => {
+    if (target && target.path !== pathname) setTarget(null);
+  }, [target, pathname]);
   return (
     <ViewerContext.Provider value={value}>
       {children}
       <Suspense fallback={null}>
-        {target && (
+        {shown && (
           <LazyArtifactViewer
-            key={target.key}
-            id={target.id}
-            version={target.version}
-            set={target.set}
-            comments={target.comments}
-            onVersion={(version) => setTarget({ ...target, version })}
+            key={shown.key}
+            id={shown.id}
+            version={shown.version}
+            set={shown.set}
+            comments={shown.comments}
+            onVersion={(version) => setTarget({ ...shown, version })}
             // The comment it opened at was the first picture's.
-            onMove={(item) => setTarget({ ...target, id: item.id, version: item.version, comments: undefined })}
+            onMove={(item) => setTarget({ ...shown, id: item.id, version: item.version, comments: undefined })}
             onClose={close}
           />
         )}
@@ -85,23 +108,23 @@ export function ArtifactViewerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The pictures `ImageSet` opens a picture of its message with (two or more), or none. */
+/** The pictures and videos `ImageSet` opens together (two or more), or none. */
 const ImageSetContext = createContext<((id: string) => ViewerItem[] | undefined) | null>(null);
 
 /**
- * Around a message's attachments: a picture among them opens in the viewer with the message's other pictures, in its
- * order, to move through. Read when one opens, from the queries its cards loaded them with (`useArtifact` at the
- * ref's version).
+ * Around a message's attachments: a photo or video opens alongside the message's other media, in its
+ * order, to move through. The newest details win. Folded items have only their refs until the viewer opens.
  */
 export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: ReactNode }) {
   const { org } = useOrg();
   const qc = useQueryClient();
   const setOf = (id: string) => {
     const set = refs.flatMap((r) => {
-      const a = r.deleted ? undefined : qc.getQueryData<ArtifactDetail>(keys.artifact(org.id, r.id, r.version));
-      return a?.content.kind === "file" && isPreviewImage(a.content)
-        ? [{ id: a.id, version: a.shownVersion < a.version ? a.shownVersion : undefined }]
-        : [];
+      const a = r.deleted ? undefined : qc.getQueryData<ArtifactDetail>(keys.artifact(org.id, r.id));
+      const media = a
+        ? a.content.kind === "file" && (isPreviewImage(a.content) || previewKind(a.content.contentType) === "video")
+        : albumMedia(r);
+      return media ? [{ id: r.id }] : [];
     });
     return set.length > 1 && set.some((i) => i.id === id) ? set : undefined;
   };
@@ -111,14 +134,19 @@ export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: Re
 export function useArtifactViewer() {
   const value = useContext(ViewerContext);
   const setOf = useContext(ImageSetContext);
+  // In a conversation, a live file opens in the panel beside it rather than on its own page.
+  const beside = useContext(FilePanelContext);
+  const qc = useQueryClient();
+  const { org } = useOrg();
   if (!value) throw new Error("useArtifactViewer must be used inside ArtifactViewerProvider");
-  return setOf
-    ? {
-        ...value,
-        open: (id: string, version?: number, _set?: ViewerItem[], comments?: ViewerCommentsAt) =>
-          value.open(id, version, setOf(id), comments),
-      }
-    : value;
+  if (!setOf && !beside) return value;
+  return {
+    ...value,
+    open: (id: string, version?: number, set?: ViewerItem[], comments?: ViewerCommentsAt) => {
+      if (beside && knownLive(qc, org.id, id)) beside(id, version);
+      else value.open(id, version, setOf ? setOf(id) : set, comments);
+    },
+  };
 }
 
 /** The viewer where there is one; a text with no viewer around it (a page of its own) opens the Drive instead. */
@@ -128,4 +156,36 @@ export function useAuthorName() {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (a: ArtifactAuthor) => dir.authorName({ type: a.type, id: a.id } as Parameters<typeof dir.authorName>[0]);
+}
+
+/** Who sees a private file, for me (`whoSees`): null for one the whole workspace sees. */
+export function useWhoSees() {
+  const { t } = useTranslation();
+  const { me } = useOrg();
+  const authorName = useAuthorName();
+  return (a: Pick<Artifact, "audience" | "sharing" | "createdBy">) => whoSees(t, a, authorName, me.user.id);
+}
+
+/**
+ * A private file's lock, wherever the file shows: its hint says who sees it ("Só você e Atlas"), so no line of the
+ * card spells it out. Nothing for a file the whole workspace sees. Compartilhar, in the file's menu, changes it.
+ */
+export function FileLock({
+  artifact,
+  centred = false,
+  className,
+}: {
+  artifact: Pick<Artifact, "audience" | "sharing" | "createdBy">;
+  /** In a flex row that centres its items (a card's meta line). */
+  centred?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const who = useWhoSees()(artifact);
+  if (!who) return null;
+  return (
+    <InfoHint icon="lock" name={t("whoSees.label")} centred={centred} {...(className ? { className } : {})}>
+      {who}
+    </InfoHint>
+  );
 }

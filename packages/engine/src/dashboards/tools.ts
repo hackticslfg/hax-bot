@@ -1,8 +1,13 @@
 import { and, asc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import {
+  defaultSize,
   isWidgetFormat,
+  isWidgetKind,
   isWidgetSchedule,
   isWidgetSize,
+  noteLimitFor,
+  sizeToLayout,
+  TALL_KINDS,
   validateWidgetSpec,
   WIDGET_FORMATS,
   WIDGET_KINDS,
@@ -21,11 +26,14 @@ import { routineBriefOf } from "../routine-brief";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { dashboardRights, dashboardSeerSql, viewerOf } from "./access";
 import { proposeDashboardAudience } from "./proposals";
-import { applyWidgetUpdate, UPDATE_WIDGET_TOOL } from "./refresh";
+import { recipeSchema, type WidgetRecipeRequest } from "./recipe-field";
+import { applyWidgetUpdate, refreshWidgetNow, UPDATE_WIDGET_TOOL } from "./refresh";
 import { WIDGET_KIND_MANUAL } from "./refresh-context";
 import { widgetNeedsAi } from "./refresh-ledger";
 import {
+  updateWidget as changeWidget,
   ensureHomeBoard,
+  getWidget,
   insertDashboard,
   insertWidget,
   setDashboardAudience,
@@ -62,6 +70,13 @@ const { dashboards, dashboardWidgets, messages, orgRoles, users, agents } = sche
  * - `share_dashboard` `{ dashboard_id, audience?, roles?, why?, edit?, edit_roles? }`: narrower applies (on a board
  *   the agent made or the person manages), wider is a proposal; a routine's or unattended run only ever proposes.
  *   Who edits (`edit`, `edit_roles`) applies at once: editing isn't seeing (ADR 0135 §8).
+ * - `read_widget` `{ widget_id }`: one widget as its person sees it: its instructions, schedule, alert, agent, state,
+ *   data and latest updates.
+ * - `edit_widget` `{ widget_id, title?, prompt?, schedule?, alert?, take_over? }`: changes it as the person who asked
+ *   (on a board they edit); `take_over` hands it to this agent (its routine follows, `updateWidget`'s `agentId`), how a
+ *   widget whose agent was archived is kept going. Then it is built again.
+ * - `refresh_widget` `{ widget_id }`: "Update now", as the person who asked.
+ *   The last two only on a run a person asked for: a routine's or unattended run changes no one's widget.
  * - `update_widget` `{ data?, summary, sources?, title?, prompt?, alert?, failed? }`: listed only on a widget's refresh
  *   run (its brief's `widget`), once per run.
  */
@@ -193,6 +208,25 @@ const mayShare = (board: DashboardRow, person: Person, agentId: string) =>
   (board.ownerAgentId === agentId && board.ownerUserId === person.userId) ||
   dashboardRights(board, person.viewer).manage;
 
+/** Agents by id, as a widget names who keeps it: the name, and "(archived)" for one no longer in the team. */
+async function agentWords(ctx: ToolContext, ids: readonly string[]) {
+  if (ids.length === 0) return new Map<string, string>();
+  const rows = await ctx.db
+    .select({ id: agents.id, name: agents.name, archivedAt: agents.archivedAt, deletedAt: agents.deletedAt })
+    .from(agents)
+    .where(and(eq(agents.orgId, ctx.orgId), inArray(agents.id, [...ids])));
+  return new Map(
+    rows
+      .filter((a) => a.deletedAt === null)
+      .map((a) => [a.id, a.archivedAt ? `${a.name} (archived: nothing updates it)` : a.name]),
+  );
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Its data as JSON for the agent, cut where it would crowd the run's context. */
+const DATA_SHOWN_MAX = 4000;
+
 /** The brief of a background run's trigger, when the run is a routine's (`meta.routineBrief`). */
 async function briefOf(ctx: ToolContext) {
   if (!ctx.background) return null;
@@ -243,7 +277,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
   const listDashboards: ToolDefinition = {
     name: "list_dashboards",
     description:
-      "List the dashboards (in Portuguese, painéis) the person you work for can add widgets to, and their Home, with who sees each one and its widgets. Use it before create_widget when they name a dashboard, or to answer what's on them. Read only.",
+      "List the dashboards (in Portuguese, painéis) the person you work for can add widgets to, and their Home, with who sees each one and its widgets (each widget's id, which agent keeps it and whether it fails). Use it before create_widget when they name a dashboard, to answer what's on them, or to find a widget for read_widget, edit_widget or refresh_widget. Read only.",
     scope: "",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async execute(_input, ctx) {
@@ -265,7 +299,9 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           ? []
           : await ctx.db
               .select({
+                id: dashboardWidgets.id,
                 dashboardId: dashboardWidgets.dashboardId,
+                agentId: dashboardWidgets.agentId,
                 title: dashboardWidgets.title,
                 schedule: dashboardWidgets.schedule,
                 status: dashboardWidgets.status,
@@ -282,6 +318,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
                 ),
               )
               .orderBy(asc(dashboardWidgets.position));
+      const agentNames = await agentWords(ctx, [...new Set(widgets.map((w) => w.agentId))]);
       const lines: string[] = [];
       for (const b of editable) {
         const own = widgets.filter((w) => w.dashboardId === b.id);
@@ -295,7 +332,9 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         const pending = b.proposal ? `; waiting on ${person.name} to publish it wider` : "";
         const each = own.map((w) => {
           const when = SCHEDULE_WORDS[w.schedule as WidgetSchedule] ?? w.schedule;
-          return `${w.title} (${when}${w.status === "failed" ? failingWords(w) : ""})`;
+          const by =
+            w.agentId === ctx.agentId ? "yours" : `by ${agentNames.get(w.agentId) ?? "an agent no longer here"}`;
+          return `${w.id} «${w.title}» (${by}, ${when}${w.status === "failed" ? failingWords(w) : ""})`;
         });
         const list = own.length === 0 ? "no widgets yet" : `${own.length} widgets: ${each.join("; ")}`;
         lines.push(`${b.id} — ${name}: seen by ${who}${editors}${pending}; ${list}`);
@@ -385,7 +424,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
 
   const createWidget: ToolDefinition = {
     name: "create_widget",
-    description: `Add a widget: one number, goal, chart, list or short summary that you keep up to date on a dashboard (or the person's Home), redone in place on a schedule by your own background run, which posts nothing in the chat. Use it when someone asks to "keep this updated", "pin this chart", "put it on my Home", "add to the dashboard", "acompanhar", "fixar", or for a number they want to look at every day. \`prompt\` is what to show, in their words (it is your instructions on every update). \`schedule\`: half (every 30 min, the most often), hour, day (08:00), week (Monday 08:00) or manual (only when asked). \`alert\`: a condition in their words ("drops 20% below yesterday"; "" = when something is off) when they want to hear it: you judge it on each update and it goes to their Waiting on you, never the chat. Give \`data\` when you already have the numbers (it shows at once), else your first update builds it soon. Without \`dashboard_id\` it goes on their Home.`,
+    description: `Add a widget: one number, a few numbers side by side, a goal, a chart, a ranking, days, services' health, a funnel, parts of a whole, a list or a short summary that you keep up to date on a dashboard (or the person's Home), redone in place on a schedule by your own background run, which posts nothing in the chat. Use it when someone asks to "keep this updated", "pin this chart", "put it on my Home", "add to the dashboard", "acompanhar", "fixar", or for a number they want to look at every day. \`prompt\` is what to show, in their words (it is your instructions on every update). \`schedule\`: half (every 30 min, the most often), hour, day (08:00), week (Monday 08:00) or manual (only when asked). \`alert\`: a condition in their words ("drops 20% below yesterday"; "" = when something is off) when they want to hear it: you judge it on each update and it goes to their Waiting on you, never the chat. Give \`data\` when you already have the numbers (it shows at once), else your first update builds it soon. Without \`dashboard_id\` it goes on their Home.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -405,7 +444,11 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         },
         schedule: { type: "string", enum: [...WIDGET_SCHEDULES] },
         alert: { type: "string", maxLength: WIDGET_ALERT_CONDITION_MAX },
-        size: { type: "string", enum: [...WIDGET_SIZES], description: "s (1×1), m (2×1) or l (2×2)" },
+        size: {
+          type: "string",
+          enum: [...WIDGET_SIZES],
+          description: `Width x height in the board's cells (4x3: 4 wide, 3 rows tall). 2 wide is a quarter of the board, 4 half of it, 8 all of it; 2 to 4 rows tall. Default by kind: 2x2 for a kpi or goal, 4x3 for ${TALL_KINDS.join(", ")}, 4x2 for the rest`,
+        },
         data: dataSchema,
         sources: { type: "array", items: { type: "string", maxLength: 80 }, maxItems: 12 },
       },
@@ -435,7 +478,13 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         const schedule: WidgetSchedule = isWidgetSchedule(input.schedule) ? input.schedule : "manual";
         let spec: WidgetSpec | null = null;
         if (input.data !== undefined) {
-          const check = validateWidgetSpec(input.data);
+          // The note is one line of the card's foot: its width (the size asked, else the kind's) sets how long.
+          const dataKind =
+            input.data && typeof input.data === "object" ? (input.data as { kind?: unknown }).kind : null;
+          const size = isWidgetSize(input.size)
+            ? input.size
+            : defaultSize(format !== "auto" ? format : isWidgetKind(dataKind) ? dataKind : null);
+          const check = validateWidgetSpec(input.data, { noteMax: noteLimitFor(sizeToLayout(size).w) });
           if (!check.ok) {
             return refusal(`The data isn't a widget's: ${check.error} Fix it and call create_widget again.`);
           }
@@ -573,13 +622,14 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
   const updateWidget: ToolDefinition = {
     name: UPDATE_WIDGET_TOOL,
     description:
-      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence of at most 140 characters; a bars or line chart's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` with why, in the person's words, instead of `data`. Call it once; nothing goes to any chat.",
+      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence on one line, as long as this run's instructions allow for the widget's width; a chart's or ranking's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` with why, in the person's words, instead of `data`. Call it once; nothing goes to any chat.",
     scope: "",
     inputSchema: {
       type: "object",
       properties: {
         data: { ...dataSchema, description: "The widget's new data (see this run's instructions)" },
         summary: { type: "string", maxLength: 280 },
+        recipe: recipeSchema,
         sources: { type: "array", items: { type: "string", maxLength: 80 }, maxItems: 12 },
         title: { type: "string", minLength: 1, maxLength: WIDGET_AGENT_TITLE_MAX },
         prompt: { type: "string", minLength: 1, maxLength: WIDGET_PROMPT_MAX },
@@ -600,7 +650,9 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           widgetId: brief.widget.widgetId,
           routineRunId: brief.routineRunId,
           agentRunId: ctx.runId,
+          replay: ctx.widgetReplay,
           update: {
+            ...(input.recipe ? { recipe: input.recipe as WidgetRecipeRequest } : {}),
             ...(input.data !== undefined && input.failed === undefined ? { spec: input.data as WidgetSpec } : {}),
             summary: str(input.summary),
             ...(input.sources !== undefined ? { sources: strings(input.sources) } : {}),
@@ -635,13 +687,198 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
     },
   };
 
+  /**
+   * The person a widget tool acts as, and the widget as they see it (`getWidget`: "see" on its board). `asked`: only a
+   * run a person asked for (a routine's or unattended run changes no one's widget). A routine's run reads only a
+   * widget on a workspace board or one it keeps, as `list_dashboards` names them.
+   */
+  const widgetFor = async (ctx: ToolContext, input: Record<string, unknown>, asked: boolean) => {
+    const { maker, routine } = await makerOf(ctx);
+    const person = await personOf(ctx, maker);
+    if (!person) return refusal(NOBODY);
+    if (asked && !maker.personId) {
+      return refusal(
+        "Only when a person asks you in a conversation: a routine's or background run changes no one's widget.",
+      );
+    }
+    const id = str(input.widget_id).trim();
+    const missing = refusal(`No widget ${id} that ${person.name} sees: use list_dashboards for the ids.`);
+    if (!UUID_RE.test(id)) return missing;
+    try {
+      const widget = await getWidget(depsOf(ctx), person.userId, ctx.orgId, id);
+      if (widget.draft) return missing;
+      if (routine && widget.agentId !== ctx.agentId) {
+        const board = await boardById(ctx, widget.dashboardId);
+        if (board?.audience !== "workspace") return missing;
+      }
+      return { person, widget };
+    } catch (error) {
+      if (error instanceof NotFoundError || error instanceof ForbiddenError) return missing;
+      throw error;
+    }
+  };
+
+  /** A widget in words for the agent: what read_widget answers, and what edit_widget leaves. */
+  const widgetText = async (
+    ctx: ToolContext,
+    w: Awaited<ReturnType<typeof getWidget>>,
+    person: Person,
+    full: boolean,
+  ) => {
+    const names = await agentWords(ctx, [w.agentId]);
+    const keeper = w.agentId === ctx.agentId ? "you" : (names.get(w.agentId) ?? "an agent no longer here");
+    const where = w.dashboard.kind === "home" ? `${person.name}'s Home` : `the dashboard «${w.dashboard.title}»`;
+    const state =
+      w.status === "failed"
+        ? `failing${failingWords({ failureCode: w.failure?.code ?? null, failureDetail: w.failure?.detail ?? null }).replace(/^, failing/, "")}`
+        : w.status;
+    const lines = [
+      `Widget ${w.id} «${w.title}» on ${where}, kept by ${keeper}.`,
+      `Updated ${SCHEDULE_WORDS[w.schedule] ?? w.schedule}${w.refreshedAt ? `; last updated ${w.refreshedAt}` : "; never built yet"}${w.nextRunAt ? `; next ${w.nextRunAt}` : ""}.`,
+      `State: ${state}. Kind: ${w.format === "auto" ? `auto${w.kind ? ` (now ${w.kind})` : ""}` : w.format}.`,
+      `Alert: ${w.alert.enabled ? w.alert.condition.trim() || "when something is off" : "off"}.`,
+      `Instructions (its prompt): «${w.prompt}»`,
+    ];
+    if (w.sources.length > 0) lines.push(`Sources: ${w.sources.join(", ")}.`);
+    if (full) {
+      if (w.spec) {
+        const data = JSON.stringify(w.spec);
+        lines.push(`Data now: ${data.length > DATA_SHOWN_MAX ? `${data.slice(0, DATA_SHOWN_MAX)}… (cut)` : data}`);
+      }
+      const recent = w.history.slice(0, 5).filter((h) => h.summary);
+      if (recent.length > 0) lines.push(`Latest updates: ${recent.map((h) => `${h.at}: ${h.summary}`).join("; ")}.`);
+    }
+    if (!w.canEdit) lines.push(`${person.name} only sees it: they can't change it, so you can't either.`);
+    return lines.join("\n");
+  };
+
+  const readWidget: ToolDefinition = {
+    name: "read_widget",
+    description:
+      "Read one widget (from list_dashboards) as the person you work for sees it: its instructions (prompt), schedule, alert, which agent keeps it, whether it fails and why, its data now and its latest updates. Use it before changing, rebuilding or taking over a widget, or to answer what one shows. Read only.",
+    scope: "",
+    inputSchema: {
+      type: "object",
+      properties: { widget_id: { type: "string", minLength: 36, maxLength: 36 } },
+      required: ["widget_id"],
+      additionalProperties: false,
+    },
+    async execute(input, ctx) {
+      const found = await widgetFor(ctx, input, false);
+      if ("content" in found) return found;
+      return { content: await widgetText(ctx, found.widget, found.person, true) };
+    },
+  };
+
+  const editWidget: ToolDefinition = {
+    name: "edit_widget",
+    description:
+      'Change a widget when the person you work for asks, on a dashboard they edit: its `title`, its instructions (`prompt`, the whole new text), `schedule`, `alert` (a condition in their words; "" = when something is off; null turns it off). `take_over: true` makes you the agent that keeps it, with its routine (when they ask you to take over widgets another agent kept, or one whose agent was archived): it keeps its id, its place and its history, and it is built again by you. You need the connections its instructions read. Read it first with read_widget.',
+    scope: "",
+    inputSchema: {
+      type: "object",
+      properties: {
+        widget_id: { type: "string", minLength: 36, maxLength: 36 },
+        title: { type: "string", minLength: 1, maxLength: WIDGET_AGENT_TITLE_MAX },
+        prompt: { type: "string", minLength: 1, maxLength: WIDGET_PROMPT_MAX },
+        schedule: { type: "string", enum: [...WIDGET_SCHEDULES] },
+        alert: { type: ["string", "null"], maxLength: WIDGET_ALERT_CONDITION_MAX },
+        take_over: { type: "boolean", description: "Make you the agent that keeps it" },
+      },
+      required: ["widget_id"],
+      additionalProperties: false,
+    },
+    async execute(input, ctx) {
+      const found = await widgetFor(ctx, input, true);
+      if ("content" in found) return found;
+      const { person, widget } = found;
+      if (!widget.canEdit)
+        return refusal(`${person.name} can't change widgets on that dashboard, so you can't either.`);
+      const takeOver = input.take_over === true && widget.agentId !== ctx.agentId;
+      const patch = {
+        ...(str(input.title).trim() ? { title: str(input.title) } : {}),
+        ...(str(input.prompt).trim() ? { prompt: str(input.prompt) } : {}),
+        ...(isWidgetSchedule(input.schedule) ? { schedule: input.schedule } : {}),
+        ...(input.alert === null
+          ? { alert: { enabled: false, condition: widget.alert.condition } }
+          : typeof input.alert === "string"
+            ? { alert: { enabled: true, condition: input.alert } }
+            : {}),
+        ...(takeOver ? { agentId: ctx.agentId } : {}),
+      };
+      if (Object.keys(patch).length === 0) {
+        return refusal(
+          input.take_over === true
+            ? "You already keep it. Give what to change, or use refresh_widget to build it again."
+            : "Give what to change: title, prompt, schedule, alert or take_over.",
+        );
+      }
+      try {
+        await changeWidget(depsOf(ctx), person.userId, ctx.orgId, widget.id, patch);
+        // A new keeper or new instructions build it again now: its card shows them, not what was there.
+        let built = "";
+        if (takeOver || patch.prompt !== undefined || widget.status === "failed") {
+          try {
+            await refreshWidgetNow(depsOf(ctx), person.userId, ctx.orgId, widget.id);
+            built = " It is being built again now, by its update run in the background: don't build it here.";
+          } catch (error) {
+            if (!explained(error)) throw error;
+            built = ` It couldn't be built again now: ${error instanceof Error ? error.message : String(error)}.`;
+          }
+        }
+        const after = await getWidget(depsOf(ctx), person.userId, ctx.orgId, widget.id);
+        return {
+          content: `Done.${built}\n${await widgetText(ctx, after, person, false)}`,
+          data: { widget: { id: widget.id, dashboardId: widget.dashboardId } },
+        };
+      } catch (error) {
+        if (explained(error)) return failed(error);
+        throw error;
+      }
+    },
+  };
+
+  const refreshWidget: ToolDefinition = {
+    name: "refresh_widget",
+    description:
+      "Update a widget now (its Update now), when the person you work for asks, or after it failed and what it needed is fixed. Its own update run builds it in the background: don't build it here or post its numbers in the chat.",
+    scope: "",
+    inputSchema: {
+      type: "object",
+      properties: { widget_id: { type: "string", minLength: 36, maxLength: 36 } },
+      required: ["widget_id"],
+      additionalProperties: false,
+    },
+    async execute(input, ctx) {
+      const found = await widgetFor(ctx, input, true);
+      if ("content" in found) return found;
+      const { person, widget } = found;
+      if (!widget.canEdit)
+        return refusal(`${person.name} can't update widgets on that dashboard, so you can't either.`);
+      try {
+        const view = await refreshWidgetNow(depsOf(ctx), person.userId, ctx.orgId, widget.id);
+        const keeper = view.agentId === ctx.agentId ? "your" : "its agent's";
+        return {
+          content:
+            view.status === "updating" || view.status === "building"
+              ? `It is updating now, in ${keeper} update run in the background.`
+              : `It didn't start: it is ${view.status}${view.failure ? ` (${view.failure.detail ?? view.failure.code})` : ""}.`,
+          data: { widget: { id: view.id, status: view.status } },
+        };
+      } catch (error) {
+        if (explained(error)) return failed(error);
+        throw error;
+      }
+    },
+  };
+
   return {
     name: "dashboards",
     async tools(ctx) {
       // A widget's refresh run speaks only through update_widget (ADR 0135 §5); no other run has it.
       const brief = await briefOf(ctx);
       if (brief?.widget) return [updateWidget];
-      return [listDashboards, createDashboard, createWidget, shareDashboard];
+      return [listDashboards, readWidget, createDashboard, createWidget, editWidget, refreshWidget, shareDashboard];
     },
   };
 }

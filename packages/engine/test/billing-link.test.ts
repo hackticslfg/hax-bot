@@ -14,6 +14,7 @@ import {
   insertMessage,
   MONTH_ACTIONS_MAX,
   mintBillingLink,
+  mintBillingOffer,
   openAgentDm,
   openLinkToken,
   openPersonAgentDm,
@@ -29,6 +30,8 @@ import {
 } from "../src";
 import { openRoutineRoom } from "../src/routine-room";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import offerVector from "./fixtures/billing-offer.v1.json";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 beforeEach(async () => {
@@ -197,6 +200,10 @@ describe("mintBillingLink", () => {
       invite_full: `${org}/members`,
       upload_full: org,
       storage: `${org}/settings/storage`,
+      // The plan view opened from the outside chat: back to that page.
+      surface: "/v",
+      computer_full: org,
+      disk_full: `${org}/settings/storage`,
     });
     const claims = claimsOf((await mint(admin.id, "hold", "https://billing.example.com/")).url);
     expect(claims).toMatchObject({ role: "admin", locale: "en", usage: { members: 2 } });
@@ -272,6 +279,31 @@ describe("mintBillingLink", () => {
     expect((await testStorage(f.storage, f.owner.id, f.org.id, bucket)).ok).toBe(true);
     await saveStorage(f.storage, f.owner.id, f.org.id, { kind: "s3", s3: bucket });
     expect(claimsOf((await mint(f.owner.id)).url).usage.storageBytes).toBeNull();
+  });
+
+  test("usage says what the workspace's Cloud computer holds on its disk, as its runner measured it; none before", async () => {
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBeUndefined();
+    const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Cloud" });
+    const load = {
+      loadAvg: 0,
+      loadPeak: 0,
+      memoryAvg: 0,
+      memoryPeak: 0,
+      hours: 1,
+      diskFreeGb: 150,
+      diskUse: 2 / 7,
+      at: "",
+    };
+    await f.db.update(schema.machines).set({ load }).where(eq(schema.machines.id, paired.machineId));
+    // A computer the workspace paired is no Cloud computer: it counts against nothing.
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBeUndefined();
+    await f.db.update(schema.machines).set({ kind: "managed" }).where(eq(schema.machines.id, paired.machineId));
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBe(60 * 1024 ** 3);
+    await f.db
+      .update(schema.machines)
+      .set({ load: { ...load, diskGb: 210 } })
+      .where(eq(schema.machines.id, paired.machineId));
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBe(60 * 1024 ** 3);
   });
 
   test("usage counts what people can read, live: messages, named channels, Drive files, wiki pages, tasks", async () => {
@@ -664,5 +696,40 @@ describe("mintBillingLink", () => {
     expect(claimsOf((await mint(f.owner.id, "hold")).url).from).toBe("hold");
     await setOrgStanding({ db: f.db }, f.org.id, { state: "suspended", reason: "abuse", notice: "shown" });
     await expect(mint(f.owner.id)).rejects.toMatchObject({ code: "org.suspended" });
+  });
+});
+
+describe("mintBillingOffer", () => {
+  const offer = (userId: string) =>
+    mintBillingOffer(f.db, {
+      secret: SECRET,
+      baseUrl: "https://billing.example.com/",
+      userId,
+      orgId: f.org.id,
+      now: NOW,
+    });
+
+  // The billing service tests the same file: these claims, key and nonce give these bytes on both sides.
+  test("the shared vector, byte for byte", () => {
+    const { secret, nonce, claims, token } = offerVector;
+    expect(sealLinkToken(secret, claims, Buffer.from(nonce, "hex"))).toBe(token);
+    expect(openLinkToken(secret, token)).toEqual(claims);
+  });
+
+  test("the workspace and the person, for 5 minutes, under an audience no link has; members and strangers never", async () => {
+    const { url, expiresAt } = await offer(f.owner.id);
+    expect(url.startsWith("https://billing.example.com/offer.json?t=v2.")).toBe(true);
+    expect(openLinkToken(SECRET, new URL(url).searchParams.get("t") ?? "")).toEqual({
+      aud: "agentes-billing-offer",
+      iat: NOW.getTime() / 1000,
+      exp: NOW.getTime() / 1000 + 300,
+      orgId: f.org.id,
+      userId: f.owner.id,
+    });
+    expect(expiresAt).toEqual(new Date(NOW.getTime() + 300_000));
+    const member = await addMember(f.db, f.org.id, "member");
+    await expect(offer(member.id)).rejects.toMatchObject({ code: "forbidden" });
+    const stranger = await addUser(f.db, "eve");
+    await expect(offer(stranger.id)).rejects.toMatchObject({ code: "forbidden" });
   });
 });

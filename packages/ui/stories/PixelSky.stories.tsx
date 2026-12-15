@@ -1,0 +1,32 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { glowOptions, PixelSky } from "../src/components/PixelSky";
+
+// The sky fills its parent, which must be positioned and clip it.
+const box = { position: "relative", width: 320, height: 200, overflow: "hidden" } as const;
+
+const meta = {
+  title: "Kit/Art/PixelSky",
+  component: PixelSky,
+  parameters: { layout: "centered" },
+  args: { options: glowOptions("sky") },
+  render: (args) => (
+    <div style={box}>
+      <PixelSky {...args} />
+    </div>
+  ),
+} satisfies Meta<typeof PixelSky>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+export const Violet: Story = { args: { options: () => glowOptions("violet") } };
+export const SeeThrough: Story = { name: "See-through (bare)", args: { options: glowOptions("amber", "--bg", true) } };
+export const Narrow: Story = {
+  args: { options: glowOptions("green") },
+  render: (args) => (
+    <div style={{ ...box, width: 96 }}>
+      <PixelSky {...args} />
+    </div>
+  ),
+};

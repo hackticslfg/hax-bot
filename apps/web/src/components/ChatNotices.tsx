@@ -1,12 +1,10 @@
 import type { Agent, Message } from "@agenteschat/client";
-import { keys, useSurfaceLinks } from "@agenteschat/client";
+import { useSurfaceLinks } from "@agenteschat/client";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { seesDetails } from "@agenteschat/client/lib/audience";
-import { handOffOf, pairItemOf } from "@agenteschat/client/lib/consult-group";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames } from "@agenteschat/client/lib/format";
 import {
-  consultationOfNotice,
   joinLineOf,
   type NoticeView,
   noticeOf,
@@ -18,22 +16,26 @@ import {
 } from "@agenteschat/client/lib/notices";
 import type { RoutineReply } from "@agenteschat/client/lib/routines";
 import { surfaceViaName } from "@agenteschat/client/lib/surface-links";
+import { talkNoticeOf } from "@agenteschat/client/lib/talk-line";
 import type { AppVia, SurfaceVia } from "@agenteschat/client/lib/via";
 import { stopsMovedOn } from "@agenteschat/client/lib/work";
 import {
   AgentSticker,
+  Button,
   cx,
   EventPill,
   EventPillAction,
   EventPillMore,
   Icon,
   type IconName,
+  MessageLookContext,
+  MessageVia,
   PixelStop,
   ProviderLogo,
+  useMorph,
   WAVE_SECONDS,
 } from "@agenteschat/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { MessageBody } from "@/chat/MessageBody";
@@ -43,7 +45,6 @@ import { ConsultPairRow } from "@/components/ConsultGroup";
 import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { SurfaceMark } from "@/components/SurfaceLink";
-import { SayWhy } from "@/components/tasks/TaskBits";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
@@ -57,64 +58,102 @@ const NOTICE_ICON: Record<string, IconName> = {
   wake_skipped: "alert",
 };
 
-/**
- * One event pill (`EventPill`) with its text on demand ("Ver"): an automatic event of the conversation, not a voice.
- */
-function EventLine({
-  message,
-  mark,
-  label,
-  detail,
-  labels,
-  action,
-}: {
-  message: Message;
-  /** Its icon, or the service's own logo (GitHub's). */
-  mark: ReactNode;
-  label: ReactNode;
-  /** What "Ver" opens (`noticeView`): never the words written for the agent. */
-  detail: NoticeView["detail"];
-  labels: { show: string; hide: string };
-  /** What a person can still do about it ("Pedir resposta" on GitHub): an `EventPillAction`. */
-  action?: ReactNode;
-}) {
+/** A conversation event, with its details on demand. */
+function EventLine({ message, kind, view }: { message: Message; kind: string; view: NoticeView }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const [open, setOpen] = useState(false);
+  const github = kind === "github_event" || kind === "github_check";
+  const mark = github ? <ProviderLogo id="github" size="xs" /> : <Icon name={NOTICE_ICON[kind] ?? "info"} size={14} />;
+  const label = t(view.key as "chat.notice.other", view.values as { name: string });
+  const time = formatTime(i18n.language, message.createdAt);
+  const { detail, answer } = view;
   const text = detail
     ? "content" in detail
       ? detail.content
       : t(detail.words.key as "chat.notice.wakeSkippedAudience", detail.words.values as { name: string })
     : "";
+  const toggle = () => setOpen((o) => !o);
+  const toggleLabel = open ? t("chat.notice.hide") : t("chat.notice.show");
+  const below =
+    open && text ? (
+      <div className="cn-line__body">
+        <MessageBody body={text} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
+      </div>
+    ) : null;
+  if (github && (text || answer)) {
+    return (
+      <GitHubEventCard message={message} mark={mark} label={label} time={time}>
+        {below}
+        <div className="cn-github__actions">
+          {text && (
+            <Button className="cn-github__action" size="sm" variant="well" wrap aria-expanded={open} onClick={toggle}>
+              {toggleLabel}
+              <Icon name="chevronRight" className="cn-github__chevron" />
+            </Button>
+          )}
+          {answer && <AnswerGitHub messageId={message.id} />}
+        </div>
+      </GitHubEventCard>
+    );
+  }
   return (
     <EventPill
       className="cn-pill"
       data-message-id={message.id}
       mark={mark}
-      time={formatTime(i18n.language, message.createdAt)}
+      time={time}
       actions={
-        action || text ? (
-          <>
-            {action}
-            {text && (
-              <EventPillMore open={open} onClick={() => setOpen((o) => !o)}>
-                {open ? labels.hide : labels.show}
-              </EventPillMore>
-            )}
-          </>
+        text ? (
+          <EventPillMore open={open} onClick={toggle}>
+            {toggleLabel}
+          </EventPillMore>
         ) : undefined
       }
-      below={
-        open && text ? (
-          <div className="cn-line__body">
-            <MessageBody body={text} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
-          </div>
-        ) : undefined
-      }
+      below={below}
     >
       {label}
     </EventPill>
+  );
+}
+
+/** The GitHub summary, expanded comment and its controls stay together. Compact keeps its clock and mark columns. */
+function GitHubEventCard({
+  message,
+  mark,
+  label,
+  time,
+  children,
+}: {
+  message: Message;
+  mark: ReactNode;
+  label: string;
+  time: string;
+  children: ReactNode;
+}) {
+  const compact = useContext(MessageLookContext)?.style === "compact";
+  const card = useRef<HTMLDivElement>(null);
+  useMorph(card);
+  return (
+    <div className="cn-pill cn-pill--github" data-message-id={message.id}>
+      <div className="cn-github" ref={card}>
+        {compact ? (
+          <EventPill className="cn-github__compact ac-eventpill--start" mark={mark} time={time}>
+            {label}
+          </EventPill>
+        ) : (
+          <div className="cn-github__main">
+            <span className="cn-github__mark ac-iconline">{mark}</span>
+            <time className="cn-github__time" dateTime={message.createdAt}>
+              {time}
+            </time>
+            {label}
+          </div>
+        )}
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -137,54 +176,26 @@ export function UnshownLine({ part = false }: { part?: boolean }) {
  * The agent's own reply (if it has something to say) follows as a normal message.
  */
 export function NoticeLine({ message }: { message: Message }) {
-  const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const notice = noticeOf(message.meta);
   if (!notice) return null;
   if (notice.kind === "joined" || notice.kind === "left") return <JoinLine message={message} />;
-  // A person stopped one of the agent's tasks (ADR 0128): its pill, with "Add a reason" for who stopped it. The
-  // conversation hides it while the stopped reply is here: the reply's own pill says it (`Timeline`).
+  // A person stopped one of the agent's tasks (ADR 0128): its pill. The conversation hides it while the stopped reply is
+  // here: the reply's own pill says it (`Timeline`).
   const stopped = stoppedNoticeOf(message.meta);
   if (stopped) return <StoppedLine message={message} notice={stopped} />;
-  // Another agent's request in this agent's DM: its pair row, opening the exchange.
-  const handed = handOffOf(message.meta);
-  if (handed)
-    return (
-      <div data-message-id={message.id}>
-        <ConsultPairRow askerId={handed.askerId} items={[handed.item]} handed askedIn={handed.askedIn} />
-      </div>
-    );
-  // Another agent's answer with its consultation, its reply not here: the same pair row a reply has (who asked
-  // whom), never the text written for the asking agent; a click opens what they said.
-  const consulted = consultationOfNotice(message.meta);
-  if (consulted)
-    return (
-      <div data-message-id={message.id}>
-        <ConsultPairRow askerId={consulted.askerId} items={[pairItemOf(consulted.consultation)]} />
-      </div>
-    );
+  // Another agent's request in this agent's DM, or another agent's answer with its question, its reply not here: the
+  // one talk line ("Theo ⇄ Atlas"), never the text written for the agents; a click opens what they said.
+  const talk = talkNoticeOf(message.meta);
+  if (talk)
+    return <ConsultPairRow askerId={talk.askerId} items={[talk.item]} handed={talk.handed} messageId={message.id} />;
   const view = noticeView(message, {
     author: dir.authorName(message.author, message.meta),
     agentByHandle: (handle) => dir.agentByHandle.get(handle.toLowerCase())?.name ?? null,
   });
   if (!view) return null;
-  return (
-    <EventLine
-      message={message}
-      mark={
-        notice.kind === "github_event" || notice.kind === "github_check" ? (
-          <ProviderLogo id="github" size="xs" />
-        ) : (
-          <Icon name={NOTICE_ICON[notice.kind] ?? "info"} size={14} />
-        )
-      }
-      label={t(view.key as "chat.notice.other", view.values as { name: string })}
-      detail={view.detail}
-      labels={{ show: t("chat.notice.show"), hide: t("chat.notice.hide") }}
-      action={view.answer ? <AnswerGitHub messageId={message.id} /> : undefined}
-    />
-  );
+  return <EventLine message={message} kind={notice.kind} view={view} />;
 }
 
 /** How long after a join its line still arrives with the newcomer waving. */
@@ -272,7 +283,7 @@ export function SpilledLine({ text }: { text: string }) {
 
 /** Who stopped a task, as its pill says it: the notice when there is one, else what the stopped reply knows. */
 export interface StopWho {
-  /** The notice the agent got (ADR 0128): who, their name, the reason, and "Dizer o motivo" for who stopped it. */
+  /** The notice the agent got (ADR 0128): who, their name and the reason given with the stop. */
   notice?: StoppedNotice | null;
   /** When the notice came. */
   at?: string;
@@ -284,75 +295,44 @@ export interface StopWho {
 
 /**
  * A stopped task as one pill: "You stopped Ada" only for who stopped it, "Ana stopped Ada" for anyone else, "Lodi
- * stopped Ada" when the right hand did at someone's word (with the reason once said), its time, and its actions:
- * Continuar (`cont`, where the task can pick up again) and, for who stopped it (or asked for it) while it has no
- * reason, "Add a reason" opening a field under it; the agent reads the reason on its next turn. `fallback`: its words
- * when no person stopped it (the step limit, stuck, its cause). Under the stopped reply when it is here
- * (`run-canceled`), else in the notice's place.
+ * stopped Ada" when the right hand did at someone's word (with the reason given with the stop), its time, and
+ * Continuar (`cont`, where the task can pick up again). `fallback`: its words when no person stopped it (the step
+ * limit, stuck, its cause). Under the stopped reply when it is here (`run-canceled`), else in the notice's place.
  */
 export function StopPill({
   agent,
   who,
   fallback,
   cont,
-  channelId,
   className,
+  messageId,
 }: {
   agent: string;
   who: StopWho;
   fallback?: string | null;
   cont?: ReactNode;
-  channelId: string;
   className?: string;
+  messageId?: string;
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const qc = useQueryClient();
-  const [asking, setAsking] = useState(false);
-  // Shown at once; the notice's own copy follows when the conversation hears of it.
-  const [sent, setSent] = useState<string | null>(null);
   const notice = who.notice ?? null;
   const byUserId = notice?.byUserId || who.byUserId || null;
   const stopper = stopperOf({ byUserId, byAgentId: notice?.byAgentId || who.byAgentId }, me.user.id);
-  const reason = notice?.reason ?? sent;
+  const reason = notice?.reason;
   const sentence =
     stopLine(t, agent, stopper, {
       agent: (id) => notice?.byAgentName || dir.anyAgent(id)?.name,
       person: (id) => notice?.byName || dir.memberById.get(id)?.name,
     }) ?? (byUserId || !fallback ? t("run.stopped") : fallback);
-  // The person it was stopped for says why, also when the right hand did it at their word.
-  const sayWhy = Boolean(notice) && byUserId === me.user.id && !reason && !asking;
   return (
     <EventPill
       className={cx("cn-pill", className)}
+      data-message-id={messageId}
       mark={<PixelStop size={12} dim />}
       time={who.at ? formatTime(i18n.language, who.at) : undefined}
-      actions={
-        cont || sayWhy ? (
-          <>
-            {cont}
-            {sayWhy && (
-              <EventPillAction onClick={() => setAsking(true)}>{t("taskManager.stopped.sayWhy")}</EventPillAction>
-            )}
-          </>
-        ) : undefined
-      }
-      below={
-        notice && asking && !reason ? (
-          <SayWhy
-            runId={notice.runId}
-            className="cn-stopped__why"
-            autoFocus
-            onCancel={() => setAsking(false)}
-            onSent={(why) => {
-              setSent(why);
-              setAsking(false);
-              void qc.invalidateQueries({ queryKey: keys.messages(org.id, channelId) });
-            }}
-          />
-        ) : undefined
-      }
+      actions={cont}
     >
       {sentence}
       {reason && ` · ${t("taskManager.stopped.reason", { reason })}`}
@@ -420,14 +400,7 @@ function StoppedLine({ message, notice }: { message: Message; notice: StoppedNot
   const agent =
     message.author.type === "agent" ? dir.authorName(message.author, message.meta) : t("channel.unknownAgent");
   return (
-    <div data-message-id={message.id}>
-      <StopPill
-        agent={agent}
-        who={{ notice, at: message.createdAt }}
-        channelId={message.channelId}
-        className="cn-stopped"
-      />
-    </div>
+    <StopPill agent={agent} who={{ notice, at: message.createdAt }} className="cn-stopped" messageId={message.id} />
   );
 }
 
@@ -442,8 +415,11 @@ function AnswerGitHub({ messageId }: { messageId: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   return (
-    <EventPillAction
-      disabled={busy}
+    <Button
+      className="cn-github__action"
+      size="sm"
+      wrap
+      loading={busy}
       onClick={() => {
         setBusy(true);
         void api.chat
@@ -453,16 +429,17 @@ function AnswerGitHub({ messageId }: { messageId: string }) {
       }}
     >
       {t("chat.notice.github.ask")}
-    </EventPillAction>
+    </Button>
   );
 }
 
 /**
- * The routine an agent's message answers (ADR 0053 §7): a small tag next to its name, "Rotina «X»",
- * that opens the routine's details in place (`DetailsLink`); with the report it answers loaded here, "Ver relatório" unfolds it
- * (the report's own line is folded into this message).
+ * The routine an agent's message answers (ADR 0053 §7), on its name's line as a done reply's work is (ADR 0273,
+ * addendum of 2026-12-14, second round): the routine's name after its mark, quiet, opening the routine's details in
+ * place (`DetailsLink`); with the report it answers loaded here, "Ver relatório" after it unfolds that report (the
+ * report's own line is folded into this message).
  */
-export function RoutineTag({
+export function RoutineVia({
   routine,
   report,
   open,
@@ -481,14 +458,53 @@ export function RoutineTag({
         className="msg-reminder msg-reminder--link"
         title={t("channel.routineTagTip")}
       >
-        <Icon name="routines" size={14} />
-        {t("channel.routineTag", { name: routine.name })}
+        <span className="ac-iconline">
+          <Icon name="routines" size={14} />
+          <span>{routine.name}</span>
+        </span>
       </DetailsLink>
       {report && (
-        <button type="button" className="cn-line__toggle cn-report__toggle" aria-expanded={open} onClick={onToggle}>
+        <Button
+          variant="bare"
+          className="msg-reminder msg-reminder--link msg-reminder--then"
+          aria-expanded={open}
+          onClick={onToggle}
+        >
           {open ? t("channel.routineReportHide") : t("channel.routineReport")}
-        </button>
+        </Button>
       )}
+    </>
+  );
+}
+
+/**
+ * A reminder, on its name's line as a routine is: "Lembrete", opening the routine behind it in place when it has one,
+ * then whom it is for (`forName` null: the viewer). Its words lose the mentions they open with: this says it.
+ */
+export function ReminderVia({ routineId, forName }: { routineId: string | null; forName: string | null }) {
+  const { t } = useTranslation();
+  const words = (
+    <>
+      <Icon name="bell" size={14} />
+      {t("channel.reminder")}
+    </>
+  );
+  return (
+    <>
+      {routineId ? (
+        <DetailsLink
+          item={{ kind: "routine", id: routineId }}
+          className="msg-reminder msg-reminder--link"
+          title={t("channel.reminderTip")}
+        >
+          {words}
+        </DetailsLink>
+      ) : (
+        <span className="msg-reminder">{words}</span>
+      )}
+      <span className="msg-reminder msg-reminder--then">
+        {forName ? t("channel.reminderFor", { name: forName }) : t("channel.reminderForYou")}
+      </span>
     </>
   );
 }
@@ -501,7 +517,9 @@ export function AppAuthorTags({ name, sender }: { name: string; sender: string |
   const { t } = useTranslation();
   return (
     <>
-      <span title={t("integrations.appTip", { name })}>{name}</span>
+      <span className="ac-msg__name" title={t("integrations.appTip", { name })}>
+        {name}
+      </span>
       <span className="msg-reminder">{t("integrations.badge")}</span>
       {sender && (
         <span className="msg-reminder" title={t("integrations.senderTip", { sender, name })}>
@@ -512,35 +530,50 @@ export function AppAuthorTags({ name, sender }: { name: string; sender: string |
   );
 }
 
-/** A person's message sent through a connected AI app (ADR 0119): "via Claude", with the app's mark when known. */
-export function AppViaTag({ via, person }: { via: AppVia; person: string }) {
+/**
+ * A person's message sent through a connected AI app (ADR 0119): "via Claude", with the app's mark when known. A quiet
+ * line beside the message's time (`Message`'s `mark`) in every look, who sent it through what on hover or a tap.
+ */
+export function AppViaMark({ via, person }: { via: AppVia; person: string }) {
   const { t } = useTranslation();
   const mark = via.brand ? APP_BRANDS[via.brand] : undefined;
   return (
-    <span className="msg-reminder msg-via" title={t("apps.viaTip", { person, name: via.name })}>
-      {mark ? <ProviderLogo id={mark} size="xs" /> : <Icon name="link" size={14} />}
-      {t("apps.via", { name: via.name })}
+    <MessageVia
+      glyph={mark ? <ProviderLogo id={mark} size="xs" /> : <Icon name="link" size={14} />}
+      label={t("apps.via", { name: via.name })}
+      tip={t("apps.viaTip", { person, name: via.name })}
+    />
+  );
+}
+
+/**
+ * An agent's message sent here for a person from another conversation: "on behalf of Ana", so the reader never takes
+ * it for the agent's own words to them.
+ */
+export function AskedByTag({ person, agent, mine }: { person: string; agent: string; mine: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span className="msg-reminder msg-via" title={t("chat.notice.askedByTip", { person, agent })}>
+      <Icon name="person" size={14} />
+      {mine ? t("chat.notice.askedByYou") : t("chat.notice.askedBy", { person })}
     </span>
   );
 }
 
 /**
- * A person's message written on the outside chat surface (ADR 0187): a glyph before the message's time (`Message`'s
- * `mark`), named "via <surface>", or "forwarded via" for someone else's words they passed on.
+ * A person's message written on the outside chat surface (ADR 0187): as `AppViaMark`, "via <surface>", or
+ * "forwarded via" for someone else's words they passed on.
  */
 export function SurfaceViaMark({ via, person }: { via: SurfaceVia; person: string }) {
   const { t, i18n } = useTranslation();
   const surface = surfaceViaName(via.surface, useSurfaceLinks().data?.surface?.name, i18n.language);
   const kind = via.forwarded ? "forwarded" : "via";
   return (
-    <span
-      className="msg-via"
-      role="img"
-      aria-label={t(`surface.${kind}`, { surface })}
-      title={t(`surface.${kind}Tip`, { person, surface })}
-    >
-      {via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark name={via.surface} size={14} />}
-    </span>
+    <MessageVia
+      glyph={via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark name={via.surface} size={14} />}
+      label={t(`surface.${kind}`, { surface })}
+      tip={t(`surface.${kind}Tip`, { person, surface })}
+    />
   );
 }
 
@@ -549,7 +582,7 @@ export function RoutineReport({ text }: { text: string }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (
-    <div className="cn-report">
+    <div className="cn-report ac-msgcard">
       <MessageBody body={text} resolveMention={dir.mentionName} mentionTone={dir.mentionTone} />
     </div>
   );

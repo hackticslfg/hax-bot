@@ -3,6 +3,7 @@
  * ones in view (a picker full of them, or a long conversation, costs what is visible). With reduced motion the loop
  * stands still: each sticker is drawn once, at its still frame, and again when what it shows changes.
  */
+import { outOfSight } from "../sight";
 import { drawSticker, STICKER_STILL_T, type StickerLook, type StickerMood } from "./stickers";
 
 export interface LiveSticker {
@@ -67,7 +68,7 @@ export function drawLiveSticker(sticker: LiveSticker, t: number) {
 
 function tick(time: number) {
   raf = 0;
-  if (time - last >= FRAME_MS) {
+  if (time - last >= FRAME_MS && !outOfSight()) {
     last = time;
     const t = time / 1000;
     for (const s of stickers) if (visible.has(s.canvas)) drawLiveSticker(s, t);

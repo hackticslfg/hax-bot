@@ -27,10 +27,11 @@ import {
   skyField,
   statesUniform,
   sweepField,
+  teamField,
   trackField,
   webToneIndex,
 } from "../src/sky/math";
-import { EFFORT_SHADER, shaderSource } from "../src/sky/shaders";
+import { shaderSource } from "../src/sky/shaders";
 
 describe("Bayer thresholds", () => {
   test("the shader's formula equals the web's table for every cell", () => {
@@ -61,6 +62,9 @@ function compare(field: Field, width: number, height: number, pixel: number, ton
 describe("the shader picks the same tone as the web", () => {
   test("sky", () => {
     expect(compare(skyField, 390, 260, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
+  });
+  test("the sign-in's sky", () => {
+    expect(compare(teamField(0.9, 880), 390, 880, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
   });
   test("fuse", () => {
     for (const rem of [0, 0.3, 0.7, 1]) compare(fuseField(rem), 300, 6, 2, 7, [0, 0.5, 2]);
@@ -102,6 +106,7 @@ describe("palettes", () => {
 test("every shader declares the uniforms the component passes", () => {
   for (const kind of [
     "sky",
+    "team",
     "computer",
     "fuse",
     "bar",
@@ -112,6 +117,7 @@ test("every shader declares the uniforms the component passes", () => {
     "workspace",
     "forming",
     "card",
+    "ask",
   ] as const) {
     const src = shaderSource(kind);
     for (const u of ["size", "px", "t", "last", "fade", "clear", "pal"])
@@ -120,12 +126,11 @@ test("every shader declares the uniforms the component passes", () => {
     expect(src).toContain("float field(");
   }
   expect(shaderSource("pill")).toContain("uniform float work;");
-  for (const u of ["size", "px", "pos", "steps", "t", "fillTone", "tipTone", "inkTone", "offTone"])
-    expect(EFFORT_SHADER).toMatch(new RegExp(`uniform \\w+ ${u}\\b`));
   expect(shaderSource("fuse")).toContain("uniform float remaining;");
   expect(shaderSource("bar")).toContain("uniform float value;");
   expect(shaderSource("track")).toContain("uniform float states[48];");
   expect(shaderSource("horizon")).toContain("uniform float level;");
+  expect(shaderSource("team")).toContain("uniform float glow;");
   // The workspace sky: its hour and the field's last tone, and clouds or stars drawn over it.
   const ws = shaderSource("workspace");
   expect(ws).toContain("uniform float hour;");
@@ -212,6 +217,8 @@ test("a drawing's uniforms hold while its tones and extras say the same: a paren
   expect(dither).toContain(
     'const { pal, last } = useMemo(() => paletteUniform(tonesKey ? tonesKey.split("|") : []), [tonesKey]);',
   );
-  expect(dither).toContain("[size.width, size.height, pixel, last, fade, fadeTop, clear, pal, extraUniforms],");
+  expect(dither).toContain(
+    "[size.width, size.height, pixel, last, fade, fadeTop, leftFrom, leftTo, clear, pal, extraUniforms],",
+  );
   expect(dither).not.toContain("paletteUniform(tones)");
 });

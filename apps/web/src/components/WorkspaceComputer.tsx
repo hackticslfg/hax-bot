@@ -30,6 +30,7 @@ import {
   Button,
   Card,
   Chip,
+  CloseButton,
   ComputerIcon,
   ComputerPortrait,
   Icon,
@@ -219,7 +220,7 @@ export function SetupWaitLines({ view, reader }: { view: SetupView; reader: Wait
   );
 }
 
-/** "4 CPUs · 8 GB de memória · 100 GB de disco", once the provisioner said. */
+/** "8 CPUs · 16 GB de memória · 200 GB de disco", once the provisioner said. */
 export function SetupFacts({ view }: { view: SetupView }) {
   const { t } = useTranslation();
   if (!view.specs) return null;
@@ -388,13 +389,9 @@ export function ComputerSetupNotice() {
             </Link>
           </Button>
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
+        <CloseButton
+          label={t("computerSetup.notice.hide")}
           className="outage__close"
-          aria-label={t("computerSetup.notice.hide")}
           onClick={() => {
             storage.set(STORAGE_KEYS.setupNoticeHidden, key);
             setHidden(key);

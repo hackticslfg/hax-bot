@@ -138,7 +138,15 @@ function busy() {
       {
         agentId: ADA_ID,
         presence: "busy",
-        status: { by: "self", text: "Revisando o PR #12", kind: null, subject: null, emoji: "🔎", until: null },
+        status: {
+          by: "self",
+          text: "Revisando o PR #12",
+          kind: null,
+          subject: null,
+          emoji: null,
+          icon: "gitPull",
+          until: null,
+        },
         activeAt: ago(0),
       },
       { agentId: ATLAS_ID, presence: "online", status: null, activeAt: ago(3) },
@@ -214,6 +222,60 @@ const section = (name: string) => screen().getByRole("region", { name });
 const rows = (name: string) => within(section(name)).getAllByRole("listitem");
 
 describe("Início", () => {
+  test("the two fixed tiles fold independently, keep their counts, and return for Organize", async () => {
+    const { api, state } = busy();
+    await renderApp(`/org/${ORG_ID}/home`, { api });
+    await settle(6);
+    const waiting = "Esperando você";
+    const working = "Trabalhando agora";
+    for (const name of [waiting, working]) {
+      const tile = within(section(name));
+      await click(tile.getByRole("button", { name, expanded: true }));
+      expect(tile.queryByRole("list")).toBeNull();
+      expect(tile.getByRole("heading").textContent).toContain(name === waiting ? "4" : "1");
+      expect(tile.getByRole("button", { name, expanded: false })).toBeTruthy();
+    }
+    expect(within(section(working)).getByRole("link", { name: "Abrir no gerenciador" })).toBeTruthy();
+    await click(screen().getByRole("button", { name: "Organizar" }));
+    expect(rows(waiting)).toHaveLength(4);
+    expect(rows(working)).toHaveLength(1);
+    await click(screen().getByRole("button", { name: "Pronto" }));
+    await click(within(section(waiting)).getByRole("button", { name: waiting, expanded: false }));
+    expect(rows(waiting)).toHaveLength(4);
+    expect(within(section(working)).queryByRole("list")).toBeNull();
+    expect(state.calls.some((c) => c.method === "dashboards.saveLayout")).toBe(false);
+  });
+
+  test("empty tiles explain what appears here and let me go straight to the composer", async () => {
+    const state = seedState();
+    state.notifications = [];
+    await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
+    await settle(6);
+    expect(section("Esperando você").textContent).toContain("Pedidos de aprovação, perguntas e menções");
+    expect(within(section("Esperando você")).getByRole("link", { name: "Caixa de entrada" }).getAttribute("href")).toBe(
+      `/org/${ORG_ID}/notifications`,
+    );
+    const working = within(section("Trabalhando agora"));
+    expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
+    expect(working.getByText("Quando um agente começar uma tarefa, ela aparece aqui.")).toBeTruthy();
+    await click(working.getByRole("button", { name: "Peça a um agente" }));
+    expect(document.activeElement).toBe(within(section("Peça a um agente")).getByRole("textbox"));
+  });
+
+  test("the empty message waits for an answer and does not invite a member without an agent to send", async () => {
+    const api = backend(seedState({ agents: [] }));
+    const runs = Promise.withResolvers<WorkingRun[]>();
+    api.working = { list: () => runs.promise };
+    await renderApp(`/org/${ORG_ID}/home`, { api });
+    await settle(5);
+    const working = within(section("Trabalhando agora"));
+    expect(working.queryByText("Nenhum agente trabalhando agora")).toBeNull();
+    await act(async () => runs.resolve([]));
+    await settle(4);
+    expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
+    expect(working.queryByRole("button", { name: "Peça a um agente" })).toBeNull();
+  });
+
   test("what waits on me first, then who works, what got done and what comes next", async () => {
     const { api, state } = busy();
     const { router, services } = await renderApp(`/org/${ORG_ID}/home`, { api });
@@ -234,9 +296,10 @@ describe("Início", () => {
     expect(waiting[0]).toContain("Atlas fez uma pergunta");
     expect(waiting[0]).toContain("Qual tom uso no e-mail?");
     expect(waiting[0]).toEndWith("Responder");
-    expect(waiting[1]).toContain("Ada pediu uma aprovação");
+    expect(waiting[1]).toContain("Ada quer fazer um merge");
     expect(waiting[1]).toContain("Publicar o post no LinkedIn");
-    expect(waiting[1]).toContain("para decidir");
+    // When it was asked, never the time left (ADR 0273).
+    expect(waiting[1]).not.toContain("para decidir");
     expect(waiting[1]).toEndWith("Revisar");
     expect(waiting[2]).toContain("Ada espera você numa missão");
     expect(waiting[2]).toContain("Landing nova");
@@ -249,7 +312,9 @@ describe("Início", () => {
     const working = rows("Trabalhando agora");
     expect(working).toHaveLength(1);
     expect(working[0]?.textContent).toContain("Ada");
-    expect(working[0]?.textContent).toContain("🔎 Revisando o PR #12");
+    // Its line after our icon, never an emoji (ADR 0084, addendum of 2026-12-13).
+    expect(working[0]?.textContent).toContain("Revisando o PR #12");
+    expect(working[0]?.querySelector(".home-row__sub .home-row__sub-icon")).not.toBeNull();
     expect(working[0]?.textContent).toContain("#eng · há 3 min");
     expect(
       within(working[0] as HTMLElement)
@@ -276,8 +341,8 @@ describe("Início", () => {
         .getAttribute("href"),
     ).toBe(`/org/${ORG_ID}/routines?open=rt-week`);
 
-    // Everything is set up here: no line back to a checklist, no calm line.
-    expect(document.querySelector(".home-continue")).toBeNull();
+    // Everything is set up here: no way back to a checklist, no calm line.
+    expect(document.querySelector(".home-steps")).toBeNull();
     expect(screen().queryByText("Tudo em dia")).toBeNull();
 
     // A row opens where the inbox would, and reads the item.
@@ -289,18 +354,18 @@ describe("Início", () => {
     expect(state.calls).toContainEqual({ method: "notifications.read", args: [ORG_ID, "n-approval", true] });
   });
 
-  test("while Lodi's first-run checklist has a row left: one line back to it, never a second list (ADR 0155 §6)", async () => {
+  test("while Lodi's first-run checklist has a row left: the greeting's line leads back to it, never a second list (ADR 0155 §6)", async () => {
     const state = withRightHand(seedState({ agents: [] }), { setup: { role: null, done: [] } });
     state.members = state.members.filter((m) => m.userId === "u-walter");
     state.connections = [];
     const { router } = await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
     await settle(6);
+    // The card's three rows (ADR 0162): an AI, apps, people. No line of its own: one title, the greeting's.
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe(
-      "Seu workspace está pronto. Comece por aqui.",
+      "Seu workspace está pronto. Primeiros passos · 1 de 3",
     );
-    // The card's three rows (ADR 0162): an AI, apps, people.
-    const line = document.querySelector(".home-continue") as HTMLElement;
-    expect(line.textContent).toBe("Continue de onde parou · 1 de 3");
+    const line = document.querySelector(".ac-pagehead__meta .home-steps") as HTMLElement;
+    expect(line.textContent).toBe("Primeiros passos · 1 de 3");
     expect(screen().queryByRole("region", { name: "Primeiros passos" })).toBeNull();
     for (const empty of ["Desde a sua última visita", "Próximas rotinas"])
       expect(screen().queryByRole("region", { name: empty })).toBeNull();
@@ -309,17 +374,17 @@ describe("Início", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${LODI_ID}`);
   });
 
-  test("no line for a member, nor once the checklist is done or gone", async () => {
+  test("no way back for a member, nor once the checklist is done or gone", async () => {
     const member = withRightHand(seedState(), { setup: { role: null, done: [] } });
     const org = member.me?.organizations[0];
     if (org) org.role = "member";
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(member) });
     await settle(4);
-    expect(document.querySelector(".home-continue")).toBeNull();
+    expect(document.querySelector(".home-steps")).toBeNull();
     cleanup();
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(withRightHand(seedState())) });
     await settle(4);
-    expect(document.querySelector(".home-continue")).toBeNull();
+    expect(document.querySelector(".home-steps")).toBeNull();
   });
 
   test("asking an agent sends the message in its DM, which opens with it", async () => {
@@ -424,9 +489,13 @@ describe("what opens when the app starts", () => {
     expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
-  test("chosen on Início's header, kept on the server for every device", async () => {
+  test("chosen in Settings › Account, not on Início, kept on the server for every device", async () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
+    await settle(4);
+    expect(screen().queryByRole("combobox", { name: "Ao abrir o app" })).toBeNull();
+    cleanup();
+    await renderApp(`/org/${ORG_ID}/settings/account`, { api: backend(state) });
     await settle(4);
     const choice = screen().getByRole("combobox", { name: "Ao abrir o app" });
     expect(choice.textContent).toBe("Início");

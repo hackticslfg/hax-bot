@@ -2,7 +2,7 @@ import { useApprovalRules, useRemoveApprovalRule } from "@agenteschat/client";
 import { approvalRuleServer, approvalRuleWords } from "@agenteschat/client/lib/approval-words";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, Card } from "@agenteschat/ui";
+import { Card, CloseButton } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { ResourceIcon, useConnectedById } from "@/components/AccessLevels";
 import { useOrg } from "@/components/org-context";
@@ -11,7 +11,7 @@ import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Aprovado sempre: what the agent runs without asking, approved for good from a request
+ * Aplicativos → Aprovado sempre: what the agent runs without asking, approved for good from a request
  * ("Aprovar sempre"). Shown only when there is something. Admins and the agent's owner take one back with its ×,
  * at once, outside the page's save bar.
  */
@@ -62,12 +62,8 @@ export function ApprovalRulesCard() {
               </span>
               {mayRemove && (
                 <span className="ac-mediarow__end">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    icon="close"
-                    aria-label={t("agentPage.access.always.remove", { what })}
+                  <CloseButton
+                    label={t("agentPage.access.always.remove", { what })}
                     onClick={() =>
                       remove.mutate(rule.id, {
                         onSuccess: () => toast.show(t("agentPage.access.always.removed", { name: agent.name })),

@@ -8,10 +8,9 @@ test("what ships keeps the bar above the composer one low width, the composer's:
       .filter(([p]) => p === property)
       .at(-1)?.[1];
   const bar = '.ac-typing[data-active="true"]';
-  // A bare line on the conversation's ground: no glass, no shadow (and no sky behind it).
+  // A bare line on the conversation's ground: no glass, no shadow.
   expect(last(bar, "background")).toBeUndefined();
   expect(last(bar, "box-shadow")).toBeUndefined();
-  expect(declarations(css, ".ac-typing__sky")).toEqual([]);
   // One width whatever it says or shows (a turning phrase, the seconds, "Ver" coming and going): no width
   // of its own and no cap, so it fills the composer's column, its edges on the composer's (the channel, a thread in
   // the panel, a DM, a task's conversation alike).
@@ -33,26 +32,27 @@ test("what ships keeps the bar above the composer one low width, the composer's:
   expect(last(".ac-typing__people", "flex")).toBe("none");
   expect(last(".ac-typing__people", "max-width")).toBe("100%");
   expect(last(".ac-typing__typers", "text-overflow")).toBe("ellipsis");
-  // Its round buttons fit the low line; it has no stop of its own (the composer's).
-  expect(declarations(css, ".ac-typing .stop-run")).toEqual([]);
+  // Its round buttons fit the low line.
   expect(last(".ac-typing__browser.ac-btn", "height")).toBe("24px");
   // An agent's step in the bar is as wide as its words while the bar has room ("planos-concorrentes.md" whole), so
   // the time follows them; out of room it gives way first, down to nothing.
   expect(last(".ac-typing__step", "max-width")).toBeUndefined();
   expect(last(".ac-typing__step", "min-width")).toBe("0");
   expect(last(".ac-typing__step", "flex")).toBe("0 1000 auto");
-  // One agent: its name, step, time and who types beside it are the bar's own pieces; the name wraps, never cut, and
-  // what is typed beside it wraps ahead of Ver (no box that lets it run on under it).
+  // One agent: its name, step and time are the bar's own pieces; the name wraps, never cut.
   expect(
     last('.ac-typing[data-active="true"] .ac-typing__text:has(>.ac-typing__agents>.ac-typing__step)', "display"),
   ).toBe("contents");
   expect(last(".ac-typing__agents:has(>.ac-typing__step)>b", "white-space")).toBe("normal");
-  expect(last(".ac-typing__also", "white-space")).toBeUndefined();
-  expect(last(".ac-typing__also", "min-width")).toBeUndefined();
   // The time right after the words ("Ada pensando… · 14 s"), quiet as they are; the globe or the rule before Ver
   // takes the room left, after the time or else after the words, so Ver is at the end from the first frame.
   expect(last(".ac-typing__text+.ac-typing__elapsed", "margin-left")).toBeUndefined();
   expect(last(".ac-typing__elapsed", "font-weight")).toBe("400");
+  // The words before it grow only to their own width: short of room they wrap or end in "…" and the time keeps their
+  // row, never one of its own below them.
+  const timed = '.ac-typing[data-active="true"] .ac-typing__text:has(+.ac-typing__elapsed)';
+  expect(last(timed, "flex")).toBe("1 1 0");
+  expect(last(timed, "max-width")).toBe("max-content");
   expect(
     last(
       ".ac-typing__text:has(>.ac-typing__agents>.ac-typing__step)+:is(.ac-typing__browser,.ac-typing__sep)",
@@ -89,46 +89,55 @@ test("what ships draws who records a voice message: three still bars at every wi
   expect(last(".ac-typing__group>.ac-typing__people", "min-width")).toBe("0");
   // Beside who types, a line of their own when one is short: both verbs whole.
   expect(
-    last('.ac-typing[data-active="true"] .ac-typing__text:has(>.ac-typing__group+.ac-typing__group)', "flex-wrap"),
+    last('.ac-typing[data-typing="true"] .ac-typing__text:has(>.ac-typing__group+.ac-typing__group)', "flex-wrap"),
   ).toBe("wrap");
+  // People typing get the same words box as the working line.
+  expect(last('.ac-typing[data-typing="true"] .ac-typing__text', "white-space")).toBe("nowrap");
 });
 
-test("what ships draws the working row's rings with transforms only, still with reduced motion, paused off screen", async () => {
+test("what ships draws an agent's aura with a transform and opacity only, its line still with reduced motion, paused off screen", async () => {
   const all = await builtCss();
   const css = topLevel(all);
   const last = (selector: string, property: string) =>
     declarations(css, selector)
       .filter(([p]) => p === property)
       .at(-1)?.[1];
-  // Still everywhere: each dot at its own place on its ring, turned by a transform alone.
-  expect(last(".ac-orbit__spin", "animation")).toBeUndefined();
-  expect(last(".ac-orbit__spin", "transform")).toBe("rotate(var(--start))");
-  // Each ring rests at its own tilt: it turns round the face only where motion is welcome.
-  expect(last(".ac-orbit__roll", "animation")).toBeUndefined();
-  expect(last(".ac-orbit__roll", "transform-origin")).toBe("0 0");
-  // The rings take no room: they reach into the row's gap, behind and in front of the face.
-  expect(last(".ac-orbit>.ac-orbit__front", "position")).toBe("absolute");
-  expect(last(".ac-orbit>.ac-orbit__back", "position")).toBe("absolute");
-  expect(last(".ac-orbit>.ac-orbit__back", "z-index")).toBe("var(--z-under)");
-  // Their box reaches past the row: the row clips it, or the conversation would scroll by it.
+  // Still everywhere: the light turns and the aura breathes only where motion is welcome.
+  expect(last(".ac-aura__light", "animation")).toBeUndefined();
+  expect(last(".ac-aura", "animation")).toBeUndefined();
+  // The aura takes no room: under the face, a fine line right outside it following its corners (a box past it by the
+  // line's width, its middle masked out), crisp.
+  expect(last(".ac-aura", "position")).toBe("absolute");
+  expect(last(".ac-aura", "inset")).toBe("calc(-1 * var(--aura-width))");
+  expect(last(".ac-aura", "padding")).toBe("var(--aura-width)");
+  expect(last(".ac-aura", "z-index")).toBe("var(--z-under)");
+  expect(last(".ac-aura", "border-radius")).toBe("inherit");
+  // The minifier may write the mask's shorthand as its longhands (`mask-clip: content-box, border-box`).
+  expect(declarations(css, ".ac-aura").some(([p, v]) => p.includes("mask") && v.includes("content-box"))).toBe(true);
+  expect(last(".ac-aura", "mask-composite")).toBe("exclude");
+  expect(last(".ac-aura", "filter")).toBeUndefined();
+  // Its box reaches past the row: the row clips it, or the conversation would scroll by it.
   expect(last(".working-tail", "overflow")).toBe("clip");
-  // Turning only where motion is welcome, and paused off screen.
+  // Moving only where motion is welcome, and paused off screen.
   const moving = atRule(all, "@media (prefers-reduced-motion: no-preference)");
-  expect(declarations(moving, ".ac-orbit__spin").find(([p]) => p === "animation")?.[1]).toContain("ac-orbit-turn");
+  expect(declarations(moving, ".ac-aura__light").find(([p]) => p === "animation")?.[1]).toContain("ac-aura-lap");
+  expect(declarations(moving, ".ac-aura").find(([p]) => p === "animation")?.[1]).toContain("ac-aura-breathe");
   expect(
-    declarations(moving, ".ac-orbit[data-paused=true] :is(.ac-orbit__spin,.ac-orbit__unspin,.ac-orbit__roll)").find(
+    declarations(moving, '.ac-aura[data-paused="true"] .ac-aura__light').find(
       ([p]) => p === "animation-play-state",
     )?.[1],
   ).toBe("paused");
-  // Its keyframes move only transforms (the compositor's), never layout or paint.
-  const frames = all.match(/@keyframes ac-orbit-turn\{[^}]*\{[^}]*\}[^}]*\{[^}]*\}\}/)?.[0] ?? "";
-  expect(frames).toContain("transform:");
-  expect(frames.replace(/transform:[^;}]*/g, "")).not.toMatch(/[a-z-]+:/);
-  // The rings themselves turn round the face too, slowly, the light riding them: transforms alone again.
-  expect(declarations(moving, ".ac-orbit__roll").find(([p]) => p === "animation")?.[1]).toContain("ac-orbit-roll");
-  const roll = all.match(/@keyframes ac-orbit-roll\{[^}]*\{[^}]*\}[^}]*\{[^}]*\}\}/)?.[0] ?? "";
-  expect(roll).toContain("rotate(360deg)");
-  expect(roll.replace(/transform:[^;}]*/g, "")).not.toMatch(/[a-z-]+:/);
+  // With reduced motion no light at all, and the line says it, stronger.
+  const still = atRule(all, "@media (prefers-reduced-motion: reduce)");
+  expect(declarations(still, ".ac-aura__light").find(([p]) => p === "display")?.[1]).toBe("none");
+  expect(Number(declarations(still, ".ac-aura").find(([p]) => p === "--aura-glow-alpha")?.[1])).toBe(0.5);
+  // Its keyframes move only a transform and the opacity (the compositor's), never layout or paint.
+  const lap = all.match(/@keyframes ac-aura-lap\{[^}]*\{[^}]*\}\}/)?.[0] ?? "";
+  expect(lap).toContain("rotate(360deg)");
+  expect(lap.replace(/transform:[^;}]*/g, "")).not.toMatch(/[a-z-]+:/);
+  const breathe = all.match(/@keyframes ac-aura-breathe\{(?:[^{}]*\{[^}]*\})+\}/)?.[0] ?? "";
+  expect(breathe).toContain("opacity");
+  expect(breathe.replace(/opacity:[^;}]*/g, "")).not.toMatch(/[a-z-]+:/);
   // The row's line is a row's, not the bar's: no height cap, the message's size.
   const line = ".working-tail>.working-tail__body>.working-tail__line.ac-typing[data-active]";
   expect(last(line, "max-height")).toBe("none");
@@ -147,6 +156,12 @@ test("what ships draws the working row's rings with transforms only, still with 
   expect(last(name, "flex")).toBe("none");
   expect(last(name, "max-width")).toBe("50%");
   expect(last(name, "white-space")).toBe("nowrap");
-  // What it did so far wraps: never cut.
-  expect(last(".working-tail__trail>li", "overflow-wrap")).toBe("anywhere");
+  // "Ver código" after the step's time ends the line, as the globe does: right after the time, it moved under the
+  // pointer as the step's words grew and shrank.
+  expect(last(".working-tail__words>.run-tail+.ac-typing__sep", "margin-left")).toBe("auto");
+  // Where the words may wrap, " está digitando…" and " · " keep their leading space: a flex box under `normal` drops
+  // it and the verb runs into the name.
+  expect(
+    last(".working-tail__words:not(:has(.ac-typing__step)) :is(.ac-typing__and,.ac-typing__people)", "white-space"),
+  ).toBe("pre-wrap");
 });

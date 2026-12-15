@@ -5,9 +5,11 @@ import {
   type Level,
   type LevelState,
   levelOf,
+  levelWord,
   resourcesOf,
 } from "@agenteschat/client/lib/access-levels";
 import { managesAgent } from "@agenteschat/client/lib/audience";
+import { runCodeNote } from "@agenteschat/client/lib/brain";
 import { addsConnectors, can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +17,6 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Segmented, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
-import { Note } from "../ai/parts";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { mayCreate } from "../new/logic";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
@@ -23,7 +24,7 @@ import { useErrorToast } from "../shared/hooks";
 import { errorHaptic } from "../shared/parts";
 import { resourceName, useAgentsAccess, useConnectedById, useSetLevels } from "./hooks";
 import { type AccessKind, AREA_ICON, accessColumns } from "./logic";
-import { chooseAction, SettingsPage } from "./parts";
+import { chooseAction, ReadOnlyNote, SettingsPage } from "./parts";
 
 /**
  * Agentes e acesso (admins), as the web's matrix: agents × the connected services (or the built-in areas), each a
@@ -76,7 +77,7 @@ export function AccessScreen() {
     chooseAction(
       name,
       r.levels.map((level) => ({
-        label: t(`access.level.${level}`),
+        label: t(`access.level.${levelWord(r.area, level)}`),
         checked: level === current,
         onPress: () => {
           if (level !== current) setLevel(agent, r, level);
@@ -88,9 +89,7 @@ export function AccessScreen() {
   if (!admin || (all.length > 0 && list.length === 0)) {
     return (
       <SettingsPage title={t("settings.section.access")}>
-        <View style={styles.note}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
+        <ReadOnlyNote />
       </SettingsPage>
     );
   }
@@ -105,6 +104,7 @@ export function AccessScreen() {
       <View style={styles.switch}>
         <Segmented
           wide
+          size="page"
           items={[
             { key: "connector", label: t("access.kind.connectors") },
             { key: "builtin", label: t("access.kind.builtin") },
@@ -131,7 +131,7 @@ export function AccessScreen() {
           size="panel"
           acts={addsConnectors(org)}
           label={t("mobile.empty.access.action")}
-          onPress={() => router.push("/connectors")}
+          onPress={() => router.push("/connectors/store")}
         />
       ) : null}
       {table
@@ -154,13 +154,17 @@ export function AccessScreen() {
                     if (!r) return <GroupedRow key={col.id} {...lead} label={name} value={t("access.level.none")} />;
                     const level = pending[`${a.id}|${r.id}`] ?? levelOf(r);
                     const asks = asksAt(r, level).length > 0;
+                    // Its CLI's own shell and files go with "Run code", its files alone with "Files only" (ADR 0252
+                    // addendum), as the web's row says.
+                    const shellNote = runCodeNote(t, col.area, a.brain?.kind, level);
+                    const sub = [asks ? t("access.asksLegend") : null, shellNote].filter(Boolean).join(" · ");
                     return (
                       <GroupedRow
                         key={col.id}
                         {...lead}
                         label={name}
-                        {...(asks ? { sub: t("access.asksLegend") } : {})}
-                        value={t(`access.level.${level}`)}
+                        {...(sub ? { sub, subLines: 3 } : {})}
+                        value={t(`access.level.${levelWord(col.area, level)}`)}
                         menu
                         disabled={busyAgents.has(a.id)}
                         onPress={() => chooseLevel(a, r, name, level)}
@@ -177,7 +181,6 @@ export function AccessScreen() {
 }
 
 const styles = StyleSheet.create({
-  note: { paddingHorizontal: 4, paddingTop: 10 },
   // The switch on the groups' edge, a header's room above it.
-  switch: { paddingTop: 20, paddingBottom: 4 },
+  switch: { paddingTop: 16, paddingBottom: 4 },
 });

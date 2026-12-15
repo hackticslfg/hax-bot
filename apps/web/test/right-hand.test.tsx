@@ -18,6 +18,7 @@ import {
   ORG_ID,
   seedDm,
   seedState,
+  withChatPrefs,
   withRightHand,
 } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -52,7 +53,6 @@ describe("the right hand's row in the sidebar", () => {
     seedDm(state, { type: "person", id: "u-joao" }, { ago: 1 });
     state.sidebarView = {
       agentSort: "workspace",
-      showAllAgents: false,
       pins: { agents: [ADA_ID], channels: [], people: [] },
     };
     await go(state);
@@ -65,7 +65,8 @@ describe("the right hand's row in the sidebar", () => {
     expect(row?.getAttribute("href")).toBe(`/org/${ORG_ID}/dm/agent/${LODI_ID}`);
     expect(row?.querySelector(".sidebar__item-label")?.textContent).toBe("Lodi");
     expect(row?.querySelector(".sidebar__kind")?.textContent).toBe("seu braço direito");
-    expect(row?.querySelector(".sidebar__kind")?.classList.contains("ac-tag")).toBe(true);
+    // Quiet words right after its name, no plate: whole or not shown, never cut.
+    expect(row?.querySelector(".sidebar__who > .sidebar__kind")?.classList.contains("ac-tag")).toBe(false);
     const favorites = nav().querySelector<HTMLElement>('[data-section="favorites"]');
     expect(favorites?.querySelector(`[data-agent-row="${ADA_ID}"]`)).toBeTruthy();
     expect(favorites?.contains(row as Node)).toBe(false);
@@ -73,6 +74,13 @@ describe("the right hand's row in the sidebar", () => {
     await click(dms?.querySelector(".sidebar__section-toggle") as HTMLElement);
     expect(dms?.querySelector(".sidebar__section")?.getAttribute("data-open")).toBe("false");
     expect(body?.firstElementChild).toBe(pinRow());
+  });
+
+  test("its tip says how it is when a count covers its face's badge, and nothing the row shows", async () => {
+    const state = withRightHand(seedState());
+    seedDm(state, { type: "agent", id: LODI_ID }, { ago: 2, unread: 3 });
+    await go(state);
+    expect(pinRow()?.getAttribute("title")).toBe("Disponível");
   });
 
   test("with no other agent, it offers no first agent to a member who can't create one", async () => {
@@ -85,30 +93,14 @@ describe("the right hand's row in the sidebar", () => {
     expect(dms?.textContent).not.toContain("Novo agente");
   });
 
-  test("Novo until it is first opened, then its label; its DM's unread count when it answered", async () => {
+  test("its label and, on its face, its DM's unread count when it answered; no mark after its last message", async () => {
     const state = withRightHand(seedState());
+    seedDm(state, { type: "agent", id: LODI_ID }, { unread: 2 });
     await go(state);
-    expect(pinRow()?.textContent).toContain("Novo");
-    await click(pinRow() as HTMLElement);
-    expect(pinRow()?.textContent).not.toContain("Novo");
     expect(pinRow()?.textContent).toContain("seu braço direito");
-    cleanup();
-    localStorage.clear();
-    // Its DM opened any other way (the onboarding, Mensagem on its card): gone all the same.
-    const { router } = await go(withRightHand(seedState()));
-    expect(pinRow()?.textContent).toContain("Novo");
-    await act(async () => {
-      await router.navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: ORG_ID, agentId: LODI_ID } });
-    });
-    await settle(8);
     expect(pinRow()?.textContent).not.toContain("Novo");
-    cleanup();
-    // Remembered in this browser.
-    const again = withRightHand(seedState());
-    seedDm(again, { type: "agent", id: LODI_ID }, { unread: 2 });
-    await go(again);
-    expect(pinRow()?.querySelector(".sidebar__item-meta")).toBeNull();
-    expect(pinRow()?.textContent).toContain("2");
+    expect(pinRow()?.querySelector(".sidebar__lines-sub")?.children).toHaveLength(1);
+    expect(pinRow()?.querySelector(".ac-avatar .sidebar__face-count")?.textContent).toBe("2");
   });
 
   test("outside its audience, there is no row", async () => {
@@ -140,21 +132,23 @@ describe("the right hand elsewhere", () => {
     expect(column.textContent).not.toContain("chame com @lodi");
   });
 
-  test("its DM says what it is and that nothing changes without you", async () => {
+  test("its DM says what it is; its composer names it with no reassurance after", async () => {
     await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
     const header = document.querySelector(".channel__header") as HTMLElement;
     // As the language writes it; the line's first letter goes up in CSS (no case change on translated text).
     const topic = header.querySelector(".channel__topic[data-right-hand]");
-    expect(topic?.textContent).toBe("seu braço direito · age com as suas permissões");
-    // Nothing about models: each person's DM with it thinks with their own AI, in the side panel's Como pensa.
-    expect(header.querySelector(".channel__brain")).toBeNull();
-    expect(header.textContent).not.toContain("Automático");
+    expect(topic?.textContent).toBe("seu braço direito");
+    // Even with no AI yet, the header opens the viewer's own choice.
+    const picker = within(header).getByRole("button", { name: "Mudar o modelo de Lodi" });
+    expect(picker.textContent).toBe("Sua IA");
     expect(header.textContent).not.toContain("Computador");
-    expect(screen().getByRole("combobox", { name: "Mensagem para Lodi · nada muda sem você" })).toBeTruthy();
+    expect(screen().getByRole("combobox", { name: "Mensagem para Lodi" })).toBeTruthy();
+    await click(picker);
+    expect(screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" })).toBeTruthy();
   });
 
   test("its greeting's paragraphs sit in a typed message's Markdown wrapper, so its first line is where any message's is", async () => {
-    await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(withRightHand(seedState()), { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     const greeting = [...document.querySelectorAll(".ac-msg__text b")].find((b) =>
       b.textContent?.startsWith("Oi, eu sou o Lodi"),
     );
@@ -164,7 +158,7 @@ describe("the right hand elsewhere", () => {
   });
 
   test("its greeting's name opens the profile card, as any message's; in its DM no face, the sides say who spoke", async () => {
-    await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(withRightHand(seedState()), { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     const greeting = [...document.querySelectorAll(".ac-msg")].find((m) =>
       m.textContent?.includes("Oi, eu sou o Lodi"),
     );
@@ -174,7 +168,29 @@ describe("the right hand elsewhere", () => {
     const name = greeting?.querySelector(".profile-trigger--name") as HTMLElement;
     expect(name.getAttribute("aria-label")).toBe("Perfil de Lodi");
     await click(name);
-    expect(document.querySelector(".profile-card")?.textContent).toContain("Lodi");
+    const card = document.querySelector(".profile-card")?.textContent ?? "";
+    expect(card).toContain("Lodi");
+    // One Lodi, each person's own conversation with it: one short line each.
+    for (const line of [
+      "Age como você, sem ir além",
+      "Sua conversa e memória ficam com você",
+      "Pensa com a sua IA ou a do workspace",
+      "Nos canais, age por quem pediu",
+    ])
+      expect(card).toContain(line);
+    expect(card).not.toContain("quando chamado");
+  });
+
+  test("its page says it is each person's own and how it works, before its settings", async () => {
+    await go(withRightHand(seedState()), `agents/${LODI_ID}`);
+    expect(document.querySelector(".page")?.textContent).toContain("O assistente de cada pessoa.");
+    const how = screen().getByRole("region", { name: "Como funciona" });
+    expect(how.textContent).toContain("Age como você, sem ir além");
+    // Said once on the page: the AI picker and the whole workspace's group below say the rest.
+    expect(how.textContent).not.toContain("Pensa com a sua IA");
+    expect(how.textContent).not.toContain("valem para todos");
+    // The exception behind its ⓘ, never in the way.
+    expect(how.querySelector(".ac-hintline")).not.toBeNull();
   });
 
   test("with a team and no card left, its greeting still ends with the way to build the team", async () => {
@@ -184,6 +200,35 @@ describe("the right hand elsewhere", () => {
     await click(screen().getByRole("button", { name: "Montar o time" }));
     expect(state.messages.some((m) => m.body === "Me ajuda a montar o time.")).toBe(true);
   });
+
+  test("a long DM shows its greeting above its first message, once older pages reach it: none lands under it", async () => {
+    const state = withRightHand(seedState());
+    const channelId = seedDm(state, { type: "agent", id: LODI_ID }, { ago: 200, body: "a primeira" });
+    for (let i = 0; i < 130; i++)
+      state.messages.push({
+        id: `line-${i}`,
+        channelId,
+        threadId: null,
+        author: { type: "person", id: state.me?.user.id ?? "" },
+        body: `linha ${i}`,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: new Date(Date.now() - (130 - i) * 60_000).toISOString(),
+      });
+    await go(state, `dm/agent/${LODI_ID}`);
+    const list = screen().getByRole("region", { name: "Mensagens" });
+    expect(list.textContent).toContain("linha 129");
+    expect(list.textContent).not.toContain("Oi, eu sou o Lodi");
+    await act(async () => {
+      fireEvent.wheel(list);
+      fireEvent.scroll(list, { target: { scrollTop: 0 } });
+    });
+    await settle(6);
+    const greeting = [...list.querySelectorAll(".ac-msg")].find((m) => m.textContent?.includes("Oi, eu sou o Lodi"));
+    const first = list.querySelector(`[data-message-id="m-${channelId}"]`);
+    expect(first?.textContent).toContain("a primeira");
+    expect(greeting?.compareDocumentPosition(first as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }, 15_000);
 
   test("someone it greeted when they joined: its stored question with the areas to tap, and no other ask above it", async () => {
     const state = withRightHand(seedState());
@@ -238,7 +283,7 @@ describe("the right hand elsewhere", () => {
     expect(screen().queryByRole("button", { name: "Montar o time" })).toBeNull();
     await act(async () => arrive());
     await settle(8);
-    expect(text()).toContain("Oi, eu sou o Lodi");
+    expect(document.querySelector(".channel__messages > .dm-intro")?.textContent).toContain("Oi, eu sou o Lodi");
     expect(text()).toContain("Você acabou de entrar na Acme.");
     expect(text()).not.toContain("Como prefere que eu fale com você?");
   });
@@ -292,7 +337,7 @@ describe("the right hand elsewhere", () => {
       }
       await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api });
       await settle(8);
-      const row = [...document.querySelectorAll<HTMLElement>(".settings-row")].find((r) =>
+      const row = [...document.querySelectorAll<HTMLElement>(".ac-setrow")].find((r) =>
         r.textContent?.startsWith("Computador"),
       );
       if (!row) throw new Error("no Computador row");

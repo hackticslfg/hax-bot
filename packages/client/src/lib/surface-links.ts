@@ -23,6 +23,22 @@ export function surfaceRowOf(data: SurfaceLinks | null | undefined, now = Date.n
   return active ? { kind: "active", surface, link: active } : { kind: "none", surface };
 }
 
+/**
+ * The workspaces the settings offer for the link to answer in: the ones the server says it can. An older server names
+ * none, so every workspace of the person is offered and the server refuses the pick it can't answer in.
+ */
+export const surfaceWorkspacesOf = (
+  data: Pick<SurfaceLinks, "workspaces"> | null | undefined,
+  orgs: readonly { id: string; name: string }[],
+): { orgId: string; name: string }[] => data?.workspaces ?? orgs.map((o) => ({ orgId: o.id, name: o.name }));
+
+/**
+ * Whether the settings offer the workspace that answers on the surface: only to someone with a workspace besides the
+ * link's (several, or the link's own is gone). Someone whose one workspace answers has nothing to choose.
+ */
+export const surfaceWorkspaceChoice = (link: Pick<SurfaceLink, "orgId">, workspaces: readonly { orgId: string }[]) =>
+  workspaces.some((w) => w.orgId !== link.orgId);
+
 /** While a code waits to come back from the surface, the links are read this often besides the live event. */
 export const LINK_POLL_MS = 3000;
 
@@ -74,14 +90,12 @@ export const DAY_HOURS = Array.from({ length: 24 }, (_, h) => h);
 /** An hour of the day as the reader's clock writes it ("22:00", "10 PM"). */
 export const hourLabel = (locale: string, hour: number) => formatTime(locale, new Date(2000, 0, 1, hour));
 
-/** A PIN as the server takes it (ADR 0226): six digits. */
-export const PIN_SHAPE = /^\d{6}$/;
+/** What the field for a link asked for from the surface keeps of what's typed or pasted: its first two digits. */
+export const linkDigits = (typed: string) => typed.replace(/\D/g, "").slice(0, 2);
 
-/** What a PIN field keeps of what's typed or pasted: its first six digits. */
-export const pinDigits = (typed: string) => typed.replace(/\D/g, "").slice(0, 6);
-
-/** A PIN being chosen is ready: six digits, typed the same twice. */
-export const pinChosen = (pin: string, again: string) => PIN_SHAPE.test(pin) && again === pin;
-
-/** The second PIN, fully typed, differs from the first. */
-export const pinMismatch = (pin: string, again: string) => again.length === 6 && again !== pin;
+/**
+ * Whether the confirm step may send: a link asked for from the surface waits for both digits its chat shows, since
+ * the one try is spent on whatever is sent.
+ */
+export const linkConfirmReady = (link: Pick<SurfaceLink, "asked">, digits: string) =>
+  !link.asked || digits.length === 2;

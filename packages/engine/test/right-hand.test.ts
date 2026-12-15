@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { readFileSync } from "node:fs";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   AI_PLAN_ANSWER,
@@ -16,15 +17,18 @@ import {
   ensureRightHand,
   ensureRightHands,
   exportBundle,
+  ForbiddenError,
   freshGrantedKeys,
   grantedScopeKeys,
   grantKey,
   insertMessage,
   isAllowed,
   NOT_IN_ALL,
+  openAgentDm,
   openPersonAgentDm,
   postPersonMessage,
   RIGHT_HAND,
+  RIGHT_HAND_DEFAULTS,
   RIGHT_HAND_GRANTS,
   reflectThread,
   rightHandPrompt,
@@ -61,11 +65,31 @@ test("every workspace comes with one right hand, Lodi, owned by its owner", asyn
     monthlyBudgetNanoUsd: null,
     audienceMode: "everyone",
     machineId: null,
-    appearance: { color: "teal", eyes: "happy", accessory: "headset" },
+    appearance: { color: "sky", eyes: "round", accessory: "headset" },
   });
   // Again changes nothing.
   expect(await ensureRightHand(f.db, f.org.id)).toBeNull();
   expect(await rightHandOf(f.org.id)).toHaveLength(1);
+});
+
+test("the move to the icon's look: one still in the look it was made with takes it, a chosen look and any other agent keep theirs", async () => {
+  f = await setup({ rightHand: true });
+  const made = { color: "teal", eyes: "happy", accessory: "headset" };
+  const chosen = { color: "rose", eyes: "wide", accessory: "crown" };
+  const other = await addUser(f.db, "bia");
+  const { organization: theirs } = await createOrganization(f.db, other.id, { name: "Theirs" });
+  const rightHandIn = (orgId: string) => and(eq(schema.agents.orgId, orgId), eq(schema.agents.builtin, RIGHT_HAND));
+  const setLook = (where: ReturnType<typeof and>, appearance: typeof made) =>
+    f.db.update(schema.agents).set({ appearance }).where(where);
+  await setLook(rightHandIn(f.org.id), made);
+  await setLook(rightHandIn(theirs.id), chosen);
+  await setLook(eq(schema.agents.id, f.agent.id), made);
+  const migration = new URL("../../db/migrations/0405_lodi_brand_look.sql", import.meta.url);
+  await f.db.execute(sql.raw(readFileSync(migration, "utf8")));
+  expect((await rightHandOf(f.org.id))[0]?.appearance).toEqual(RIGHT_HAND_DEFAULTS.appearance);
+  expect((await rightHandOf(theirs.id))[0]?.appearance).toEqual(chosen);
+  const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+  expect(agent?.appearance).toEqual(made);
 });
 
 test("the boot backfill gives older workspaces theirs, not one being deleted, and takes the next free handle", async () => {
@@ -92,7 +116,7 @@ test("its owner follows the workspace's owner", async () => {
   expect((await rightHandOf(f.org.id))[0]?.ownerUserId).toBe(second.id);
 });
 
-test("it can't be archived, deleted or given other instructions; its name, model and budget can change", async () => {
+test("it can't be archived, deleted or given another role; its name, instructions, model and budget can change", async () => {
   f = await setup({ rightHand: true });
   const [lodi] = await rightHandOf(f.org.id);
   if (!lodi) throw new Error("no right hand");
@@ -101,9 +125,18 @@ test("it can't be archived, deleted or given other instructions; its name, model
   await expect(
     deleteAgent({ db: f.db, pubsub: f.pubsub, hub: f.machineHub }, f.owner.id, f.org.id, lodi.id),
   ).rejects.toMatchObject(permanent);
+  await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { role: "someone else" })).rejects.toMatchObject(
+    permanent,
+  );
+  // Its instructions, as any agent's: whoever manages agents writes them, a member doesn't.
+  const member = await addMember(f.db, f.org.id, "member", "bia");
   await expect(
-    updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { instructions: "be someone else" }),
-  ).rejects.toMatchObject(permanent);
+    updateAgent(f.db, member.id, f.org.id, lodi.id, { instructions: "Page me only for P1s." }),
+  ).rejects.toBeInstanceOf(ForbiddenError);
+  const admin = await addMember(f.db, f.org.id, "admin", "dana");
+  expect(await updateAgent(f.db, admin.id, f.org.id, lodi.id, { instructions: "Page me only for P1s." })).toMatchObject(
+    { instructions: "Page me only for P1s." },
+  );
   await expect(updateAgent(f.db, f.owner.id, f.org.id, lodi.id, { ownerUserId: null })).rejects.toMatchObject(
     permanent,
   );
@@ -224,6 +257,9 @@ test("its prompt says what the person may do, and shows only the agents they may
   expect(owner).toContain(AI_PLAN_ANSWER);
   expect(AI_PLAN_ANSWER).toContain("supports signing the agents in with a person's own plan");
   expect(AI_PLAN_ANSWER).toContain("never say their use is or isn't allowed");
+  // The facts on plans and sign-ins live on the help page, never copied here.
+  expect(AI_PLAN_ANSWER).toContain("`product_help` (page `ai-plans`)");
+  expect(AI_PLAN_ANSWER).not.toContain("never say each agent needs a plan");
   expect(owner).toContain("- @cofre (Cofre)");
   expect(owner).toContain("- @dev (Dev), Developer");
   const member = await prompt(nina.id);
@@ -370,10 +406,11 @@ test("nothing said to it is reflected into the team's memory", async () => {
   expect((await reflectThread(f.context, { orgId: f.org.id, threadRootId: root.id })).skipped).toBe("right_hand");
 });
 
-test("in its DM its run reads its own block, not an agent's instructions", async () => {
+test("in its DM its run reads its own block, then the instructions people wrote for it", async () => {
   f = await setup({ rightHand: true });
-  const [lodi] = await rightHandOf(f.org.id);
-  if (!lodi) throw new Error("no right hand");
+  const [found] = await rightHandOf(f.org.id);
+  if (!found) throw new Error("no right hand");
+  const lodi = await updateAgent(f.db, f.owner.id, f.org.id, found.id, { instructions: "Answer in two lines." });
   const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, lodi.id);
   const trigger = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, {
     body: "preciso de alguém pro suporte",
@@ -383,7 +420,50 @@ test("in its DM its run reads its own block, not an agent's instructions", async
   const text = systemText((await buildRunContext(f.db, run, lodi, { maxMessages: 10 })).system);
   expect(text).toContain("this workspace's assistant: the team's right hand");
   expect(text).toContain("# Where you are\nYour private conversation with this person");
-  expect(text).not.toContain("# Your instructions");
+  // Under the product's block, as an agent's instructions are under the product's rules.
+  expect(text.indexOf("# Your instructions\nAnswer in two lines.")).toBeGreaterThan(text.indexOf("# Who you talk to"));
+});
+
+test("a run nobody typed for (another agent's message in a channel, an agents' room) still reads its block and instructions", async () => {
+  f = await setup({ rightHand: true });
+  const [found] = await rightHandOf(f.org.id);
+  if (!found) throw new Error("no right hand");
+  const lodi = await updateAgent(f.db, f.owner.id, f.org.id, found.id, { instructions: "Answer in two lines." });
+  const runIn = async (channelId: string) => {
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "@lodi the nightly build failed",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: lodi.id,
+        channelId,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 2,
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return systemText((await buildRunContext(f.db, run, lodi, { maxMessages: 10 })).system);
+  };
+  const inChannel = await runIn(f.general.id);
+  expect(inChannel).toContain("this workspace's assistant: the team's right hand");
+  // Nobody behind it: it acts for no one, never with a stand-in's permissions or view.
+  expect(inChannel).toContain("# Who you talk to\nNo person:");
+  expect(inChannel).not.toContain("You act with their permissions");
+  expect(inChannel).toContain("# Your instructions\nAnswer in two lines.");
+  expect(inChannel).toContain("# Where you are\nA channel");
+  const room = await openAgentDm(f.db, f.org.id, f.agent.id, lodi.id);
+  const inRoom = await runIn(room.id);
+  expect(inRoom).toContain("# Your instructions\nAnswer in two lines.");
+  // No person reads an agents' room: nothing of a DM's, and its own "Where you are" says where it is.
+  expect(inRoom).not.toContain("Your private conversation with this person");
+  expect(inRoom).not.toContain("# Where you are\nA channel");
 });
 
 test("what it and the agents advise about computers follows where the server gets them", async () => {
@@ -410,9 +490,9 @@ test("what it and the agents advise about computers follows where the server get
     const cloud = await text(agent, run, { billing: true });
     expect(cloud).toContain("The workspace computer is the agents' computer, always on and self-updating.");
     expect(cloud).toContain(
-      "People may connect their own devices (computers, phones) under Settings › Devices; suggest it when a task needs a phone, a Mac or more power.",
+      "People may connect their own devices (computers, phones, a server or a VPS) under Settings › Devices; suggest it when a task needs a phone, a Mac or more power.",
     );
-    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
+    expect(cloud).toContain("a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)");
     expect(cloud).toContain("another workspace, on its own plan, has its own");
     // A server of the customer's own is work an agent may still reach: only computers for the agents are ruled out.
     expect(cloud).not.toMatch(/never suggest (it|SSH)|no (pairing|SSH)/);
@@ -429,17 +509,17 @@ test("what it and the agents advise about computers follows where the server get
   // first-run card set aside: while a row is open the card shows the setup and the prompt names no gap.)
   await f.db.update(schema.agents).set({ setup: null }).where(eq(schema.agents.id, lodi.id));
   const paid = await text(lodi, lodiRun, { billing: true });
-  expect(paid).toContain("Nobody sets it up: it is on its way, and Settings › Computers shows how far it is.");
+  expect(paid).toContain("Nobody sets it up: it is on its way, and Settings › Devices shows how far it is.");
   expect(paid).not.toContain("once the plan is paid");
   expect(paid).not.toContain("say where it is set up");
   expect(await text(lodi, lodiRun, { billing: false })).toContain("it is on its way");
   await setBillingHold({ db: f.db }, f.org.id, "payment");
   expect(await text(lodi, lodiRun, { billing: true })).toContain(
-    "Nobody sets it up: it comes by itself once the plan is paid (Settings › Plan and billing).",
+    "Nobody sets it up: it comes by itself once the plan is paid (Settings › AI and usage › Plan and billing).",
   );
   const own = await text(lodi, lodiRun);
   expect(own).toContain("No computer is ready for the agents yet");
-  expect(own).toContain("say where it is set up (Settings › Computers)");
+  expect(own).toContain("say where it is set up (Settings › Devices)");
   expect(own).not.toContain("Nobody sets it up");
 });
 

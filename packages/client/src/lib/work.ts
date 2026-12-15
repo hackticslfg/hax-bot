@@ -101,10 +101,61 @@ export interface WorkNarration {
   at: number;
 }
 
+/**
+ * One of the agent's own MCP servers the run didn't load (`context` step `ownMcpMissing`, engine `local-mcp.ts`), and
+ * why. `every`: the computer owner's every server, unnamed.
+ */
+export interface LeftOutServer {
+  name: string;
+  reason: LeftOutReason;
+  keys: string[];
+  every: boolean;
+}
+
+const LEFT_OUT = {
+  app: "app",
+  webhook: "webhook",
+  not_lent: "notLent",
+  computer: "computer",
+  vault_off: "vaultOff",
+  creator: "creator",
+  vault: "vault",
+} as const;
+type LeftOutReason = keyof typeof LEFT_OUT;
+
+/** A run's `ownMcpMissing` entries; one saved before they carried a reason is none. */
+function leftOutOf(value: unknown): LeftOutServer[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((v: Partial<Record<string, unknown>> | null) =>
+    v && typeof v.name === "string" && typeof v.reason === "string" && v.reason in LEFT_OUT
+      ? [
+          {
+            name: v.name,
+            reason: v.reason as LeftOutReason,
+            keys: Array.isArray(v.keys) ? v.keys.filter((k): k is string => typeof k === "string") : [],
+            every: v.every === true,
+          },
+        ]
+      : [],
+  );
+}
+
+/** "Left out: acme (the routine doesn't lend ACME_API_KEY). Add it under …": the way out where there is one. */
+export function leftOutLine(t: TFunction, l: LeftOutServer): string {
+  const reason = LEFT_OUT[l.reason];
+  const name = l.every ? t("chat.work.leftOut.every") : l.name;
+  const why = t(`chat.work.leftOut.why.${reason}`, { keys: l.keys.join(", ") });
+  return reason === "app" || reason === "webhook"
+    ? t("chat.work.leftOut.line", { name, why })
+    : t("chat.work.leftOut.lineFix", { name, why, fix: t(`chat.work.leftOut.fix.${reason}`) });
+}
+
 export interface Work {
   steps: WorkItem[];
   /** The narration between tool calls, in order. */
   narration: WorkNarration[];
+  /** The agent's own MCP servers the run didn't load, each once. */
+  leftOut: LeftOutServer[];
   /** Apps it used ("himetrica", "Drive"), in order of first use. */
   connectors: string[];
   durationMs: number | null;
@@ -212,6 +263,7 @@ export function workFromSteps(
   const items: WorkItem[] = [];
   const narration: WorkNarration[] = [];
   const connectors: string[] = [];
+  const leftOut: LeftOutServer[] = [];
   // Permission checks waiting on a person, by their request (Claude Code may ask twice while the card is open): the
   // runner asking again brings the answer.
   const waiting = new Map<string, { item: WorkItem; since: number }[]>();
@@ -226,6 +278,10 @@ export function workFromSteps(
           at: items.length,
         });
       continue;
+    }
+    // Each server once: a run saved before the engine noted them once a run has them once per turn.
+    for (const l of s.kind === "context" ? leftOutOf(s.data.ownMcpMissing) : []) {
+      if (!leftOut.some((x) => x.name === l.name)) leftOut.push(l);
     }
     // A call of the computer brain's own in a code session (ADR 0215): one line each, as a terminal shows them.
     const own = s.kind === "context" ? cliStepOf(s.data) : null;
@@ -349,7 +405,7 @@ export function workFromSteps(
       : first && last
         ? Math.max(0, time(last.createdAt) - time(first.createdAt))
         : null;
-  return { steps: items, narration, connectors, durationMs };
+  return { steps: items, narration, connectors, leftOut, durationMs };
 }
 
 /**
@@ -388,26 +444,6 @@ export const sameActivity = (a: Activity & { tool: string }, b: Activity & { too
   (a.app ?? "") === (b.app ?? "") &&
   (a.service ?? "") === (b.service ?? "") &&
   (a.kind !== "usingTool" || a.tool === b.tool);
-
-/** How many tool calls the work stands for (folded lines count each call). */
-export const workCalls = (w: Work) => w.steps.reduce((n, s) => n + s.count, 0);
-
-/**
- * The live work with repeats folded: a call followed by the same kind of call (no code or output to
- * show) is dropped, so five browser steps and the one running read as "Usando o navegador…".
- */
-export function foldLiveWork(work: LiveWork[]): LiveWork[] {
-  // A computer brain's own call in a code session is its own line (ADR 0215).
-  const plain = (w: LiveWork | undefined) =>
-    w?.kind === "call" && !w.code && w.output.length === 0 && !w.autoApproved && !w.cli
-      ? { ...toolActivity(w.tool, w.connector, w.detail, w), tool: w.tool }
-      : null;
-  return work.filter((w, i) => {
-    const a = plain(w);
-    const b = plain(work[i + 1]);
-    return !(a && b && sameActivity(a, b));
-  });
-}
 
 /** "12 s", "3 min", "21 h 55 min": past a minute, as people say it (`workDuration`). */
 export function formatDuration(t: TFunction, ms: number) {
@@ -931,6 +967,29 @@ export function barStep(
     return run.intent ? `${lowerFirst(run.intent, locale)}…` : `${activityVerb(t, { kind: "writing" })}…`;
   const long = now - (run.workingSince ?? run.startedAt ?? now) >= STEP_WORDS_AFTER_MS;
   return lowerFirst(waitStep(t, run.work, long ? run.step : undefined, run.intent, locale, run.phase), locale);
+}
+
+/** A call to an app that just ended keeps its mark on the face this long (`barApp`): a burst of calls reads as one. */
+export const BAR_APP_HOLD_MS = 2500;
+
+/**
+ * The app an agent is in now, for the mark on its face in the working row (web and phone alike): its last listed call
+ * when that is to an app (`consulting`, with the app's name and service for its logo), running or ended under
+ * `BAR_APP_HOLD_MS` ago; none while it writes its words, and none for a call that failed (the row goes on to what it
+ * does next, never to the error).
+ */
+export function barApp(run: Pick<LiveRun, "status" | "work">, now = Date.now()): ToolLine | null {
+  const work = run.work ?? [];
+  const calls = work.filter((w): w is Extract<LiveWork, { kind: "call" }> => w.kind === "call");
+  if (run.status === "running" && !calls.some((w) => w.running)) return null;
+  const last = toolItemsLive(work)
+    .flatMap((i) => (i.kind === "call" ? [i.line] : []))
+    .at(-1);
+  if (last?.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
+  if (last.state === "run") return last;
+  const call = calls.at(-1);
+  const ended = call?.since === undefined ? undefined : call.since + (call.ms ?? 0);
+  return ended !== undefined && now - ended < BAR_APP_HOLD_MS ? last : null;
 }
 
 export { formatLineTime } from "./format";

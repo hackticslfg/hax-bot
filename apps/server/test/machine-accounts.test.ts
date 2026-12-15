@@ -143,6 +143,8 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
         plan: null,
         status: "signed_out",
         statusKnown: true,
+        signedOut: null,
+        hold: null,
         ownerId,
         ownerName: "owner",
         mine: true,
@@ -154,6 +156,7 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
         shared: false,
         providerOrgId: null,
         serves: "everyone",
+        creditsOn: false,
         useOrder: null,
         sameAs: OLD_ACCOUNT,
         // A login for one agent is never a next account.
@@ -230,6 +233,17 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   const back = await asAdmin(`/agents/${agentId}/brain`, { method: "PUT", json: { account: login.loginId } });
   expect(await back.json()).toMatchObject({ account: login.loginId });
 
+  // Held by Claude: whoever manages it tries it again; the list shows the hold until then.
+  const hold = { at: new Date().toISOString(), appealUrl: "https://claude.ai/restricted?ref=TS-TEST" };
+  await t.db
+    .update(schema.machineAccounts)
+    .set({ providerHold: hold })
+    .where(eq(schema.machineAccounts.id, login.loginId));
+  expect((await asAdmin(`${base}/accounts/${login.loginId}/retry`, { json: {} })).status).toBe(403);
+  const retried = await api(`${base}/accounts/${login.loginId}/retry`, { json: {} });
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ id: login.loginId, hold: null });
+
   // Remove: signed out on the computer, the agent back on the computer's own sign-in.
   expect((await asAdmin(`${base}/accounts/${login.loginId}`, { method: "DELETE" })).status).toBe(403);
   expect((await api(`${base}/accounts/${login.loginId}`, { method: "DELETE" })).status).toBe(204);
@@ -243,6 +257,12 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   expect(agent?.brainAccountId).toBeNull();
   const after = (await (await api(`${base}/accounts`)).json()) as { accounts: Account[] };
   expect(after.accounts.map((a) => a.id)).toEqual([OLD_ACCOUNT]);
+  // Usar on the account a sign-in again came back as: a removed account is gone.
+  const kept = await api(`${base}/accounts/${login.loginId}/use-signed-in`, {
+    method: "POST",
+    json: { email: "ana@example.com" },
+  });
+  expect(kept.status).toBe(404);
 });
 
 test("an offline computer: no sign-in starts, renaming works, and removing leaves a tombstone until it is back", async () => {
@@ -354,6 +374,7 @@ test("the OpenAPI document lists the account routes", async () => {
   for (const path of [
     "/app/organizations/{orgId}/machines/{machineId}/accounts",
     "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}",
+    "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}/use-signed-in",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}/code",

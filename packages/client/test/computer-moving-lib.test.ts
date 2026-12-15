@@ -12,6 +12,7 @@ import {
 import { queueStatusText, queueView } from "../src/lib/computer-queue";
 import { statusDetail, statusLook, statusPill, statusSentence } from "../src/lib/devices";
 import { waitCardState } from "../src/lib/machine-outages";
+import { computerStateText } from "../src/lib/machines";
 import { taskWaitWords } from "../src/lib/task-manager";
 
 /** The workspace's own computer away while it moves to another server: every place says so, never "offline". */
@@ -22,11 +23,12 @@ const t = i18n.t as TFunction;
 const MOVING = "Moving to a new server… back in a few minutes";
 
 const away = { name: "Acme's computer", online: false, lastSeenAt: "2026-11-24T06:28:00.000Z", paused: null };
+const MOVE: ComputerMaintenance = { kind: "moving", since: away.lastSeenAt, eta: null, detail: null, away: true };
 const facts = (moving: boolean): AgentComputerFacts => ({
   edition: "cloud",
   held: false,
   setup: null,
-  machine: { ...away, moving },
+  machine: { ...away, moving, ...(moving ? { maintenance: MOVE } : {}) },
   desktop: null,
   browser: false,
   browserGranted: true,
@@ -47,7 +49,7 @@ test("the agent's computer entry: moving, dimmed, where it would say it isn't an
 });
 
 test("the device's pill and line", () => {
-  const s = { kind: "moving", since: "2026-11-24T06:28:00.000Z" } as const;
+  const s = { kind: "moving", since: "2026-11-24T06:28:00.000Z", maintenance: MOVE } as const;
   expect(statusPill(t, s)).toBe("Moving servers");
   expect(statusSentence(t, "en", s)).toBe(MOVING);
   expect(statusLook(s)).toBe("preparing");
@@ -67,7 +69,7 @@ test("a task waiting for it says it moves, back by itself", () => {
   };
   const task = (w: TaskWait) =>
     ({ runId: "r1", status: "waiting_input", held: "computer_offline", line: null, wait: w }) as ManagedTask;
-  expect(taskWaitWords(t, "en", task({ ...wait, moving: true }))?.next).toBe(MOVING);
+  expect(taskWaitWords(t, "en", task({ ...wait, moving: true, maintenance: MOVE }))?.next).toBe(MOVING);
   expect(taskWaitWords(t, "en", task(wait))?.next).not.toBe(MOVING);
 });
 
@@ -78,6 +80,7 @@ test("the chat's waiting card and the computer's line know it moves", () => {
     platform: "other",
     offlineSince: away.lastSeenAt,
     moving: true,
+    maintenance: MOVE,
     agents: [{ agentId: "a1", name: "Ada", brain: "claude_code" as const, waiting: { routines: 0, conversations: 1 } }],
     waitingRuns: 1,
   };
@@ -85,9 +88,18 @@ test("the chat's waiting card and the computer's line know it moves", () => {
     kind: "waiting",
     maintenance: { kind: "moving", away: true },
   });
-  const queue: ComputerQueue = { machineId: "m1", name: away.name, moving: true, working: [], waiting: [] };
+  const queue: ComputerQueue = {
+    machineId: "m1",
+    name: away.name,
+    moving: true,
+    maintenance: MOVE,
+    working: [],
+    waiting: [],
+  };
   expect(queueStatusText(t, queueView(queue, "me"), queue)).toBe(MOVING);
-  expect(queueStatusText(t, queueView({ ...queue, moving: false }, "me"), { moving: false })).not.toBe(MOVING);
+  expect(
+    queueStatusText(t, queueView({ ...queue, moving: false, maintenance: null }, "me"), { maintenance: null }),
+  ).not.toBe(MOVING);
 });
 
 /** What we do to it (ADR 0257): each kind in its own words, about when it is back, and the tip's details. */
@@ -152,4 +164,27 @@ test("a move's copy while it works: it may be slower, never away; other kinds an
   expect(maintenanceLine(t, { ...restart, kind: "updating", eta: null, detail: null }, NOW)).toBe(
     "Updating its software… back in a few minutes",
   );
+});
+
+test("any computer just gone reads reconnecting, back by itself, never offline", () => {
+  const now = new Date("2026-11-24T06:29:00.000Z");
+  const m: ComputerMaintenance = {
+    kind: "reconnecting",
+    since: "2026-11-24T06:28:30.000Z",
+    eta: "2026-11-24T06:30:00.000Z",
+    detail: null,
+    away: true,
+  };
+  const s = { kind: "moving", since: m.since, maintenance: m } as const;
+  expect(statusPill(t, s)).toBe("Reconnecting");
+  expect(statusSentence(t, "en", s, { now })).toBe("Reconnecting… back in about 1 min");
+  expect(maintenanceDetails(t, "en", m, now)[0]).toBe("Its connection dropped for a moment. It comes back by itself.");
+  expect(maintenanceDetails(t, "en", m, now).at(-1)).toBe(
+    "Messages to its agents wait and go on by themselves when it's back.",
+  );
+  expect(maintenanceNamed(t, m, "Sam's MacBook", now)).toBe("Sam's MacBook: Reconnecting… back in about 1 min");
+  expect(entryState({ ...facts(false), machine: { ...away, maintenance: m } })).toMatchObject({ kind: "moving" });
+  // The agent's computer picker: its word, not "paused" (the dimmed portrait's state) nor "offline".
+  expect(computerStateText(t, { online: false, paused: null, maintenance: m })).toBe("Reconnecting");
+  expect(computerStateText(t, { online: false, paused: null, maintenance: null })).toBe("offline");
 });

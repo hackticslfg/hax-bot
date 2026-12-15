@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { ApiClient } from "../api/client";
 import type { AccessInput, AccessScope, AccessState, AccessTool, AgentAccess, ScopeGrant, ToolRef } from "../api/types";
 
@@ -77,6 +78,19 @@ export function builtinArea(scope: string): string | null {
 
 const isReadScope = (scope: string) => /[.:]read$/.test(scope);
 
+/**
+ * "Files only" (ADR 0252 addendum 2026-12-03): the running-code area's middle level, its file tools without commands.
+ * Running code implies it, so its "Ler e escrever" is the whole area.
+ */
+export const FILES_ONLY_SCOPE = "sandbox:files";
+
+/** A built-in area's scopes its middle level grants: its reads, and for running code its files. */
+const isMiddleScope = (scope: string) => isReadScope(scope) || scope === FILES_ONLY_SCOPE;
+
+/** The word a level goes by for an area (`access.level.*`): running code's middle level is "Files only". */
+export const levelWord = (area: string | null | undefined, level: LevelState) =>
+  area === "sandbox" && level === "read" ? "files" : level;
+
 function connectorResource(c: AgentAccess["connectors"][number]): AccessResource {
   const tools = c.scopes.flatMap((s) => s.tools);
   const readScopes = c.custom
@@ -115,7 +129,7 @@ function builtinResources(builtins: AccessScope[], all: boolean): AccessResource
     .sort(([a], [b]) => order(a) - order(b))
     .map(([area, scopes]) => {
       const names = scopes.map((s) => s.scope);
-      const readScopes = names.filter(isReadScope);
+      const readScopes = names.filter(isMiddleScope);
       const levels: Level[] = ["none"];
       if (readScopes.length > 0) levels.push("read");
       if (readScopes.length < names.length) levels.push("write");
@@ -151,6 +165,22 @@ export function toolsAt(r: Pick<AccessResource, "tools" | "readScopes">, level: 
   if (level === "custom") return r.tools.filter((t) => on(t.state));
   return [];
 }
+
+/**
+ * What a built-in area's level gives, in the agent's own words (`agentGrammar`), as the ⓘ beside the area says it on
+ * the web and on the phone; "" when the area has no sentence for that level.
+ */
+export const areaLevelText = (
+  t: TFunction,
+  area: string,
+  level: Level,
+  g: { name: string; context?: string | undefined },
+): string =>
+  (t as unknown as (key: string, options: Record<string, string>) => string)(`access.areaText.${area}.${level}`, {
+    name: g.name,
+    context: g.context ?? "",
+    defaultValue: "",
+  });
 
 /** The sensitive tools a level gives: they always ask a person. */
 export const asksAt = (r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState) =>

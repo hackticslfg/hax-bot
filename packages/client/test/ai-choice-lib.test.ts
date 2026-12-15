@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import { currentOf } from "../src/api/ai-hub";
 import type { AccountAudience, AiHub, AiHubAccount, AiHubKey, BrainOption, Model } from "../src/api/types";
-import { accountChain } from "../src/lib/ai-accounts";
+import { nextAccounts } from "../src/lib/ai-accounts";
 import {
   type AiChoiceContext,
   aiChoiceBrainInput,
@@ -203,6 +203,20 @@ describe("what a row chooses and saves", () => {
     // A model the catalog doesn't list takes up to high; Claude 5.5's row lists every level.
     expect(aiChoiceEfforts(k, "claude-a", [])).toEqual(["low", "medium", "high"]);
     expect(aiChoiceEfforts(k, "claude-opus-5-5", [])).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    const custom = "custom:key1:flash";
+    expect(
+      aiChoiceEfforts(
+        k,
+        custom,
+        [],
+        [
+          { id: "custom:key2:flash", efforts: ["medium"] },
+          { id: custom, efforts: ["low", "high", "max"] },
+        ],
+      ),
+    ).toEqual(["low", "high", "max"]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom, efforts: [] }])).toEqual([]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom }])).toEqual(["low", "medium", "high"]);
   });
 
   test("the current choice as each target's own view says it", () => {
@@ -245,10 +259,10 @@ describe("what a row chooses and saves", () => {
   });
 });
 
-describe("accountChain follows the one order and the server's word", () => {
+describe("nextAccounts follows the one order and the server's word", () => {
   test("its owner's first, then by place; an account that can't serve the agent's owner is skipped", () => {
     const own = account("own", { ownerId: "u_ana", mine: true });
-    const chain = accountChain(
+    const next = nextAccounts(
       [
         own,
         account("w1", { useOrder: 1 }),
@@ -256,8 +270,8 @@ describe("accountChain follows the one order and the server's word", () => {
         account("no", { usable: false }),
         account("a2", { ownerId: "u_ana" }),
       ],
-      { id: "agent", ownerId: "u_ana", account: "own" },
+      { ownerId: "u_ana", account: "own", kind: "claude_code" },
     );
-    expect(chain.map((a) => a.id)).toEqual(["own", "a2", "w0", "w1"]);
+    expect(next?.map((a) => a.id)).toEqual(["a2", "w0", "w1"]);
   });
 });

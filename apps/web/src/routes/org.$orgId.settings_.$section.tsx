@@ -51,7 +51,8 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
       throw redirect({
         to: "/org/$orgId/settings/$section",
         params: { ...params, section: moved },
-        search,
+        // The old address of the AI accounts opens them, not Uso (ADR 0296).
+        search: params.section === "keys" ? { ...search, tab: "accounts" as const } : search,
         replace: true,
       });
     if (params.section !== RIGHT_HAND_SECTION && !isSettingsSection(params.section)) {
@@ -60,7 +61,7 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
   },
   component: function SettingsSectionRoute() {
     const { section } = Route.useParams();
-    const { connected, outcome, review, mail, account, agent, person, create, service } = Route.useSearch();
+    const { connected, outcome, review, mail, account, agent, person, tab, create, service } = Route.useSearch();
     if (section === RIGHT_HAND_SECTION) return <RightHandRedirect />;
     return (
       <Main>
@@ -73,6 +74,7 @@ export const Route = createFileRoute("/org/$orgId/settings_/$section")({
           account={account}
           agent={agent}
           person={person}
+          usageTab={tab}
           create={create !== undefined}
           service={service}
         />

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ORBIT_LIGHT, ORBIT_RINGS } from "@agenteschat/ui/agent/orbit";
+import { workAuraWidth } from "@agenteschat/ui/agent/aura";
 import { keepSameRows, sameItems } from "../../src/features/chat/logic";
+import { replyArmed, replyOnRelease, returnVelocity } from "../../src/features/chat/pull";
+import { swipeInsets } from "../../src/ui/swipe";
+import { weightOn, weights } from "../../src/ui/type-scale";
 import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
@@ -16,17 +19,32 @@ const between = (text: string, from: string, to?: string) => {
 describe("swiping a message to answer it", () => {
   const swipe = src("features/chat/SwipeReply.tsx");
 
-  test("the reply goes on letting go, armed or flicked past the line; crossing it only arms it, with its tap", () => {
-    const update = between(swipe, "onUpdate: (e) => {", "onDeactivate:");
-    expect(update).toContain("scheduleOnRN(tap);");
-    expect(update).not.toContain("reply");
-    // Pulled back under the line's lower mark, it is off again: a wobble at the line never flickers it.
-    expect(update).toContain("} else if (armed.value && tx < UNARM) {");
-    expect(swipe).toContain("const COMMIT = 52;");
-    expect(swipe).toContain("const UNARM = 40;");
-    const release = between(swipe, "onDeactivate: (e) => {", "const slide =");
-    expect(release).toContain("const flicked = tx + Math.max(0, e.velocityX) * FLICK_S >= COMMIT;");
-    expect(release).toContain("if (!e.canceled && (wasArmed || flicked)) scheduleOnRN(reply, wasArmed);");
+  test("crossing once arms once, even if the finger trembles near the threshold", () => {
+    let armed = false;
+    const states = [20, 51, 52, 49, 53, 40, 39, 49, 52].map((x) => {
+      armed = replyArmed(x, armed);
+      return armed;
+    });
+    expect(states).toEqual([false, false, true, true, true, true, false, false, true]);
+  });
+
+  test("only a committed release or a forward flick answers, including the final sample", () => {
+    expect(replyOnRelease(45, 0, true, false)).toBe(true);
+    expect(replyOnRelease(39, -400, true, false)).toBe(false);
+    expect(replyOnRelease(21, 400, false, false)).toBe(true);
+    expect(replyOnRelease(21, 300, false, false)).toBe(false);
+    expect(replyOnRelease(21, -900, false, false)).toBe(false);
+    expect(replyOnRelease(-1, 900, false, false)).toBe(false);
+    expect(replyOnRelease(80, 900, true, true)).toBe(false);
+    expect(replyOnRelease(21, 900, false, true)).toBe(false);
+  });
+
+  test("sideways pulls leave room for system gestures and release toward rest", () => {
+    expect(swipeInsets(false)).toEqual({ left: -24 });
+    expect(swipeInsets(true)).toEqual({ left: -32, right: -32 });
+    expect(returnVelocity(2000)).toBe(0);
+    expect(returnVelocity(-400)).toBe(-400);
+    expect(returnVelocity(-5000)).toBe(-1200);
   });
 
   test("off or on, the same views stand around the row: a message turning sent isn't drawn again", () => {
@@ -35,27 +53,38 @@ describe("swiping a message to answer it", () => {
     expect(swipe).toMatch(/useMemo\(\(\): PanGestureConfig => \{[\s\S]*?return \{\s*enabled,/);
     expect(swipe).toContain("}, [enabled, onReply, reducedMotion, x, armed]);");
     expect(swipe).toContain("const pan = usePanGesture(config);");
-    // The mark under the row mounts only once a finger lands on it.
+    // The mark under the row mounts only on the first swipe.
     expect(swipe).toContain("{marked ? <ReplyMark x={x} armed={armed} /> : null}");
     const chat = chatScreenSource();
-    expect(chat).toContain("<SwipeReply enabled={canReply && !m.local} onReply={reply}>");
-    expect(chat).toMatch(/\{NATIVE_MENU \? \(?\s*<MessageMenuFor/);
+    // A row whose words are open to select (`SelectingWords`) has no swipe nor menu while the handles move on them.
+    expect(chat).toContain("<SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>");
+    expect(chat).toMatch(/\{NATIVE_MENU && !selecting \? \(?\s*<MessageMenuFor/);
     expect(chat).not.toContain("NATIVE_MENU && !m.local");
     // Its menu then holds what works before the server has it: no reactions, no empty palette.
     const menu = src("features/chat/MessageMenu.tsx");
-    expect(menu).toContain("reactions={context.message.local ? NO_REACTIONS : QUICK_REACTIONS}");
-    expect(menu).toContain("{reactions.length > 0 ? (");
+    expect(menu).toContain("items: context.message.local ? NO_REACTIONS : QUICK_REACTIONS,");
+    const system = src("ui/SystemMenu.tsx");
+    expect(system).toContain("{palette && palette.items.length > 0 ? (");
     // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts: until
     // then the row has the menu's frame and none of its views, nor what they read.
     expect(menu).toContain("onArm={armed ? undefined : arm}");
-    expect(menu).toContain("actions={armed ? <BuiltMenu context={context} /> : null}");
+    expect(menu).toContain("actions={armed ? <BuiltMenu context={menuContext} /> : null}");
     const shell = menu.slice(menu.indexOf("export function MessageMenuFor("), menu.indexOf("function BuiltMenu("));
     for (const read of ["useRowEnv()", "useQueryClient()", "useToast()", "useRowDirectory()"])
       expect({ read, beforeTouch: shell.includes(read) }).toEqual({ read, beforeTouch: false });
     // A plain box around the row, never expo-router's Link: its native view takes `display: contents`, and in there the
     // row's frames went stale as its words changed size (a long message's bubble drew empty space under its words).
-    expect(menu).toContain("<NativeLinkPreview previewActivationPath={undefined}>");
-    expect(menu).not.toMatch(/<Link[\s.>]/);
+    expect(menu).toMatch(/<SystemMenu\s+actions=/);
+    expect(system).toContain("<NativeLinkPreview previewActivationPath={undefined} onPreviewDidClose={onClosed}>");
+    // A message taller than a third of the screen isn't lifted whole: the menu shows its start, measured as the finger
+    // lands, in the system's own preview.
+    expect(menu).toContain("preview={armed && tall ? <MessagePreview message={context.message} /> : null}");
+    expect(shell).not.toContain("useWindowDimensions()");
+    expect(menu).toContain("setTall(size.height > screen.height * TALL_SHARE)");
+    expect(system).toContain(
+      "<NativeLinkPreviewContent style={{ width, height }} preferredContentSize={{ width, height }}>",
+    );
+    for (const file of [menu, system]) expect(file).not.toMatch(/<Link[\s.>]/);
   });
 });
 
@@ -64,7 +93,9 @@ describe("the conversation's rows", () => {
     const chat = chatScreenSource();
     // Each message row is one memoized piece, handed what is its own and callbacks that keep their identity.
     expect(chat).toContain("const ChatMessage = memo(function ChatMessage({");
-    expect(chat).toMatch(/const hands = useMemo<RowHands>\(\s*\(\) => \(\{ onReply, onMission, onRemind, onLongPress,/);
+    expect(chat).toMatch(
+      /const hands = useMemo<RowHands>\(\s*\(\) => \(\{\s*onReply,\s*onSelectText,\s*onMission,\s*onRemind,\s*onLongPress,/,
+    );
     expect(chat).toContain("lit={item.message.id === flashId}");
     expect(chat).toContain("markReceipt={item.message.id === markAt ? receipt : undefined}");
     expect(chat).toContain("lineReceipt={item.message.id === receiptId ? receipt : undefined}");
@@ -133,9 +164,7 @@ describe("the conversation's rows", () => {
     expect(messages).not.toContain("waits");
     // Nor the DM and channel lists, read again with each message: only the thread head's words and count, and the
     // consulted agents' words folded into their askers' quotes, kept until a fold changes (`relaysKey`).
-    expect(messages).toContain(
-      "}, [isThread, threadId, list, startedText, replyCount, superseded, timeLines, relays, t]);",
-    );
+    expect(messages).toContain("}, [isThread, threadId, list, replyCount, superseded, style, relays, t]);");
     expect(chat).toContain("const relays = useMemo(() => relaysNow, [relaysKey]);");
     expect(chat).toContain("[browsing, held, making, waits],");
     expect(chat).toContain('() => messageRows.flatMap((r) => (r.kind === "message" ? [r.message] : [])),');
@@ -181,7 +210,6 @@ describe("older pages", () => {
     expect(chat).toContain("router.push(chatHref(channelId, null, seek));");
     // Away from the latest page: newer pages as the person scrolls down, never pinned to that end.
     expect(chat).toContain("onEndReached={gap ? loadNewer : undefined}");
-    expect(chat).toContain("maintainScrollAtEnd={readHold || gap ? false : GLIDE}");
   });
 });
 
@@ -274,69 +302,111 @@ describe("the working line", () => {
     expect(pop).toContain("initialValues: { opacity: 0, transform: [{ scale: 0.9 }] },");
   });
 
-  test("whoever does the work leads with its orbit (the web's), what it did so far under the words, paced", () => {
+  test("whoever works leads in its aura (the web's), the app it is in on its face, only what it does now", () => {
     // The agent at work, or the one a question or hand-off went to; the stack's small faces are the others, never a
-    // face twice.
-    expect(lines).toContain("const worker = asking ? { id: asking.to, name: asking.toName } : lead;");
-    expect(lines).toContain("<OrbitFace color={agentLook(dir.agentById.get(worker.id)).color} size={ORBIT_FACE}>");
-    expect(lines).toContain("const faces = barFaces(entries).filter((e) => e !== lead);");
-    expect(lines).toContain("usePacedTrail(trailRun ? workTrail(t, trailRun, i18n.language) : NO_TRAIL)");
-    // The folded steps in words ("3 earlier steps"), never a bare "+3".
-    expect(lines).toContain('{t("chat.trail.earlier", { count: trail.earlier })}');
-    expect(lines).not.toContain("+{trail.earlier}");
-    const orbit = src("agent/OrbitFace.tsx");
-    // The web's rings, light and colours, drawn on the UI thread from a clock that runs only while it moves: still
-    // with Reduce Motion and on a screen that isn't showing.
-    expect(orbit).toContain('} from "@agenteschat/ui/agent/orbit";');
-    expect(orbit).toContain("const clock = useOrbitClock(!reduced && !paused);");
-    expect(orbit).not.toMatch(/requestAnimationFrame|setInterval/);
-    // Paced: a step 30 times a second, not at the display's rate, and held on the UI thread while a list moves (or a
-    // screen slides in, or the app is away), carrying on from where it was.
-    expect(orbit).toContain("const ORBIT_FPS = 30;");
-    expect(orbit).toContain("if (livingStill.value) return;");
-    expect(orbit).toContain("const next = Math.floor(exact.value / ORBIT_STEP_MS) * ORBIT_STEP_MS;");
-    // One value per layer, the whole layer recorded in one picture, its paints made once on the JS thread.
-    expect(orbit.match(/useDerivedValue\(/g)).toHaveLength(1);
-    expect(orbit).toContain("return createPicture((canvas) => drawLayer(canvas, rings, c, back, still, ms), bounds);");
-    expect(orbit).not.toMatch(/<(Path|Circle|Oval|Group)\b/);
-    // The rings themselves turn round the face on that clock (the web's `ac-orbit__roll`), their light riding them.
-    // With Reduce Motion each rests at its tilt whatever the clock reached before the setting came on.
-    expect(orbit).toContain("canvas.rotate(ringDegrees(ring, r.roll, ms, still), 0, 0);");
-    expect(orbit).toContain("return still ? ring.tilt : ring.tilt + (360 * (ms / 1000 + roll)) / ring.spin;");
-    expect(orbit).toContain("still={reduced}");
+    // face twice. Agents talking to one another: the one at work now, by `consultLines` (its two lines).
+    expect(lines).toContain(
+      "const worker = talk ? talk.worker : asking ? { id: asking.to, name: asking.toName } : lead;",
+    );
+    // At work its face wears its aura (`AgentFace` in "run" or "think"), sized for it so the face keeps one frame.
+    expect(lines).toContain('mode={atWork ? (asking ? "think" : "run") : "idle"}');
+    expect(lines).toContain("auraSize={leadFace}");
+    // Agents talking: a larger face beside its two lines, and no stack (the talk has its two agents).
+    expect(lines).toContain("const leadFace = talk ? TALK_FACE : LEAD_FACE;");
+    expect(lines).toContain("const faces = talk ? [] : barFaces(entries).filter((e) => e !== lead);");
+    // The app it is in now on its face's corner; no trail of what it did, no pixel per call: its reply's block says so.
+    expect(lines).toContain("const app = away && step !== null ? barApp(away, now) : null;");
+    expect(lines).toContain("{app ? <AppBadge key={app.service ?? app.app} app={app} reduced={reduced} /> : null}");
+    expect(lines).not.toMatch(/workTrail|usePacedTrail|chat\.trail|StepPixels|OrbitFace/);
+    const aura = src("agent/AuraFace.tsx");
+    // The web's aura and colours, drawn on the UI thread from a clock that runs only while it moves: still with Reduce
+    // Motion and on a screen that isn't showing, and stopped while a face keeps its frame with none drawn (`on`).
+    expect(aura).toContain('} from "@agenteschat/ui/agent/aura";');
+    expect(aura).toContain("const clock = useAuraClock(on && !reduced && !paused);");
+    expect(aura).not.toMatch(/requestAnimationFrame|setInterval/);
+    // Paced: a step 30 times a second, not at the display's rate, and held on the UI thread while a screen slides in or
+    // the app is away (never while a list moves: the sign of work keeps going), carrying on from where it was.
+    expect(aura).toContain("const AURA_FPS = 30;");
+    expect(aura).toContain("if (workStill.value) return;");
+    expect(aura).toContain("const next = Math.floor(exact.value / AURA_STEP_MS) * AURA_STEP_MS;");
+    // One value for the aura, recorded in one picture, what it is drawn with made once on the JS thread.
+    expect(aura.match(/useDerivedValue\(/g)).toHaveLength(1);
+    expect(aura).toContain("return createPicture((canvas) => drawAura(canvas, aura, phase, reduced, ms), bounds);");
+    expect(aura).not.toMatch(/<(Path|Circle|Oval|Group)\b/);
+    // Drawn under the face: a crisp line right outside it (the tile and the tile grown by the line's width, no blur),
+    // the light a sweep turned round the face on it (the web's conic); with Reduce Motion the line alone, stronger.
+    expect(aura).toContain("Skia.Shader.MakeSweepGradient(");
+    expect(aura).toContain("canvas.drawDRRect(a.outer, a.inner, light);");
+    expect(aura).toContain("outer: tile(width),");
+    expect(aura).not.toContain("MaskFilter");
+    expect(aura).toContain("glow.setAlphaf(WORK_AURA.stillGlow);");
+    expect(aura.indexOf("<Canvas")).toBeLessThan(aura.indexOf("{children}"));
   });
 
-  test("a ring turned upright is never clipped or into a name: the line and the pinned strip have room", () => {
-    // How far past the face a ring stands upright, in faces: its radius and the dot at its head.
-    const reach = Math.max(...ORBIT_RINGS.map((r) => r.r / 2)) - 0.5 + ORBIT_LIGHT.dot / 100;
+  test("the aura is never clipped or into a name: the line and the pinned strip have room", () => {
     // The working line clips nothing (its 24-point face in a 28-point line).
     const pill = between(lines, "  pill: {", "},");
     expect(pill).not.toContain("overflow");
     // The pinned strip scrolls (it clips at its top) and its names sit under the faces.
     const strip = src("features/chats/PinnedStrip.tsx");
     const num = (re: RegExp) => Number(strip.match(re)?.[1]);
-    const face = num(/const FACE = (\d+);/) - 2;
+    // How far past the face its aura reaches: its line's width.
+    const width = workAuraWidth(num(/const FACE = (\d+);/));
     const above = num(/strip: \{[^}]*paddingTop: (\d+)/) + num(/itemIn: \{[^}]*paddingVertical: (\d+)/);
-    expect(above).toBeGreaterThanOrEqual(reach * face);
-    // Under the face: the gap and the footnote's room over its capitals (18-point line, 13-point text) clear the tip.
-    expect(num(/itemIn: \{[^}]*gap: (\d+)/) + 4).toBeGreaterThanOrEqual(reach * face);
+    expect(above).toBeGreaterThanOrEqual(width);
+    // Under the face: the gap and the footnote's room over its capitals (18-point line, 13-point text) clear it.
+    expect(num(/itemIn: \{[^}]*gap: (\d+)/) + 4).toBeGreaterThanOrEqual(width);
   });
 
   test('"View" reaches 44 points', () => {
     expect(lines).toContain(
-      "hitSlop={{ top: (TOUCH - SEE_LINE) / 2, bottom: (TOUCH - SEE_LINE) / 2, left: 12, right: 12 }}",
+      "hitSlop={{ top: (TOUCH - seeLine) / 2, bottom: (TOUCH - seeLine) / 2, left: 12, right: 12 }}",
     );
-    expect(lines).toContain("const SEE_LINE = 16;");
+    // Its line: the working line's words', or the small text's beside agents talking to one another.
+    expect(lines).toContain("const seeLine = talk ? TALK_LINE : SEE_LINE;");
+    expect(lines).toContain("const SEE_LINE = LINE_LINE;");
+    expect(lines).toContain("const LINE_LINE = 20;");
+    expect(lines).toContain("const TALK_LINE = 20;");
+  });
+
+  test("on Android the line and the return resting in its place are one 48-point row: the dock never jumps", () => {
+    // The 28-point line in the middle of a finger's row on Android; iOS keeps 8 under it, over the field. Both the
+    // same, so the dock above the composer keeps its height as one replaces the other.
+    const row = 'dock: Platform.OS === "android" ? { paddingVertical: (TOUCH - 28) / 2 } : { paddingBottom: 8 },';
+    expect(lines).toContain(row);
+    const returns = src("features/chat/Returns.tsx");
+    expect(returns).toContain(row);
+    expect(lines).toContain("<Animated.View style={[styles.dock, style]}>");
+    expect(returns).toContain("<View style={[styles.dock, style]}>");
+  });
+
+  test("its names in ink are semibold on iOS and Material's medium on Android, inside a caption's raw text too", () => {
+    // A name in the line is raw text inside the kit's caption, which the kit's own weight never reaches: the style
+    // says the platform's weight itself.
+    expect(lines).toContain("<RNText key={i} style={[styles.ink, { color: c.ink }]}>");
+    expect(lines).toContain("ink: { fontWeight: weightOn(os, weights.semibold) },");
+    expect(lines).not.toContain('ink: { fontWeight: "600" }');
+    expect([weightOn("ios", weights.semibold), weightOn("android", weights.semibold)]).toEqual(["600", "500"]);
   });
 });
 
 describe("small targets", () => {
-  test("the reply bar's × and the quote's line reach 44 points", () => {
+  test("the reply bar's × and the quote's line reach a finger's target", () => {
     const quote = src("features/chat/QuoteLine.tsx");
-    expect(quote).toContain("hitSlop={(TOUCH - X) / 2}");
+    // iOS: the × reaches it with slop.
+    expect(quote).toContain("hitSlop={ANDROID ? undefined : (TOUCH - X) / 2}");
     expect(quote).toContain("hitSlop={{ top: (TOUCH - LINE) / 2, bottom: (TOUCH - LINE) / 2 }}");
     expect(quote).toContain("const LINE = 20;");
     expect(quote).toContain("const X = 16;");
+    // Android: slop past the bar never reached the ×, so the bar is a finger's target tall and the × a square of it at
+    // the bar's end, pressed with Material's round ripple instead of a fade.
+    expect(quote).toContain("<View style={[styles.bar, ANDROID && styles.barTall, { backgroundColor: c.sunken }]}>");
+    expect(quote).toContain("barTall: { minHeight: TOUCH },");
+    expect(quote).toContain(
+      'xBox: { width: TOUCH, height: TOUCH, marginRight: -BAR_X, alignItems: "center", justifyContent: "center" },',
+    );
+    expect(quote).toContain("android_ripple={rippleOf(c.ripple, { borderless: true, radius: 20 })}");
+    expect(quote).toContain("style={({ pressed }) => (ANDROID ? styles.xBox : pressed && styles.pressed)}");
   });
 });
 
@@ -425,7 +495,7 @@ describe("a voice message's row", () => {
 
   test("it plays at once with its button spinning; only a failed player asks the server whether the audio is gone", () => {
     expect(row).toContain("const starting = useSyncExternalStore(subscribePlayback, startingId) === clipId;");
-    expect(row).toContain('<ActivityIndicator size="small" color={c.bg} />');
+    expect(row).toContain('<ActivityIndicator size="small" color={own?.fill ?? c.bg} />');
     const toggle = between(row, "const toggle = () => {", "const seek =");
     expect(toggle.indexOf("const failed = (reason?: unknown) => {")).toBeGreaterThan(-1);
     expect(toggle.indexOf("isGone?.()")).toBeGreaterThan(toggle.indexOf("const failed = (reason?: unknown) => {"));

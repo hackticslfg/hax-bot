@@ -153,8 +153,7 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
   "drive:read": { label: "Read files", description: "Read files in the Drive." },
   "drive:write": {
     label: "Write files",
-    description:
-      "Create reports, spreadsheets, presentations, canvases, diffs and pages in the Drive, and generate images.",
+    description: "Create, edit, organize and delete Drive files, and generate images.",
   },
   "issues:read": { label: "Read issues", description: "List and read issues." },
   "calendar:read": { label: "View calendar", description: "View events and free time." },
@@ -177,10 +176,13 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     label: "Run code",
     description: "Run code and skill scripts on the agent's computer (files kept between conversations).",
   },
+  "sandbox:files": {
+    label: "Files only",
+    description: "Read and edit files in its folders on the agent's computer, with no commands.",
+  },
   "browser:use": {
     label: "Use a browser",
-    description:
-      "Browse websites in its own browser on the agent's computer (logins kept per agent). Needs the browser turned on on that computer.",
+    description: "Browse in the agent's own browser or in tabs a person shares through the extension.",
   },
   "desktop:use": {
     label: "Use its desktop",
@@ -314,14 +316,15 @@ export function toolAccess(
   return "off";
 }
 
-/** `drive:read` → `drive:write` for built-in scopes that have both; otherwise null. */
+/** `drive:read` → `drive:write` for built-in scopes that have both (and files → running code); otherwise null. */
 export function impliedByWrite(scope: string) {
+  if (scope === "sandbox:files") return "sandbox:run";
   const m = /^(drive|issues|calendar|wiki):read$/.exec(scope);
   return m ? `${m[1]}:write` : null;
 }
 
 /** Scopes that "all tools" (`*`) doesn't cover: the agent's computer (commands, its browser, its desktop). */
-export const NOT_IN_ALL: ReadonlySet<string> = new Set(["sandbox:run", "browser:use", "desktop:use"]);
+export const NOT_IN_ALL: ReadonlySet<string> = new Set(["sandbox:run", "sandbox:files", "browser:use", "desktop:use"]);
 
 export const isAllowed = (state: AccessState) => state === "granted" || state === "inherited";
 

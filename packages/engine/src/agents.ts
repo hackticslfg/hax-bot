@@ -57,6 +57,7 @@ import { publishAgentsChanged, publishListChanged } from "./events";
 import type { CommandApproval } from "./missions";
 import { recordOperatorEvent } from "./operator-events";
 import { can, getMembership, type Membership, requireActiveMembership, requirePermission } from "./organizations";
+import { productEvent } from "./product-events";
 import { isRightHand, RIGHT_HAND_EDITABLE, refuseRightHand, rightHandPermanent } from "./right-hand";
 import { newSetup, type SetupExtras, setupOf } from "./setup-checklist";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
@@ -133,6 +134,10 @@ export interface AgentInput {
   autonomyBrakes?: Partial<AutonomySettings>;
   /** How much it asks before acting (ADR 0173): its own choice; null follows the workspace's. */
   approvalsLevel?: ApprovalsLevel | null;
+  /** Its voice in calls (ADR 0298), one of the voice service's; null: the service picks one when it first joins. */
+  voiceId?: string | null;
+  /** How lively its face is in calls (ADR 0298). */
+  callLook?: "calm" | "natural" | "expressive";
 }
 
 /**
@@ -181,7 +186,7 @@ export async function validateAgentFields(db: Database, orgId: string, input: Pa
     const onEndpoint = await endpointModelError(db, orgId, input.model, input.credentialId);
     if (onEndpoint) throw onEndpoint;
     throw new ValidationError(
-      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, or one OpenRouter lists`,
+      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, one OpenRouter lists, or one the workspace's own key lists`,
     );
   }
   if (input.monthlyBudgetNanoUsd != null && input.monthlyBudgetNanoUsd < 0) {
@@ -336,8 +341,11 @@ export async function createAgent(
     setup?: { role: string | null } & SetupExtras;
   },
   defaults: { model: string },
-  /** `via`: the agent whose card it was created from (the audit's "via"). */
-  options: { remember?: boolean; via?: string; pubsub?: PubSub } = {},
+  /**
+   * `via`: the agent whose card it was created from (the audit's "via"). `asksAlways`: it asks a person before every
+   * tool call, whoever creates it: asking more is never wider, so this needs no `manage_agents` (an import's own level).
+   */
+  options: { remember?: boolean; via?: string; pubsub?: PubSub; asksAlways?: boolean; fromPackage?: boolean } = {},
 ): Promise<Agent> {
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
   const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, ...fields } = input;
@@ -394,7 +402,7 @@ export async function createAgent(
   // A personal workspace's agent starts with broad access (ADR 0159 §3a): every app connected there and its
   // calendar. Only from someone who may give access, so a family member's own agent starts as a team's does.
   // Sensitive tools still ask a person on every call; mail, databases and the computer keep their own switches.
-  const broad = personal && can(membership, "manage_agents");
+  const broad = !options.fromPackage && personal && can(membership, "manage_agents");
   let agent: Agent;
   try {
     // One transaction: a value refused on the way (a role of its audience that isn't the workspace's) makes no agent.
@@ -405,7 +413,7 @@ export async function createAgent(
         .values({
           ...values,
           ...brainAuto,
-          ...(await approvalsLevelFields(tx, orgId, approvalsLevel)),
+          ...(await approvalsLevelFields(tx, orgId, options.asksAlways ? "always" : approvalsLevel)),
           machineId: home,
           orgId,
           ownerUserId,
@@ -429,6 +437,7 @@ export async function createAgent(
           handle: row.handle,
           model: row.model,
           ...(autonomy ? { autonomy } : {}),
+          ...(row.approvalsLevelOwn ? { approvalsLevel: row.approvalsLevel } : {}),
           ...(broad ? { access: "broad" } : {}),
           ...(options.via ? { via: options.via } : {}),
         },
@@ -444,7 +453,12 @@ export async function createAgent(
         tx,
         orgId,
         made.id,
-        DEFAULT_AGENT_SCOPES.map((scope) => ({ connectionId: null, scope })),
+        // Imported instructions start with workspace tools only. The owner can grant computer and other access later.
+        DEFAULT_AGENT_SCOPES.filter(
+          (scope) =>
+            !options.fromPackage ||
+            ["context", "memory", "issues", "drive", "skills", "wiki"].includes(scope.split(":")[0] ?? ""),
+        ).map((scope) => ({ connectionId: null, scope })),
       );
       if (broad) {
         const apps = await tx
@@ -469,7 +483,7 @@ export async function createAgent(
         );
       }
       // Its owner's personal connections go on for it, as for their other agents (ADR 0099 addendum).
-      if (made.ownerUserId) {
+      if (made.ownerUserId && !options.fromPackage) {
         const own = await tx
           .select({ id: connectorConnections.id })
           .from(connectorConnections)
@@ -523,6 +537,13 @@ export async function createAgent(
   caches.agents.delete(`${orgId}:team`);
   agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
   await publishAgentsChanged(options.pubsub, orgId);
+  // Product analytics: from an agent's card or by a person, and the ready-made role it started from, if any.
+  await productEvent(db, {
+    orgId,
+    userId: actorId,
+    event: "agent_created",
+    props: { from: options.via ? "agent_card" : "person", ...(setup?.role ? { role: setup.role } : {}) },
+  });
   return agent;
 }
 
@@ -584,7 +605,7 @@ export async function handOver(
   await repointApprovals(deps, before.orgId, [before.id], owner);
 }
 
-/** The right hand's instructions, role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. */
+/** The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. */
 function refuseRightHandFields(agent: Pick<Agent, "builtin">, patch: Partial<AgentInput>) {
   const fixed = Object.keys(patch).filter(
     (k) => patch[k as keyof AgentInput] !== undefined && !RIGHT_HAND_EDITABLE.has(k),
@@ -596,7 +617,7 @@ function refuseRightHandFields(agent: Pick<Agent, "builtin">, patch: Partial<Age
 const OWNER_MODEL_FIELDS: ReadonlySet<string> = new Set(["model", "credentialId"]);
 
 /** What whoever edits an agent changes (`editsAgent`, ADR 0085 addendum of 2026-11-17): how it works, not its reach. */
-const EDITOR_FIELDS: ReadonlySet<string> = new Set(["instructions", "role"]);
+const EDITOR_FIELDS: ReadonlySet<string> = new Set(["instructions", "role", "voiceId", "callLook"]);
 
 /**
  * Who may make this change of an agent's fields: who manages it anything (`managesAgent`); who edits it its
@@ -733,7 +754,16 @@ export async function updateAgent(
   try {
     [agent] = await db
       .update(agents)
-      .set({ ...stored, ...(next ?? {}), ...level, ...handover, ...previous, ...editors, updatedAt: new Date() })
+      .set({
+        ...stored,
+        ...(stored.voiceId === undefined ? {} : { voiceSource: stored.voiceId ? ("chosen" as const) : null }),
+        ...(next ?? {}),
+        ...level,
+        ...handover,
+        ...previous,
+        ...editors,
+        updatedAt: new Date(),
+      })
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
       .returning();
   } catch (error) {
@@ -1047,6 +1077,10 @@ export const agentView = (a: Agent) => ({
   approvalsLevel: a.approvalsLevel,
   /** Whether that level is its own choice; false: it follows the workspace's. */
   approvalsLevelOwn: a.approvalsLevelOwn,
+  /** Its voice in calls (ADR 0298); null: none chosen yet. */
+  voiceId: a.voiceId ?? null,
+  /** How lively its face is in calls. */
+  callLook: a.callLook,
   createdAt: a.createdAt,
 });
 

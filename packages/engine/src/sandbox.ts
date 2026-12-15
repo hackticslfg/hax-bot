@@ -1,11 +1,24 @@
-import { AGENT_FOLDERS_PROTOCOL, type PubSub, type SandboxProvider } from "@agenteschat/adapters";
-import { type Database, eq, schema } from "@agenteschat/db";
+import {
+  AGENT_FOLDERS_PROTOCOL,
+  LOCAL_MCP_LIMITS,
+  LOCAL_MCP_PROTOCOL,
+  LOCAL_MCP_TOOL,
+  LOCAL_MCP_VAR,
+  type LocalMcpServerInfo,
+  OWN_MCP_PROTOCOL,
+  OWN_MCP_TOOLS_PROTOCOL,
+  type PubSub,
+  type SandboxProvider,
+} from "@agenteschat/adapters";
+import { and, type Database, eq, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
 import { getAgent, getAgentCached } from "./agents";
+import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { managesAgent, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
+import { caches } from "./cache";
 import type { WorkspaceComputer } from "./context";
 import { checkDeviceUse, noteDeviceInUse, pickDevice, seenAgo, waitHint, workspaceDevices } from "./device-resolve";
-import { ForbiddenError, NotFoundError } from "./errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { cutText, cutTextEnd } from "./format";
 import { codeCommitAuthor } from "./git/person-account";
 import { computerBackSoon, type MachineCaller } from "./machine-hub";
@@ -14,23 +27,26 @@ import { computerPreparing } from "./machine-provisioning";
 import {
   type ComputerTarget,
   computerTarget,
+  getMachine,
   MachineOfflineError,
   MachinePausedError,
+  type MachineRow,
   REMOVED_COMPUTER_MESSAGE,
   type ShownMaintenance,
 } from "./machines";
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
+import { place, placeName } from "./places";
 import { isRightHand } from "./right-hand";
-import { machineScope, NO_HOME_MESSAGE, type ScopeContext, toolMachineId } from "./right-hand-seats";
+import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
 import { runnerUpdateWay } from "./runner-update";
-import { SANDBOX_SCOPE } from "./sandbox-scope";
-import { grantedScopeKeys, isAllowed, toolAccess } from "./tools/scopes";
+import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox-scope";
+import { grantedScopeKeys, isAllowed, toolAccess, VAULT_LIST_TOOL, VAULT_READ_SCOPE } from "./tools/scopes";
 import type { ToolContext } from "./tools/types";
 
 const { orgSandboxSettings } = schema;
 
-export { SANDBOX_SCOPE };
+export { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE };
 
 export const SANDBOX_LIMITS = {
   /** The most an organization's default command timeout (`execTimeoutSeconds`) can be. */
@@ -39,6 +55,8 @@ export const SANDBOX_LIMITS = {
   machineMaxTimeoutSeconds: 3600,
   stdoutChars: 20_000,
   stderrChars: 8_000,
+  /** What a computer sends back per stream of a command whose result is cut to the two above (head and tail). */
+  outputBytes: 128 * 1024,
   fileReadChars: 40_000,
   maxFileBytes: 5 * 1024 * 1024,
   codeChars: 100_000,
@@ -63,8 +81,7 @@ export interface SandboxDeps {
 }
 
 /** Told when the agent has no computer. */
-export const NO_COMPUTER_MESSAGE =
-  "You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (Settings › Devices).";
+export const NO_COMPUTER_MESSAGE = `You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (${place("devices")}).`;
 
 /** Told instead while the workspace's own computer is still being prepared (ADR 0056 §10). */
 export const PREPARING_COMPUTER_MESSAGE =
@@ -202,7 +219,7 @@ export async function withSandbox<T>(
   // In a code session (ADR 0215) the work runs on the session's computer, where its worktree is; with no worktree
   // there for its own agent, nothing runs in the agent's own folder instead.
   if (ctx.codeSession?.unavailable) throw new SandboxUnavailableError(ctx.codeSession.unavailable);
-  const machineId = ctx.codeSession?.place?.machineId ?? (await toolMachineId(deps.db, agent));
+  const machineId = ctx.codeSession?.place?.machineId ?? (await toolMachineId(deps.db, agent, ctx));
   if (agent && machineId) {
     return withMachine(deps, ctx, { machineId, handle: agent.handle, name: agent.name }, fn, options);
   }
@@ -333,6 +350,8 @@ export async function agentComputerInfo(
   agentId: string,
   /** In a mission's thread: the mission's computer (ADR 0029), which may not be the agent's. */
   machineOverride?: { machineId: string | null } | null,
+  /** The call behind it: where the right hand's seat for it sits (`toolMachineId`). */
+  run?: RunRef,
 ): Promise<
   /** `preparing`: the workspace's own computer is on its way (ADR 0056 §10). */
   | { kind: "none"; preparing: boolean }
@@ -360,7 +379,7 @@ export async function agentComputerInfo(
 > {
   const agent = await getAgentCached(deps.db, orgId, agentId);
   if (machineOverride && !machineOverride.machineId) return { kind: "removed" };
-  const machineId = machineOverride?.machineId ?? (await toolMachineId(deps.db, agent));
+  const machineId = machineOverride?.machineId ?? (await toolMachineId(deps.db, agent, run));
   if (!machineId) return { kind: "none", preparing: await computerPreparing(deps, orgId) };
   const status = await deps.machines?.hub.status(machineId);
   if (!status || status.orgId !== orgId) return { kind: "removed" };
@@ -383,6 +402,385 @@ export async function agentComputerInfo(
 /** `GET …/agents/{id}/computer`: which computer the agent uses (ADR 0025). */
 export interface AgentComputerView {
   target: ComputerTarget;
+  /** For whoever owns or manages the agent on a person's own computer (`ownersComputer`); null elsewhere. */
+  ownMcp: OwnMcp | null;
+}
+
+/**
+ * Why the agent's Claude Code can't load its computer owner's own MCP servers there: another brain; agents that each
+ * work as their own OS user (none of them reads the owner's settings); a saved sign-in on a runner before
+ * `LOCAL_MCP_PROTOCOL`, whose folder is that Claude Code's home instead of the owner's; or a runner older than
+ * `OWN_MCP_PROTOCOL`, which would load the folder's settings.
+ */
+export type OwnMcpBlock = "brain" | "system" | "sign_in" | "runner";
+
+/** One of the owner's servers on the agent's computer, as the agent page shows it. */
+export interface OwnMcpServer extends LocalMcpServerInfo {
+  on: boolean;
+  /** The Vault keys (variable names) picked for it by hand. */
+  keys: string[];
+  /** Variables it waits for (`needs`) that a Vault key of that name fills by itself (`linkedKeys`). */
+  auto: string[];
+  /** Variables it waits for that no key fills: it isn't ready until each is in the Vault. */
+  missing: string[];
+  /** Its tools this agent doesn't get. */
+  hidden: string[];
+}
+
+/** "Use this computer's own MCP servers" (ADR 0032): what is on, and what keeps it from working now. */
+export interface OwnMcp {
+  on: boolean;
+  blocked: OwnMcpBlock | null;
+  /**
+   * Each server the computer reports (`LOCAL_MCP_PROTOCOL`), picked or not. Absent: an older runner there, which
+   * loads every server or none (`on`).
+   */
+  servers?: OwnMcpServer[];
+  /** The viewer connected the computer: they may add a server or a key. Anyone who manages the agent may remove. */
+  canAdd: boolean;
+  /**
+   * Vault keys shared with the agent that the viewer may pick for a server: the team's and the viewer's own. Null: the
+   * agent may not see the Vault ("See the Vault" off), so no server of it takes a key.
+   */
+  vaultKeys: string[] | null;
+  /** Whose plan the agent thinks with, so whose account these servers' data reaches; null: the computer's own sign-in. */
+  plan: { label: string; owner: string | null } | null;
+}
+
+/** What `agents.own_mcp_servers` holds: each picked server with its keys and the tools it hides from the agent. */
+export type OwnMcpPick = { name: string; keys?: string[]; hidden?: string[] };
+
+/**
+ * The variables `server` waits for that a Vault key of the same name fills without being picked: a program on the
+ * computer only, from `vault` (the keys shared with the agent that the computer's owner may hand it).
+ */
+export const linkedKeys = (server: LocalMcpServerInfo, pick: OwnMcpPick, vault: readonly string[] | null) =>
+  server.type === "stdio" && vault
+    ? (server.needs ?? []).filter((n) => vault.includes(n) && !(pick.keys ?? []).includes(n))
+    : [];
+
+const ownMcpBlock = (
+  agent: { brain: string; brainAccountId: string | null },
+  machine: Pick<MachineRow, "kind" | "executors" | "protocol">,
+): OwnMcpBlock | null =>
+  agent.brain !== "claude_code"
+    ? "brain"
+    : machine.executors?.mode === "system"
+      ? "system"
+      : agent.brainAccountId && machine.protocol < LOCAL_MCP_PROTOCOL
+        ? "sign_in"
+        : // The server's own computer only ever gets picked servers, never the owner's settings (`personalMcp`).
+          machine.protocol < (machine.kind === "host" ? LOCAL_MCP_PROTOCOL : OWN_MCP_PROTOCOL)
+          ? "runner"
+          : null;
+
+/** The servers the computer reports (`LOCAL_MCP_PROTOCOL`); null on an older runner. */
+const reportedServers = (machine: Pick<MachineRow, "executors" | "protocol">): LocalMcpServerInfo[] | null =>
+  machine.protocol < LOCAL_MCP_PROTOCOL ? null : (machine.executors?.claude?.mcpServers ?? []);
+
+/** What is on for the agent on this computer now: null (the column) is every server it reports. */
+function currentPicks(
+  agent: { ownMcpMachineId: string | null; ownMcpServers: OwnMcpPick[] | null },
+  machine: Pick<MachineRow, "id" | "executors" | "protocol">,
+): OwnMcpPick[] {
+  if (agent.ownMcpMachineId !== machine.id) return [];
+  return agent.ownMcpServers ?? (reportedServers(machine) ?? []).map((s) => ({ name: s.name }));
+}
+
+/**
+ * Whether `next` lets in anything `current` doesn't: a server, a key for one, or a tool it hid. Only whoever connected
+ * the computer widens; narrowing (hiding a tool too) is open to anyone who manages the agent.
+ */
+export function widens(current: readonly OwnMcpPick[], next: readonly OwnMcpPick[]): boolean {
+  return next.some((n) => {
+    const was = current.find((c) => c.name === n.name);
+    return (
+      !was ||
+      (n.keys ?? []).some((k) => !(was.keys ?? []).includes(k)) ||
+      (was.hidden ?? []).some((h) => !(n.hidden ?? []).includes(h))
+    );
+  });
+}
+
+/**
+ * A computer that is one person's own, so its user-scope MCP servers are theirs to lend (ADR 0032): one they connected,
+ * or the server's own computer (`host`) whose runner runs every agent as its one OS user (single mode, as on the Mac
+ * the desktop app runs the server on), as its recorded pairer (ADR 0085 §3). A host in system mode, or one whose mode
+ * isn't known yet (no hello), and the workspace's computers (`managed`) are nobody's.
+ */
+const ownersComputer = (machine: Pick<MachineRow, "kind" | "pairedByUserId" | "executors" | "lastSeenAt">) =>
+  machine.pairedByUserId !== null &&
+  (machine.kind === "connected" ||
+    (machine.kind === "host" && machine.lastSeenAt !== null && machine.executors?.mode !== "system"));
+
+/** The agent and its person's own computer (`ownersComputer`), for anyone who owns or manages the agent; else null. */
+async function ownMcpComputer(db: Database, orgId: string, agentId: string) {
+  const agent = await getAgent(db, orgId, agentId);
+  const machine = agent?.machineId ? await getMachine(db, orgId, agent.machineId) : null;
+  if (!agent || !machine || !ownersComputer(machine)) return null;
+  return { agent, machine };
+}
+
+/** Key names of the Vault shared with the agent that `viewerId` may hand it: the team's and their own. */
+async function vaultKeysFor(db: Database, orgId: string, agentId: string, viewerId: string): Promise<string[] | null> {
+  const granted = await grantedScopeKeys(db, orgId, agentId);
+  if (!isAllowed(toolAccess(granted, { name: VAULT_LIST_TOOL, scope: VAULT_READ_SCOPE }))) return null;
+  const { vaultItems } = schema;
+  const rows = await db
+    .selectDistinct({ name: vaultItems.keyName })
+    .from(vaultItems)
+    .where(
+      and(
+        eq(vaultItems.orgId, orgId),
+        eq(vaultItems.kind, "key"),
+        isNotNull(vaultItems.keyName),
+        or(isNull(vaultItems.ownerUserId), eq(vaultItems.ownerUserId, viewerId)),
+        or(eq(vaultItems.allAgents, true), sql`${agentId}::uuid = any(${vaultItems.agentIds})`),
+      ),
+    );
+  return rows.flatMap((r) => (r.name ? [r.name] : [])).sort();
+}
+
+/** The plan the agent thinks with, and whose it is. */
+async function planOf(
+  db: Database,
+  orgId: string,
+  accountId: string | null,
+  viewerId: string,
+): Promise<OwnMcp["plan"]> {
+  if (!accountId) return null;
+  const { machineAccounts, users } = schema;
+  const [row] = await db
+    .select({ ...accountNameColumns, owner: users.name })
+    .from(machineAccounts)
+    .leftJoin(users, eq(users.id, machineAccounts.createdBy))
+    .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, accountId)));
+  return row ? { label: accountDisplayName(row, viewerId), owner: row.owner ?? null } : null;
+}
+
+/** The setting as `viewerId` (who owns or manages the agent) sees it. */
+export async function ownMcpOf(db: Database, viewerId: string, orgId: string, agentId: string): Promise<OwnMcp | null> {
+  const at = await ownMcpComputer(db, orgId, agentId);
+  if (!at) return null;
+  return viewOf(db, at.agent, at.machine, viewerId);
+}
+
+async function viewOf(
+  db: Database,
+  agent: NonNullable<Awaited<ReturnType<typeof getAgent>>>,
+  machine: MachineRow,
+  viewerId: string,
+): Promise<OwnMcp> {
+  const picks = currentPicks(agent, machine);
+  const reported = reportedServers(machine);
+  const owner = machine.pairedByUserId;
+  const [vaultKeys, ownersKeys, plan] = await Promise.all([
+    vaultKeysFor(db, agent.orgId, agent.id, viewerId),
+    owner && owner !== viewerId ? vaultKeysFor(db, agent.orgId, agent.id, owner) : null,
+    planOf(db, agent.orgId, agent.brainAccountId, viewerId),
+  ]);
+  const linkable = owner === viewerId ? vaultKeys : ownersKeys;
+  return {
+    on: picks.length > 0 || (reported === null && agent.ownMcpMachineId === machine.id),
+    blocked: ownMcpBlock(agent, machine),
+    ...(reported
+      ? {
+          servers: reported.map((s) => {
+            const pick = picks.find((p) => p.name === s.name) ?? { name: s.name };
+            const keys = pick.keys ?? [];
+            const auto = linkedKeys(s, pick, linkable);
+            return {
+              ...s,
+              on: picks.includes(pick),
+              keys,
+              auto,
+              missing: s.type === "stdio" ? (s.needs ?? []).filter((n) => !keys.includes(n) && !auto.includes(n)) : [],
+              hidden: pick.hidden ?? [],
+            };
+          }),
+        }
+      : {}),
+    canAdd: machine.pairedByUserId === viewerId,
+    vaultKeys,
+    plan,
+  };
+}
+
+/** `PUT …/computer/own-mcp`: every server or none (`on`, any runner), or these servers (`servers`, protocol 100). */
+export type OwnMcpChange = { on: boolean } | { servers: OwnMcpPick[] };
+
+/**
+ * Lets the agent's Claude Code load MCP servers of whoever connected its computer, there only (ADR 0032). Theirs to
+ * give: adding a server or a key takes that person, who also manages or owns the agent. Taking one away is open to
+ * anyone who manages the agent. A key goes only to a stdio server, only to an agent that may see the Vault, and only
+ * one shared with it.
+ */
+export async function setAgentOwnMcp(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  change: OwnMcpChange | boolean,
+): Promise<OwnMcp> {
+  await requireComputerManager(db, actorId, orgId, agentId);
+  const at = await ownMcpComputer(db, orgId, agentId);
+  if (!at) {
+    throw new ValidationError(
+      "This agent isn't on a person's own computer, so there are no MCP servers of theirs to use.",
+      "machine.own_mcp_no_computer",
+    );
+  }
+  const { agent, machine } = at;
+  const asked: OwnMcpChange = typeof change === "boolean" ? { on: change } : change;
+  const reported = reportedServers(machine);
+  const current = currentPicks(agent, machine);
+  let next: OwnMcpPick[] | null;
+  if ("on" in asked) {
+    next = asked.on ? null : [];
+  } else {
+    if (!reported) throw new ValidationError(OWN_MCP_BLOCKED.runner, "machine.own_mcp_blocked");
+    next = asked.servers.map((p) => ({
+      name: p.name,
+      ...(p.keys?.length ? { keys: [...new Set(p.keys)] } : {}),
+      ...(p.hidden?.length ? { hidden: [...new Set(p.hidden)].sort() } : {}),
+    }));
+    if (new Set(next.map((p) => p.name)).size !== next.length) {
+      throw new ValidationError("Each server once.", "machine.own_mcp_invalid");
+    }
+    for (const p of next) {
+      const server = reported.find((s) => s.name === p.name);
+      if (!server) {
+        throw new ValidationError(
+          `${p.name} isn't one of this computer's MCP servers. Add it there with claude mcp add --scope user, then pick it.`,
+          "machine.own_mcp_unknown",
+        );
+      }
+      if (p.hidden) {
+        if (p.hidden.length > LOCAL_MCP_LIMITS.tools || p.hidden.some((h) => !LOCAL_MCP_TOOL.test(h))) {
+          throw new ValidationError(
+            `At most ${LOCAL_MCP_LIMITS.tools} hidden tools per server, each named as the server names it.`,
+            "machine.own_mcp_invalid",
+          );
+        }
+        const was = current.find((c) => c.name === p.name)?.hidden ?? [];
+        if (machine.protocol < OWN_MCP_TOOLS_PROTOCOL && p.hidden.some((h) => !was.includes(h))) {
+          throw new ValidationError(OWN_MCP_BLOCKED.runner, "machine.own_mcp_blocked");
+        }
+      }
+      if (!p.keys) continue;
+      if (server.type !== "stdio") {
+        throw new ValidationError(
+          `${p.name} isn't a program on the computer, so it takes no Vault key.`,
+          "machine.own_mcp_invalid",
+        );
+      }
+      if (p.keys.length > LOCAL_MCP_LIMITS.keys || p.keys.some((k) => !LOCAL_MCP_VAR.test(k))) {
+        throw new ValidationError(
+          `At most ${LOCAL_MCP_LIMITS.keys} keys per server, each a variable name.`,
+          "machine.own_mcp_invalid",
+        );
+      }
+    }
+  }
+  const resolved: OwnMcpPick[] = next ?? (reported ?? []).map((s) => ({ name: s.name }));
+  if (next === null || widens(current, resolved)) {
+    if (machine.pairedByUserId !== actorId) {
+      throw new ForbiddenError(
+        "Only the person whose computer this agent uses can let it use more of their MCP servers or keys there. Ask them.",
+        "machine.not_owner",
+      );
+    }
+    const blocked = ownMcpBlock(agent, machine);
+    if (blocked) throw new ValidationError(OWN_MCP_BLOCKED[blocked], "machine.own_mcp_blocked");
+    const added = resolved.flatMap((p) => {
+      const was = current.find((c) => c.name === p.name)?.keys ?? [];
+      return (p.keys ?? []).filter((k) => !was.includes(k));
+    });
+    if (added.length > 0) {
+      const keys = await vaultKeysFor(db, orgId, agentId, actorId);
+      if (!keys) {
+        throw new ValidationError(
+          "This agent may not see the Vault. Turn on See the Vault in its tools first, then pick the key.",
+          "machine.own_mcp_vault_off",
+        );
+      }
+      const unshared = added.find((k) => !keys.includes(k));
+      if (unshared) {
+        throw new ValidationError(
+          `No Vault key named ${unshared} is shared with this agent. Share it in ${placeName("vault")}, then pick it.`,
+          "machine.own_mcp_vault_key",
+        );
+      }
+    }
+  }
+  const off = next !== null && next.length === 0;
+  await db
+    .update(schema.agents)
+    .set({ ownMcpMachineId: off ? null : machine.id, ownMcpServers: off ? null : next, updatedAt: new Date() })
+    .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId)));
+  caches.agents.delete(`${orgId}:${agentId}`);
+  await recordAudit(db, {
+    orgId,
+    actor: { type: "person", id: actorId },
+    action: "agent.own_mcp",
+    target: { type: "agent", id: agentId },
+    details: { machineId: machine.id, on: !off, servers: off ? [] : (next ?? "all") },
+  });
+  const after = await getAgent(db, orgId, agentId);
+  return viewOf(db, after ?? agent, machine, actorId);
+}
+
+const OWN_MCP_BLOCKED: Record<OwnMcpBlock, string> = {
+  brain: "Only Claude Code loads this computer's own MCP servers. Switch the agent to Claude Code first.",
+  system: "On this computer each agent works as its own user, so none of them reads your MCP servers.",
+  sign_in:
+    "This agent signs in with a saved account, and the agentes.chat program on this computer is too old to give it your MCP servers. Update it, or switch the agent to the computer's own sign-in.",
+  runner: "The agentes.chat program on this computer is too old for this. Update it, then turn this on.",
+};
+
+/** What a turn loads of the owner's servers: every one (`personal`, a runner before 100), or these by name. */
+export type OwnMcpTurn = { personal: true } | { servers: (OwnMcpPick & { auto?: string[] })[] };
+
+/**
+ * `ClaudeCodeBrainDeps.ownMcp`: only for a turn on the very computer it was turned on for: on any other computer (a
+ * move, a lent one) it is off. A runner at `LOCAL_MCP_PROTOCOL` gets the picked servers by name (every reported one
+ * when the column is null), with a saved account too; an older one every server or none, never with a saved account,
+ * and never when only some were picked. Each server's keys are the picked ones (`keys`) and those its variables name
+ * (`linkedKeys`, `auto`: a turn loads the server without one it can't release); its hidden tools go with it, and a runner before `OWN_MCP_TOOLS_PROTOCOL`, which can't hide them,
+ * gets none of a server that hides some.
+ */
+export async function agentOwnMcp(
+  db: Database,
+  turn: { orgId: string; agentId: string; session?: { machineId: string }; account?: unknown },
+): Promise<OwnMcpTurn | null> {
+  if (!turn.session) return null;
+  const agent = await getAgentCached(db, turn.orgId, turn.agentId);
+  // The right hand's locked turn loads nobody's servers (ADR 0137 §4).
+  if (!agent?.ownMcpMachineId || agent.ownMcpMachineId !== turn.session.machineId || isRightHand(agent)) return null;
+  const machine = await getMachine(db, turn.orgId, agent.ownMcpMachineId);
+  if (!machine || !ownersComputer(machine) || ownMcpBlock(agent, machine)) return null;
+  if (machine.protocol < LOCAL_MCP_PROTOCOL) {
+    return turn.account || agent.ownMcpServers !== null ? null : { personal: true };
+  }
+  const reported = reportedServers(machine) ?? [];
+  const picks = currentPicks(agent, machine).filter(
+    (p) => !p.hidden?.length || machine.protocol >= OWN_MCP_TOOLS_PROTOCOL,
+  );
+  const waits = picks.some((p) => reported.find((s) => s.name === p.name)?.needs?.length);
+  const vault =
+    waits && machine.pairedByUserId ? await vaultKeysFor(db, turn.orgId, turn.agentId, machine.pairedByUserId) : null;
+  const servers = picks.map((p) => {
+    const server = reported.find((s) => s.name === p.name);
+    const keys = p.keys ?? [];
+    const auto = (server ? linkedKeys(server, p, vault) : []).slice(0, LOCAL_MCP_LIMITS.keys - keys.length);
+    return {
+      name: p.name,
+      ...(keys.length ? { keys } : {}),
+      ...(auto.length ? { auto } : {}),
+      ...(p.hidden?.length ? { hidden: p.hidden } : {}),
+    };
+  });
+  return servers.length > 0 ? { servers } : null;
 }
 
 /** The agent's owner or who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17). */
@@ -403,7 +801,11 @@ export async function getAgentComputer(
   agentId: string,
 ): Promise<AgentComputerView> {
   await requireComputerManager(db, actorId, orgId, agentId);
-  return { target: await computerTarget(db, orgId, agentId) };
+  const [target, ownMcp] = await Promise.all([
+    computerTarget(db, orgId, agentId),
+    ownMcpOf(db, actorId, orgId, agentId),
+  ]);
+  return { target, ownMcp };
 }
 
 /** Keeps the start and end of long output, cutting the middle. */

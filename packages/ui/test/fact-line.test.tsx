@@ -89,9 +89,9 @@ describe("the props strip", () => {
     );
   });
 
-  test("on a phone the hairline before the links is a line break", () => {
-    const phone = css.split("@media (max-width: 640px) {\n  .ac-props__sep {")[1]?.split("}")[0] ?? "";
-    expect(phone).toContain("flex-basis: 100%");
-    expect(phone).toContain("height: 0");
+  test("the links after the controls start a line of their own at every width, never after a divider at a line's end", () => {
+    const sep = rule(".ac-props__sep");
+    expect(sep).toContain("flex-basis: 100%");
+    expect(sep).toContain("height: 0");
   });
 });

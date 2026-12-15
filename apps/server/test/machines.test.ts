@@ -127,7 +127,9 @@ test("where each workspace gets its own computer the agents read so, and one wit
   await t.drain();
   const request = asked.at(-1);
   if (!request) throw new Error("no model call");
-  expect(systemText(request.system)).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
+  expect(systemText(request.system)).toContain(
+    "a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)",
+  );
   // Paid, nothing reported by the provisioner yet: never "connect one".
   const runCode = request.tools?.find((tool) => tool.name === "run_code");
   expect(runCode?.description).toContain("still being prepared");
@@ -893,4 +895,31 @@ test("a computer whose runner is behind this server says so with its update, unt
     .from(schema.machines)
     .where(eq(schema.machines.id, paired.machineId));
   expect(row?.executors.app).toBe(true);
+});
+
+test("the right hand's place: your own connected computer or the workspace's, never one brought where workspaces have their own", async () => {
+  const { api, pair } = await start();
+  const { machineId } = await pair("Owner's Mac");
+  const read = async () => (await (await api("/me/right-hand-place")).json()) as Record<string, unknown>;
+  expect(await read()).toMatchObject({
+    canPick: true,
+    fallback: null,
+    computers: [{ machineId, name: "Owner's Mac", audience: "owner" }],
+  });
+
+  const put = (id: string | null) => api("/me/right-hand-place", { method: "PUT", json: { machineId: id } });
+  const moved = await put(machineId);
+  expect(moved.status).toBe(200);
+  expect(await moved.json()).toMatchObject({ current: { machineId, own: true } });
+  expect((await put(crypto.randomUUID())).status).toBe(404);
+  expect(await (await put(null)).json()).toMatchObject({ current: null, computers: [{ machineId }] });
+
+  // Booted as the Cloud boots, a brought computer is no agent's home: nothing to pick.
+  applyBootSwitches({ ...testConfig(), MACHINE_PROVISIONING: "external" } as never);
+  try {
+    expect(await read()).toMatchObject({ computers: [] });
+    expect((await put(machineId)).status).toBe(404);
+  } finally {
+    applyBootSwitches(testConfig());
+  }
 });

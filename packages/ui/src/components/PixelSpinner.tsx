@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 import { bodyTones } from "../agent/engine.js";
 import { cx } from "../cx";
+import { outOfSight } from "../sight";
 import type { AgentColor } from "./AgentLook";
 
 /**
@@ -56,6 +57,7 @@ function join(draw: (head: number) => void) {
   draw(head);
   if (!timer && !reduced()) {
     timer = setInterval(() => {
+      if (outOfSight()) return;
       head = (head + 1) % ORBIT_RING.length;
       for (const d of draws) d(head);
     }, ORBIT_STEP_MS);

@@ -17,8 +17,10 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { MODEL_TIERS } from "@agenteschat/providers";
 import { z } from "zod";
 import { audienceSql } from "./audience";
+import { AUTO_EFFORTS, AUTO_SOURCES } from "./auto-model";
 import { confidentialThreadSql } from "./confidential";
 import { operatorInputDigest } from "./crypto";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -62,6 +64,7 @@ import {
   usageWaitSql,
 } from "./runs";
 import { type BillingHold, isBillingHold, workRefusal } from "./standing";
+import { TOOL_GROUP_SOURCES } from "./tool-loading";
 import { monthStartUtc, orgDefaultAgentBudget } from "./usage";
 import { planOfWaitKey } from "./usage-pause";
 
@@ -563,6 +566,11 @@ const stepColumns = {
   messageId: sql<string | null>`case when ${KIND} = 'message' then ${DATA}->>'messageId' end`,
   records: sql<string[] | null>`case when ${KIND} = 'context'
     then (select jsonb_agg(k) from jsonb_object_keys(${DATA}) k) end`.mapWith(namesOf),
+  // How the run's start judges came out: Automático's choice and where it came from, and the tool groups'.
+  autoSource: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'source' end`,
+  autoTier: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'tier' end`,
+  autoEffort: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'effort' end`,
+  toolGroupsSource: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'toolGroups'->>'source' end`,
 };
 
 /**
@@ -646,8 +654,11 @@ export async function operatorRunTrace(
     : [];
 
   const called = new Map<string, Date>();
-  const trail = steps.reverse().map(({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...s }) => {
+  const trail = steps.reverse().map((step) => {
+    const { toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...rest } = step;
+    const { autoSource, autoTier, autoEffort, toolGroupsSource, ...s } = rest;
     if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
+    const auto = listedOf(AUTO_SOURCES, autoSource);
     const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
     const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
     const paused = listedOf(PAUSE_SOURCES, pauseSource);
@@ -674,6 +685,10 @@ export async function operatorRunTrace(
           : null,
       messageId: uuidOf(s.messageId),
       records: s.records ?? [],
+      autoModel: auto
+        ? { source: auto, tier: listedOf(MODEL_TIERS, autoTier), effort: listedOf(AUTO_EFFORTS, autoEffort) }
+        : null,
+      toolGroupsSource: listedOf(TOOL_GROUP_SOURCES, toolGroupsSource),
     };
   });
   const sumOf = (field: keyof typeof spentColumns) => usage.reduce((n, u) => n + u[field], 0);
@@ -943,7 +958,6 @@ const ROUTING_MARKERS: ReadonlySet<string> = new Set([
   "follow-up",
   "alone",
   "default",
-  "coordinator",
   LEAD,
   "talking to",
   "best",

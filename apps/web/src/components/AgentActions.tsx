@@ -1,6 +1,5 @@
 import type { AgentAction, Message } from "@agenteschat/client";
 import { ApiError, useApi } from "@agenteschat/client";
-import { actionCardOf } from "@agenteschat/client/lib/action-cards";
 import {
   actionErrorKey,
   hookToCopy,
@@ -13,7 +12,6 @@ import {
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
 import { relativeTime, toYmd } from "@agenteschat/client/lib/format";
-import { handedTasksOf } from "@agenteschat/client/lib/issues";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
@@ -29,33 +27,10 @@ import { copyText } from "@/lib/context-menu";
 import { inPlaceClick } from "@/lib/navigate";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
+import { ReceiptChange } from "./ChangeLine";
 import { DetailsLink } from "./details-link";
 import { useOrg } from "./org-context";
 import "./agent-actions.css";
-
-/**
- * What an agent changed with this reply (ADR 0037 round 2), under the message. One change: a quiet row (A). Several:
- * "3 mudanças · há 1 min" and a row each, those of one kind said once ("Criei as tarefas #58, #59 e #60") (B). Every
- * row and every line under it wraps whole, on a card as wide as its words. A row of several changes has a tip (on a
- * touch screen, a tap on its words) that lists each of them whole. The bold target opens the thing itself, where it is
- * fixed or removed. One undone elsewhere stays as history: struck through, "Desfeito por …".
- */
-export function AgentActionReceipts({ message }: { message: Message }) {
-  // The right hand's settings card says what was applied and has its own Desfazer (ADR 0137).
-  const cardKind = actionCardOf(message.meta)?.kind;
-  const onCard = cardKind === "settings_proposal";
-  // A task the right hand handed on is its chip (`HandedTaskChips`): its agent is at work on it already.
-  const handed = new Set(handedTasksOf(message.meta).map((h) => h.issueId));
-  const list = (message.actions ?? []).filter(
-    (a) =>
-      !(onCard && a.kind === "agent.settings_changed") &&
-      // A workspace change's card says what was applied and has its own Desfazer, as a settings card does.
-      !(cardKind === "workspace_action" && a.kind === "workspace.changed") &&
-      !(a.kind === "issue.created" && handed.has(a.target.id)),
-  );
-  if (message.author.type !== "agent" || list.length === 0) return null;
-  return <Receipts message={message} list={list} />;
-}
 
 export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "issue.created": "issues",
@@ -95,7 +70,8 @@ function errorMessage(t: TFunction, error: unknown) {
   return error instanceof ApiError ? t(actionErrorKey(error.code), { defaultValue: generic }) : generic;
 }
 
-function Receipts({ message, list }: { message: Message; list: AgentAction[] }) {
+/** All the visible changes in a reply share one card (ADR 0037). A single change needs no heading. */
+export function AgentActionReceipts({ message, list }: { message: Message; list: AgentAction[] }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -105,31 +81,30 @@ function Receipts({ message, list }: { message: Message; list: AgentAction[] }) 
       ? t("agentActions.you")
       : (dir.memberById.get(a.undoneByUserId ?? "")?.name ?? t("agentActions.someone"));
   const rows = receiptRows(list, t, me.user.id);
-  const row = (r: ReceiptRow, single: boolean) => {
+  const single = list.length === 1;
+  const row = (r: ReceiptRow) => {
     const a = r.actions[0] as AgentAction;
     return <Receipt key={a.id} row={r} single={single} undoneBy={a.undoneAt ? byName(a) : null} label={label} />;
   };
 
   const agentName = dir.agentById.get(message.author.id ?? "")?.name ?? dir.authorName(message.author);
   const label = t("agentActions.group", { name: agentName });
-  if (list.length === 1) {
-    return (
-      // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-      <div className="ag-rcs" role="group" aria-label={label}>
-        {rows.map((r) => row(r, true))}
-      </div>
-    );
-  }
   const first = list.reduce((min, a) => (a.createdAt < min ? a.createdAt : min), list[0]?.createdAt ?? "");
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-    <div className="ag-rcg" role="group" aria-label={label}>
-      <div className="ag-rcg__hd">
-        <span>
-          <b>{t("agentActions.changes", { count: list.length })}</b> · {relativeTime(t, i18n.language, first)}
-        </span>
-      </div>
-      {rows.map((r) => row(r, false))}
+    <div
+      className={cx("ag-rcs ag-rcs--changes ac-msgcard ac-msgcard--bubble", !single && "ag-rcg")}
+      role="group"
+      aria-label={label}
+    >
+      {!single && (
+        <div className="ag-rcg__hd">
+          <span>
+            <b>{t("agentActions.changes", { count: list.length })}</b> · {relativeTime(t, i18n.language, first)}
+          </span>
+        </div>
+      )}
+      {rows.map(row)}
     </div>
   );
 }
@@ -247,6 +222,7 @@ function Receipt({
           </span>
         ))}
         {!row.refs && <CopyHookButton action={a} />}
+        {!row.refs && <ReceiptChange action={a} />}
       </span>
     </div>
   );

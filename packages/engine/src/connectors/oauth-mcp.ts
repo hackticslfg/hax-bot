@@ -4,6 +4,7 @@ import { ValidationError } from "../errors";
 import { oneLine } from "../mail/text";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
 import type { ConnectorDeps } from "./connections";
+import { isRelayRedirect } from "./oauth-return";
 
 const { oauthClients, connectorConnections } = schema;
 
@@ -38,17 +39,64 @@ export interface AuthServerMetadata {
   code_challenge_methods_supported?: string[];
   scopes_supported?: string[];
   token_endpoint_auth_methods_supported?: string[];
+  /** It takes a client whose `client_id` is the URL of its metadata document (CIMD, ADR 0297). */
+  client_id_metadata_document_supported?: boolean;
+  /** Its answers name it in `iss` (RFC 9207). */
+  authorization_response_iss_parameter_supported?: boolean;
+}
+
+export const CONNECTOR_CLIENT_PATH = "/oauth/connector-client";
+/**
+ * Our client ID metadata document's address (CIMD, ADR 0297), which is also the `client_id` it names: the origin of
+ * `PUBLIC_URL`, however it was written, so the two are the same string.
+ */
+export const connectorClientUrl = (publicUrl: string) => `${new URL(publicUrl).origin}${CONNECTOR_CLIENT_PATH}`;
+
+/**
+ * The `iss` a sign-in's answer must carry (RFC 9207): the issuer its metadata was fetched for, or the one that metadata
+ * names when it is at the same origin (the RFC 8414 §3.3 mismatches servers make: a trailing slash, the origin's own
+ * metadata for an issuer with a path). Never an issuer the metadata names elsewhere: in a mix-up, that is the
+ * attacker's own choice.
+ */
+export function expectedIssuer(issuer: string, meta: Pick<AuthServerMetadata, "issuer">) {
+  const named = typeof meta.issuer === "string" && URL.canParse(meta.issuer) ? new URL(meta.issuer) : null;
+  return named && named.origin === new URL(issuer).origin ? meta.issuer : issuer;
+}
+
+/** The authorization server takes CIMD, but this server's document URL isn't one it could fetch. */
+const CIMD_UNREACHABLE = "unreachable";
+
+/**
+ * Our document's URL when an authorization server can sign us in with it: it says it takes one, and the URL is https
+ * at a public address the server can fetch. A self-host on a private network or plain http is no CIMD client
+ * (`CIMD_UNREACHABLE`, logged with why: the address is resolved here, so a split-horizon DNS shows up too).
+ */
+async function cimdClientId(deps: McpOAuthDeps, meta: AuthServerMetadata) {
+  if (meta.client_id_metadata_document_supported !== true) return null;
+  const url = connectorClientUrl(deps.publicUrl);
+  return assertPublicHttpsUrl(url, deps.resolveHost).then(
+    () => url,
+    (error: unknown) => {
+      deps.log?.warn("CIMD skipped: PUBLIC_URL isn't a public https address", {
+        url,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return CIMD_UNREACHABLE;
+    },
+  );
 }
 
 const AUTH_METHODS: readonly string[] = ["none", "client_secret_post", "client_secret_basic"];
 
+/** A custom MCP server and the sign-in it names may be on the operator's listed network, over http:// there. */
+const LOCAL_MCP = { localMcp: true } as const;
 /** Every address here is one a server's own answers named: checked and pinned as each request connects. */
-const http = (deps: McpOAuthDeps) => deps.http ?? outboundFetch({ resolveHost: deps.resolveHost });
+const http = (deps: McpOAuthDeps) => deps.http ?? outboundFetch({ resolveHost: deps.resolveHost, ...LOCAL_MCP });
 /** The pinned fetch has no time limit of its own: a server that never answers ends the discovery here. */
 const waitMs = () => AbortSignal.timeout(15_000);
 
 async function getJson(deps: McpOAuthDeps, url: string): Promise<Record<string, unknown> | null> {
-  await assertPublicHttpsUrl(url, deps.resolveHost);
+  await assertPublicHttpsUrl(url, deps.resolveHost, LOCAL_MCP);
   try {
     const res = await http(deps)(url, {
       headers: { accept: "application/json" },
@@ -95,7 +143,7 @@ export async function probeMcpServer(
   serverUrl: string,
   headers: Record<string, string> = {},
 ): Promise<ServerProbe> {
-  await assertPublicHttpsUrl(serverUrl, deps.resolveHost);
+  await assertPublicHttpsUrl(serverUrl, deps.resolveHost, LOCAL_MCP);
   let res: Response;
   try {
     res = await http(deps)(serverUrl, {
@@ -197,8 +245,8 @@ export async function authServerMetadata(deps: McpOAuthDeps, issuer: string): Pr
   for (const url of candidates) {
     const meta = await getJson(deps, url).catch(() => null);
     if (meta && typeof meta.authorization_endpoint === "string" && typeof meta.token_endpoint === "string") {
-      await assertPublicHttpsUrl(meta.authorization_endpoint, deps.resolveHost);
-      await assertPublicHttpsUrl(meta.token_endpoint, deps.resolveHost);
+      await assertPublicHttpsUrl(meta.authorization_endpoint, deps.resolveHost, LOCAL_MCP);
+      await assertPublicHttpsUrl(meta.token_endpoint, deps.resolveHost, LOCAL_MCP);
       return meta as unknown as AuthServerMetadata;
     }
   }
@@ -207,10 +255,14 @@ export async function authServerMetadata(deps: McpOAuthDeps, issuer: string): Pr
 
 export const clientAad = (orgId: string, id: string) => `oauth-client|${orgId}|${id}`;
 
-/** It has OAuth but only takes clients it approved; `detail`: how it refused our registration, in its words. */
+/**
+ * It has OAuth but only takes clients it approved; `detail`: how it refused our registration, in its words;
+ * `cimdUnreachable`: it would take our CIMD document, but this server's `PUBLIC_URL` isn't public https.
+ */
 export interface NotApproved {
   notApproved: true;
   detail?: string;
+  cimdUnreachable?: true;
 }
 
 /**
@@ -245,20 +297,29 @@ export function oauthScope(meta: AuthServerMetadata, scopes: string[]): string |
 
 /**
  * The client agentes.chat registered with this issuer for this org, or a new
- * one (Dynamic Client Registration). A registration is reused only while an
- * active connection uses it: once every connection to that server is gone,
- * the server may have dropped the client (Supabase answered "Unrecognized
- * client_id"), so we register again and replace the row. Null when the server
- * doesn't offer PKCE S256 or the registration fails; `NotApproved` when it
- * has OAuth but only takes clients it approved (no registration for us, or a
- * refused one). An admin's own client (`provided_by_person`) is always the one, used or not.
+ * one. A registration is reused only while an active connection uses it: once
+ * every connection to that server is gone, the server may have dropped the
+ * client (Supabase answered "Unrecognized client_id"), so we register again and
+ * replace the row. A new one is Dynamic Client Registration, or our client ID
+ * metadata document (CIMD, ADR 0297) where the server takes one and DCR doesn't
+ * let us in (no registration, or a refused one), or first where the vendor's
+ * preset asks for it (`preferCimd`). Null when the server doesn't offer PKCE
+ * S256 or the registration fails; `NotApproved` when it has OAuth but only
+ * takes clients it approved and CIMD can't stand in. An admin's own client
+ * (`provided_by_person`) is always the one, used or not.
  */
 export async function ensureOAuthClient(
   deps: McpOAuthDeps,
   orgId: string,
   issuer: string,
   meta: AuthServerMetadata,
-  input: { redirectUri: string; scope: string | null },
+  /**
+   * `redirectUris`: the return addresses to register, `PUBLIC_URL`'s callback first (`oauthRedirectUris`). One a
+   * server refuses beside the first (an http loopback address, ADR 0265 §5) is left out of a second try. `relay`: the
+   * sign-in comes back through the desktop app (ADR 0299): no CIMD (its document lists no loopback address), and a
+   * server that refuses `PUBLIC_URL`'s callback is asked once more with the desktop app's addresses alone.
+   */
+  input: { redirectUris: string[]; scope: string | null; preferCimd?: boolean; relay?: boolean },
 ): Promise<OAuthClientRow | NotApproved | null> {
   const [existing] = await deps.db
     .select()
@@ -275,10 +336,65 @@ export async function ensureOAuthClient(
   }
   const methods = meta.code_challenge_methods_supported;
   if (methods && !methods.includes("S256")) return null;
-  const endpoint = meta.registration_endpoint;
-  if (!endpoint) return { notApproved: true };
-  await assertPublicHttpsUrl(endpoint, deps.resolveHost);
   const { scope } = input;
+  // A new client replaces the old one in place (same row id: old states and connections stay valid references).
+  const store = async (client: {
+    clientId: string;
+    secret?: string;
+    tokenAuthMethod: string;
+    redirectUris: string[];
+  }): Promise<OAuthClientRow | null> => {
+    const id = existing?.id ?? crypto.randomUUID();
+    const wrapper = deps.keyWrappers[0];
+    if (!wrapper) throw new Error("no key wrapper");
+    const sealed = client.secret ? await sealSecret(wrapper, client.secret, clientAad(orgId, id)) : null;
+    const values = {
+      authorizationEndpoint: meta.authorization_endpoint,
+      tokenEndpoint: meta.token_endpoint,
+      clientId: client.clientId,
+      secretCiphertext: sealed?.ciphertext ?? null,
+      wrappedDataKey: sealed?.wrappedDataKey ?? null,
+      kekId: sealed?.kekId ?? null,
+      scope,
+      tokenAuthMethod: client.tokenAuthMethod,
+      redirectUris: client.redirectUris,
+    };
+    if (existing) {
+      const [updated] = await deps.db
+        .update(oauthClients)
+        .set(values)
+        .where(eq(oauthClients.id, existing.id))
+        .returning();
+      return updated ?? null;
+    }
+    const [row] = await deps.db
+      .insert(oauthClients)
+      .values({ id, orgId, issuer, ...values })
+      .onConflictDoNothing()
+      .returning();
+    if (row) return row;
+    const [raced] = await deps.db
+      .select()
+      .from(oauthClients)
+      .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer)));
+    return raced ?? null;
+  };
+  // CIMD: a public client with PKCE whose only return is the https callback, the one its document lists.
+  let cimdId: Promise<string | null> | undefined;
+  const cimd = async (): Promise<OAuthClientRow | NotApproved | null> => {
+    if (input.relay) return null;
+    cimdId ??= cimdClientId(deps, meta);
+    const clientId = await cimdId;
+    if (clientId === CIMD_UNREACHABLE) return { notApproved: true, cimdUnreachable: true };
+    return clientId ? store({ clientId, tokenAuthMethod: "none", redirectUris: input.redirectUris.slice(0, 1) }) : null;
+  };
+  if (input.preferCimd && !input.relay) {
+    const row = await cimd();
+    if (row && !("notApproved" in row)) return row;
+  }
+  const endpoint = meta.registration_endpoint;
+  if (!endpoint) return (await cimd()) ?? { notApproved: true };
+  await assertPublicHttpsUrl(endpoint, deps.resolveHost, LOCAL_MCP);
   // A public client with PKCE where it takes one (or doesn't say), else one with the secret it gives us.
   const supported = meta.token_endpoint_auth_methods_supported;
   const method =
@@ -287,6 +403,7 @@ export async function ensureOAuthClient(
       : supported.includes("client_secret_post")
         ? "client_secret_post"
         : "client_secret_basic";
+  let redirectUris = input.redirectUris;
   const register = async (clientName: string) => {
     const res = await http(deps)(endpoint, {
       method: "POST",
@@ -295,7 +412,7 @@ export async function ensureOAuthClient(
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({
         client_name: clientName,
-        redirect_uris: [input.redirectUri],
+        redirect_uris: redirectUris,
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: method,
@@ -304,12 +421,35 @@ export async function ensureOAuthClient(
     }).catch(() => null);
     return { res, refusal: res && !res.ok ? await res.text().catch(() => "") : "" };
   };
-  let { res, refusal } = await register("agentes.chat");
+  let name = "agentes.chat";
+  let { res, refusal } = await register(name);
   // Calendly takes only letters, digits, hyphens and spaces in a client's name. The others keep the brand's,
   // the name people see on the consent screen.
-  if (res?.status === 400 && /\b(client_)?name\b/i.test(refusal)) ({ res, refusal } = await register("agentes chat"));
+  if (res?.status === 400 && /\b(client_)?name\b/i.test(refusal)) {
+    name = "agentes chat";
+    ({ res, refusal } = await register(name));
+  }
+  // A server that takes https return addresses only: registered with `PUBLIC_URL`'s alone, as before the loopback and
+  // desktop app's ones. Any 4xx, not only RFC 7591's 400: some answer an address they won't take with 401, 403 or 422.
+  const refused = (r: Response | null) => r !== null && r.status >= 400 && r.status < 500;
+  if (refused(res) && redirectUris.length > 1) {
+    redirectUris = redirectUris.slice(0, 1);
+    ({ res, refusal } = await register(name));
+  }
+  // A server that lets in only the apps it listed and apps on a person's computer (Intercom, Square, Vercel: "not in
+  // the allowlist" for our https callback): a client that returns only through the desktop app.
+  const relayOnly = input.redirectUris.filter(isRelayRedirect);
+  if (refused(res) && input.relay && relayOnly.length > 0) {
+    redirectUris = relayOnly;
+    ({ res, refusal } = await register(name));
+  }
   // RFC 7591: 400 for a redirect URI or metadata it won't take, 401 or 403 for a registration closed to us.
-  if (res && [400, 401, 403].includes(res.status)) return { notApproved: true, ...refusalDetail(refusal) };
+  if (res && [400, 401, 403].includes(res.status)) {
+    const viaCimd = await cimd();
+    return viaCimd && !("notApproved" in viaCimd)
+      ? viaCimd
+      : { ...viaCimd, notApproved: true, ...refusalDetail(refusal) };
+  }
   if (!res?.ok) return null;
   const body = (await res.json().catch(() => ({}))) as {
     client_id?: string;
@@ -321,51 +461,7 @@ export async function ensureOAuthClient(
   // secret it gives for `none` without naming a method still goes, in the form, as for a client with no method stored.
   const answered = AUTH_METHODS.find((m) => m === body.token_endpoint_auth_method);
   const tokenAuthMethod = answered ?? (method === "none" && body.client_secret ? "client_secret_post" : method);
-  // A new registration replaces the old one in place (same row id: old states and connections stay valid references).
-  const id = existing?.id ?? crypto.randomUUID();
-  const wrapper = deps.keyWrappers[0];
-  if (!wrapper) throw new Error("no key wrapper");
-  const sealed = body.client_secret ? await sealSecret(wrapper, body.client_secret, clientAad(orgId, id)) : null;
-  if (existing) {
-    const [updated] = await deps.db
-      .update(oauthClients)
-      .set({
-        authorizationEndpoint: meta.authorization_endpoint,
-        tokenEndpoint: meta.token_endpoint,
-        clientId: body.client_id,
-        secretCiphertext: sealed?.ciphertext ?? null,
-        wrappedDataKey: sealed?.wrappedDataKey ?? null,
-        kekId: sealed?.kekId ?? null,
-        scope,
-        tokenAuthMethod,
-      })
-      .where(eq(oauthClients.id, existing.id))
-      .returning();
-    return updated ?? null;
-  }
-  const [row] = await deps.db
-    .insert(oauthClients)
-    .values({
-      id,
-      orgId,
-      issuer,
-      authorizationEndpoint: meta.authorization_endpoint,
-      tokenEndpoint: meta.token_endpoint,
-      clientId: body.client_id,
-      secretCiphertext: sealed?.ciphertext ?? null,
-      wrappedDataKey: sealed?.wrappedDataKey ?? null,
-      kekId: sealed?.kekId ?? null,
-      scope,
-      tokenAuthMethod,
-    })
-    .onConflictDoNothing()
-    .returning();
-  if (row) return row;
-  const [raced] = await deps.db
-    .select()
-    .from(oauthClients)
-    .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer)));
-  return raced ?? null;
+  return store({ clientId: body.client_id, secret: body.client_secret, tokenAuthMethod, redirectUris });
 }
 
 export type OAuthClientRow = typeof oauthClients.$inferSelect;

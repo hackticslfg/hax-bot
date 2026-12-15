@@ -12,7 +12,7 @@ import {
   useSettings,
   useUpdateAgent,
 } from "@agenteschat/client";
-import { type Level, levelsOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { type Level, levelsOf, levelWord, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
 import { groupOf, NO_GROUP } from "@agenteschat/client/lib/agent-groups";
 import { ownerPatchOf, ownerValueOf, ownsAgentAs, roleOfOwnerValue } from "@agenteschat/client/lib/agent-owner";
@@ -44,13 +44,11 @@ import {
   cx,
   Dialog,
   DialogFooter,
-  EmptyState,
   Icon,
   type IconName,
-  Menu,
-  MenuItem,
   normalizeAppearance,
   PageHeader,
+  scrollMotion,
   TabPanel,
   Tabs,
 } from "@agenteschat/ui";
@@ -72,7 +70,7 @@ import {
   AGENT_TABS,
   type AgentSection,
   type AgentTab,
-  type BrainScreen,
+  type BrainLink,
   budgetValue,
   canEdit,
   changedKeys,
@@ -105,7 +103,7 @@ import { InstructionsTab } from "./agent/InstructionsTab";
 import { MemoryTab } from "./agent/MemoryTab";
 import { OverviewTab } from "./agent/OverviewTab";
 import { AgentPublicCard } from "./agent/PublicCard";
-import { useVisibleChannels } from "./agent/pieces";
+import { AgentNotFound, useVisibleChannels } from "./agent/pieces";
 import { RepoDialog } from "./agent/Repos";
 import { SaveBar } from "./agent/SaveBar";
 import { SettingsTab } from "./agent/SettingsTab";
@@ -116,14 +114,20 @@ import { type WorkDialog, WorkDialogs } from "./agent/Work";
 const sortIds = (ids: string[]) => [...ids].sort();
 
 /**
- * The tabs always in the bar; the rest live in its "More" menu, and the one open from there shows in the bar. A
- * personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
+ * The tabs in the bar, as many as fit its width; the rest live in its "More" menu, and the one open from there shows in
+ * the bar. A personal workspace's bar (ADR 0159 §3) is `PERSONAL_AGENT_TABS`, with Advanced instead of "More".
  */
-const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "activity"];
+const MAIN_TABS: AgentTab[] = ["overview", "access", "instructions", "skills", "memory", "activity"];
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
 const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
-const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "access", "skills", "memory"];
-const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
+const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
+/** Each tab's mark in the "More" menu, where any of them may go on a narrow window. */
+const TAB_ICON: Partial<Record<AgentTab, IconName>> = {
+  overview: "agent",
+  instructions: "document",
+  skills: "bolt",
+  memory: "book",
+  activity: "activity",
   access: "plug",
   files: "file",
   usage: "clock",
@@ -135,7 +139,7 @@ export interface AgentPageProps {
   tab: AgentTab;
   section?: AgentSection;
   /** With the section "brain": the screen "Quem pensa" opens on (a notification's "Escolher outro modelo"). */
-  brainAt?: BrainScreen;
+  brainAt?: BrainLink;
   /** The memory or skill a link opened Memória at. */
   item?: string;
   /** Changes the tab (and section) in the URL. */
@@ -170,7 +174,7 @@ export function AgentPage(props: AgentPageProps) {
   if (!agent || hidesAgentPage(agent)) {
     return (
       <div className="page page--full">
-        <EmptyState icon="agent">{t("agent.notFound")}</EmptyState>
+        <AgentNotFound />
       </div>
     );
   }
@@ -218,9 +222,8 @@ function AgentProfile({
         : "member";
   // A personal workspace's page (ADR 0159 §3): a shorter bar, the hard parts in Advanced; every address still works.
   const personal = isPersonal(org);
-  // The right hand's page (ADR 0137): its settings, what it may use and what it keeps for the viewer. Its
-  // instructions are the product's, and it is in no channel and on no computer, so the other tabs have nothing of
-  // its own.
+  // The right hand's page (ADR 0137): its settings, its instructions as any agent's, what it may use and what it
+  // keeps for the viewer. It is in no channel and on no computer, so the other tabs have nothing of its own.
   const rightHand = isRightHand(agent);
   const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
   const models = useModels();
@@ -244,7 +247,6 @@ function AgentProfile({
   /** The dialog of the sentence under the name that is open (who thinks, where it works, the browser). */
   const [work, setWork] = useState<WorkDialog | null>(null);
   // The screen "Quem pensa" opens on again from the Connect it closed for ("Adicionar conta").
-  const [reopenAt, setReopenAt] = useState<BrainScreen>();
   /** The repositories picker: open, with a repository to add ("Liberar"). */
   const [picking, setPicking] = useState<{ add?: string } | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -405,8 +407,9 @@ function AgentProfile({
       case "look":
         return { ...base, label: label("look"), was: lookText(saved.look), now: lookText(draft.look) };
       case "instructions": {
-        const { added, removed } = lineChanges(saved.instructions, draft.instructions);
+        const { changed, added, removed } = lineChanges(saved.instructions, draft.instructions);
         const parts = [
+          changed ? t("agentPage.lines.changed", { count: changed }) : "",
           added ? t("agentPage.lines.added", { count: added }) : "",
           removed ? t("agentPage.lines.removed", { count: removed }) : "",
         ].filter(Boolean);
@@ -417,8 +420,8 @@ function AgentProfile({
         return {
           ...base,
           label: r ? resourceName(t, r, items) : label("levels"),
-          was: t(`access.level.${saved.levels?.[resource ?? ""] ?? "none"}`),
-          now: t(`access.level.${draft.levels[resource ?? ""] ?? "none"}`),
+          was: t(`access.level.${levelWord(r?.area, saved.levels?.[resource ?? ""] ?? "none")}`),
+          now: t(`access.level.${levelWord(r?.area, draft.levels[resource ?? ""] ?? "none")}`),
         };
       }
       case "repos":
@@ -536,7 +539,7 @@ function AgentProfile({
   useEffect(() => {
     if ((view !== "settings" && view !== "advanced") || !section) return;
     const timer = setTimeout(() =>
-      document.getElementById(`agp-sec-${section}`)?.scrollIntoView?.({ block: "start", behavior: "smooth" }),
+      document.getElementById(`agp-sec-${section}`)?.scrollIntoView?.({ block: "start", behavior: scrollMotion() }),
     );
     return () => clearTimeout(timer);
   }, [view, section]);
@@ -784,8 +787,17 @@ function AgentProfile({
     );
   };
 
-  // Unsaved changes on a tab inside "More": its trigger counts them.
-  const moreChanges = changes.filter((c) => MORE_TABS.includes(c.tab) && c.tab !== view).length;
+  // Unsaved changes on the tabs inside "More": its button counts them.
+  const moreBadge = (held: AgentTab[]) => {
+    const n = changes.filter((c) => held.includes(c.tab)).length;
+    return n > 0 ? (
+      <span className="agp-badge agp-badge--edit ac-num" title={t("agentPage.changesCount", { count: n })}>
+        <Icon name="edit" size={14} />
+        {n}
+      </span>
+    ) : null;
+  };
+  const tabItem = (id: AgentTab) => ({ value: id, label: tabLabel(id), icon: TAB_ICON[id] });
 
   const value: AgentEdit = {
     agent,
@@ -827,12 +839,15 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={RIGHT_HAND_TABS.map((id) => ({ value: id, label: tabLabel(id) }))}
+              items={RIGHT_HAND_TABS.map(tabItem)}
+              more={{ label: t("agentPage.tabs.more"), items: [], badge: moreBadge }}
             >
               {null}
             </Tabs>
           </div>
-          {view === "access" ? (
+          {view === "instructions" ? (
+            <InstructionsTab />
+          ) : view === "access" ? (
             <AccessTab />
           ) : view === "skills" ? (
             <SkillsTab />
@@ -863,41 +878,13 @@ function AgentProfile({
               label={t("agentPage.tabsLabel", g)}
               value={view}
               onValueChange={(next) => goTo(next)}
-              items={(personal
-                ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])]
-                : [...MAIN_TABS, ...(MORE_TABS.includes(view) ? [view] : [])]
-              ).map((id) => ({
-                value: id,
-                label: tabLabel(id),
-              }))}
-              after={
-                personal ? undefined : (
-                  <Menu
-                    align="end"
-                    label={t("agentPage.tabs.more")}
-                    trigger={
-                      <button type="button" className="ac-tab agp-more">
-                        {t("agentPage.tabs.more")}
-                        {moreChanges > 0 && (
-                          <span
-                            className="agp-badge agp-badge--edit ac-num"
-                            title={t("agentPage.changesCount", { count: moreChanges })}
-                          >
-                            <Icon name="edit" size={14} />
-                            {moreChanges}
-                          </span>
-                        )}
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    }
-                  >
-                    {MORE_TABS.filter((id) => id !== view).map((id) => (
-                      <MenuItem key={id} icon={MORE_ICON[id]} onSelect={() => goTo(id)}>
-                        {tabLabel(id)}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                )
+              items={(personal ? [...PERSONAL_TABS, ...(PERSONAL_TABS.includes(view) ? [] : [view])] : MAIN_TABS).map(
+                tabItem,
+              )}
+              more={
+                personal
+                  ? undefined
+                  : { label: t("agentPage.tabs.more"), items: MORE_TABS.map(tabItem), badge: moreBadge }
               }
             >
               <TabPanel value={view}>
@@ -948,15 +935,10 @@ function AgentProfile({
 
       <WorkDialogs
         open={work}
-        brainAt={reopenAt ?? (section === "brain" ? brainAt : undefined)}
+        brainAt={section === "brain" ? brainAt : undefined}
         onClose={() => {
           setWork(null);
-          setReopenAt(undefined);
           if (section === "brain") onNavigate(tab);
-        }}
-        onReopen={(at) => {
-          setReopenAt(at);
-          setWork("brain");
         }}
       />
 
@@ -970,7 +952,7 @@ function AgentProfile({
         title={t("agentPage.leave.title")}
         description={t("agentPage.leave.text", { count: changes.length, ...g })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button
@@ -1002,7 +984,7 @@ function AgentProfile({
         title={t("agentPage.archive.title", g)}
         description={t("agentPage.archive.text", g)}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setArchiving(false)}>{t("common.cancel")}</Button>

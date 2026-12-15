@@ -1,8 +1,11 @@
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   issueManagedMachine,
   listMachineRequests,
+  machineNetworkFailures,
+  NETWORK_FAILURES_MINUTES_MAX,
   OPERATOR_MACHINE_ACCOUNTS,
+  operatorAgentsReach,
   operatorMachine,
   operatorMachines,
   PROVISIONING_REASONS,
@@ -86,11 +89,9 @@ const ProvisioningInput = z.object({
       "With `preparing`: what the computer is doing within `step` (ordering, wiping, starting, booting, updating, restarting, network, firewall, apps, connecting); ignored otherwise. Any word is kept: the apps say one they have no words for as its step.",
   }),
   reason: z
-    .enum([...PROVISIONING_REASONS, "approval"])
+    .enum(PROVISIONING_REASONS)
     .optional()
-    .openapi({
-      description: "With `waiting`: capacity; ignored otherwise. `approval`, from an older client, reads as capacity.",
-    }),
+    .openapi({ description: "With `waiting`: capacity; ignored otherwise." }),
   expectedReadyAt: z.iso
     .datetime({ offset: true })
     .refine((at) => Date.parse(at) <= Date.now() + MAX_AHEAD_MS, "At most 7 days ahead")
@@ -98,15 +99,6 @@ const ProvisioningInput = z.object({
     .openapi({
       description:
         "With `preparing`: when the computer should be ready, at most 7 days ahead; ignored otherwise. A wait counts down to the earliest time it was told: a later one, or a report without one, leaves it as it is, so people see the wait run over.",
-    }),
-  etaSeconds: z
-    .number()
-    .int()
-    .min(0)
-    .max(MAX_AHEAD_MS / 1000)
-    .optional()
-    .openapi({
-      description: "From an older client, in place of `expectedReadyAt`: read as that many seconds from now.",
     }),
   specs: Specs.optional().openapi({ description: "Kept from before when absent." }),
 });
@@ -148,6 +140,10 @@ const Machine = z
       description:
         "`lastUsedAt` without its people's visit: the latest of the workspace's runs and this computer's tasks of the last 7 days and the last time something wanted it. A wake on a guess (`machine.wake_wanted` with `why: intent`) not followed by any of these is no use of it. Null for every other computer, or when nothing says.",
     }),
+    routineDueAt: z.string().nullable().openapi({
+      description:
+        "When the workspace's computer is next needed by a routine: the soonest firing of an active scheduled or one-time routine (reminders left out) of an agent that works on it, its spread past the slot included. Pausing, editing or deleting a routine changes it at once; a slot just past stays until it fires, within minutes. Have the computer awake by then. Null for every other computer, or when none is due.",
+    }),
     orgId: z.uuid(),
     executors: z.array(z.object({ name: z.string(), version: z.string().nullable() })).openapi({
       description:
@@ -164,6 +160,26 @@ const Machine = z
     waitingRuns: Count.openapi({ description: "Runs waiting for it: for it to come back, or for room on it." }),
     deletedAt: z.string().nullable().openapi({
       description: "When it was removed. Always null in a workspace's list, which leaves removed computers out.",
+    }),
+    egressStalledAt: z.string().nullable().openapi({
+      description:
+        "A person's computer that lends its internet (ADR 0237): since when it is online but its lent connections fail, so the workspace's agents go their usual way, or have none where it is lent \"only\". Cleared by the next connection it carries. Null for every other computer.",
+    }),
+    egressShare: z.boolean().openapi({
+      description:
+        "A person's computer: whether it lends its internet to the workspace's agents (ADR 0237). The column's value for every other computer, where it means nothing.",
+    }),
+    egressOnly: z.boolean().openapi({
+      description:
+        "With `egressShare`: the workspace's agents use only this computer's internet (\"Use only this computer's internet\"), and have none while it carries nothing.",
+    }),
+    egressVia: z.uuid().nullable().openapi({
+      description:
+        "The lending computer carrying this computer's agents' connections now (ADR 0237). Null: none does, and they go their own way.",
+    }),
+    lentCutOffSince: z.string().nullable().openapi({
+      description:
+        "The workspace's computer: since when its agents have no internet because they use only a person's computer's (\"Use only this computer's internet\") and none such carries it, offline or passing nothing on. Null: they have internet, and for every other computer.",
     }),
   })
   .openapi("OperatorMachine");
@@ -182,13 +198,66 @@ const machineJson = (m: NonNullable<Awaited<ReturnType<typeof operatorMachine>>>
   lastSeenAt: iso(m.lastSeenAt),
   lastUsedAt: iso(m.lastUsedAt),
   workedAt: iso(m.workedAt),
+  routineDueAt: iso(m.routineDueAt),
   deletedAt: iso(m.deletedAt),
+  egressStalledAt: iso(m.egressStalledAt),
+  lentCutOffSince: iso(m.lentCutOffSince),
   accounts: m.accounts.map((a) => ({
     ...a,
     lastSuccessAt: iso(a.lastSuccessAt),
     lastFailureAt: iso(a.lastFailureAt),
   })),
 });
+
+const NetworkFailure = z
+  .object({
+    machineId: z.string(),
+    orgId: z.string(),
+    lastNetworkFailureAt: z.string(),
+    lastSuccessAt: z.string().nullable(),
+    lentOnly: z
+      .object({
+        lending: z.boolean(),
+        lenders: z.array(
+          z.object({ machineId: z.string(), online: z.boolean(), paused: z.boolean(), stalled: z.boolean() }),
+        ),
+      })
+      .nullable(),
+  })
+  .openapi("OperatorMachineNetworkFailure");
+
+const ReachCauses = ["lent_offline", "lent_stalled", "ours", "own"] as const;
+const AgentsReach = z
+  .object({
+    machineId: z.string(),
+    kind: z.enum(["connected", "host", "managed"]),
+    ok: z.boolean(),
+    cause: z.enum(ReachCauses).nullable().openapi({
+      description:
+        "Why its agents have no internet: `lent_offline` / `lent_stalled` the workspace uses only a person's computer's internet and it is offline or carries nothing, `ours` our side reconnects the workspace's computer, `own` a person's computer or a server with no internet of its own. Null: they reach it.",
+    }),
+    since: z.string().nullable().openapi({ description: "When the outage began; it stays put for the whole cut." }),
+    causeMachineId: z
+      .string()
+      .nullable()
+      .openapi({ description: "The lent computer for a lent cause, else this one." }),
+    lender: z
+      .object({
+        machineId: z.string(),
+        online: z.boolean(),
+        stalled: z.boolean(),
+        only: z.boolean(),
+        pairedByUserId: z.string().nullable(),
+      })
+      .nullable(),
+    waitingRuns: z.number().int().openapi({ description: "Runs waiting on that outage now." }),
+    lastNetworkFailureAt: z.string().nullable(),
+    lastSuccessAt: z.string().nullable(),
+    fix: z
+      .object({ code: z.enum([...ReachCauses, "ok"]), words: z.string() })
+      .openapi({ description: "Fixed English of ours for the cause and its fix: never anything a customer typed." }),
+  })
+  .openapi("OperatorAgentsReach");
 
 const MachineParams = OrgParams.extend({ machineId: z.uuid().openapi({ param: { name: "machineId", in: "path" } }) });
 
@@ -413,6 +482,57 @@ export function registerOperatorMachines(api: OpenAPIHono, { db, config, pubsub,
         return apiError(c, 404, "not_found", "This workspace has no managed computer with this id");
       }
       return c.body(null, 204);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: "/orgs/{orgId}/agents-reach",
+      tags,
+      summary: "Whether each of the workspace's computers' agents reach the internet, and why not",
+      description:
+        "Oldest computer first. The same answer the apps read (the agents' line, their receipt, the computer's page, the inbox item): the cause, since when, the computer cut off, the lent computer's facts, how many runs wait on it, its sign-ins' last network failure and success, and the fix in fixed words. Ids, times and counts only: never a name anyone typed.",
+      request: { params: OrgParams },
+      responses: { 200: json(z.object({ computers: z.array(AgentsReach) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const [org] = await db
+        .select({ id: schema.organizations.id })
+        .from(schema.organizations)
+        .where(eq(schema.organizations.id, orgId));
+      if (!org) return apiError(c, 404, "not_found", "No workspace with this id");
+      return c.json({ computers: await operatorAgentsReach(db, orgId) }, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: "/machine-network",
+      tags,
+      summary: "Workspaces' own computers whose agents can't get out now",
+      description:
+        "Each workspace's own computer whose newest failed turn on an AI sign-in failed for want of a network (DNS or connection errors: what a run reads as the provider's outage) within `minutes`, later than any turn on its sign-ins succeeded. `lentOnly`: its workspace uses only the internet of the people's computers listed, so a restart of its own computer changes nothing; null where it doesn't.",
+      request: {
+        query: z.object({ minutes: z.coerce.number().int().min(1).max(NETWORK_FAILURES_MINUTES_MAX).default(30) }),
+      },
+      responses: { 200: json(z.object({ machines: z.array(NetworkFailure) })), 400: errors[400], 401: errors[401] },
+    }),
+    async (c) => {
+      const since = new Date(Date.now() - c.req.valid("query").minutes * 60_000);
+      const rows = await machineNetworkFailures(db, since);
+      return c.json(
+        {
+          machines: rows.map((m) => ({
+            ...m,
+            lastNetworkFailureAt: m.lastNetworkFailureAt.toISOString(),
+            lastSuccessAt: iso(m.lastSuccessAt),
+          })),
+        },
+        200,
+      );
     },
   );
 

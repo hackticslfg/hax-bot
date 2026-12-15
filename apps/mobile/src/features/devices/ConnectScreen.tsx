@@ -11,6 +11,7 @@ import { Note, Step, StepsCard } from "../ai/parts";
 import { RowBones } from "../roles/parts";
 import { CommandBlock, Gap, SettingsPage } from "../settings/parts";
 import { useMeId } from "../shared/hooks";
+import { BrowserScreen } from "./BrowserScreen";
 import { openComputer, openThisPhone } from "./DevicesScreen";
 import { type ConnectKind, joinFacts } from "./logic";
 import { ConnectedHero, DevicePortrait, JoinRequestCard } from "./parts";
@@ -32,8 +33,10 @@ const finishOn = (machineId: string) => {
  * (or a computer without the app) with a one-line link, which works once for 10 minutes and grants nothing by itself:
  * the computer that runs it asks to join, live here.
  */
-export function ConnectScreen({ kind }: { kind: ConnectKind | null }) {
+export function ConnectScreen({ kind, profile }: { kind: ConnectKind | null; profile?: string }) {
   const { t } = useTranslation();
+  const browsers = useDevices().data?.browsers;
+  if (kind === "browser") return <BrowserScreen profile={profile} />;
   if (kind === "app") return <AppFlow />;
   if (kind) return <LinkFlow kind={kind} />;
   const ios = Platform.OS === "ios";
@@ -65,6 +68,15 @@ export function ConnectScreen({ kind }: { kind: ConnectKind | null }) {
           chevron
           onPress={() => openConnect("server")}
         />
+        {browsers ? (
+          <GroupedRow
+            icon="globe"
+            label={t("devices.browser.title")}
+            sub={t("devices.browser.line")}
+            chevron
+            onPress={() => openConnect("browser")}
+          />
+        ) : null}
       </GroupedList>
       <GroupedFooter>{t("mobile.devices.connect.appNote")}</GroupedFooter>
     </SettingsPage>

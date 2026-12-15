@@ -5,12 +5,16 @@ import type { ErrorBoundaryProps } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { useArrival } from "@/features/arrival/useArrival";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
+import { useCallRings } from "@/features/calls/entry";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
 import { AfterLaunch } from "@/features/launch/after-launch";
 import { Lightbox } from "@/features/lightbox/Lightbox";
 import { noteWorkspaceOnScreen } from "@/features/links/on-screen";
 import { LiveActivityWork } from "@/features/live-activity/LiveActivityWork";
+import { NEW_SHEET_DETENTS } from "@/features/new/sheet";
+import { PushFacesWork } from "@/features/push-faces/PushFacesWork";
 import { ShareInbox } from "@/features/share/ShareInbox";
 import { useConnection, useRememberAgentLooks } from "@/features/shared/hooks";
 import { useAppIconBadge } from "@/features/shared/queries";
@@ -19,6 +23,7 @@ import { ScreenError } from "@/features/shared/ScreenError";
 import { useUserEvents } from "@/features/shared/userEvents";
 import { useVaultEvents } from "@/features/vault/live";
 import { useVoiceOutbox } from "@/features/voice/useVoiceOutbox";
+import { useWatchLink } from "@/features/watch/link";
 import { afterLaunch } from "@/lib/after-launch";
 import { useSounds } from "@/lib/sounds";
 import { useOrg, useOrgGate } from "@/providers/org";
@@ -37,8 +42,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 /**
  * The signed-in app: its screens (`(main)`: the native tabs and the screens pushed over them), and the sheets that
  * present over whatever is on screen: requests, "New" (the "+" of the tabs) and the forms it opens, a message's code
- * or chart opened whole. Every sheet is the system's own through TrueSheet, as the sheets the screens open themselves
- * (`Sheet`): routes here, so a link or a notification opens one.
+ * or chart opened whole, and on the iPhone a section from its toolbar (`(sheet)`: the same screens, in a sheet). Every
+ * sheet is the system's own through TrueSheet, as the sheets the screens open themselves (`Sheet`): routes here, so a
+ * link or a notification opens one.
  */
 export default function AppLayout() {
   const { colors } = useTheme();
@@ -59,6 +65,8 @@ export default function AppLayout() {
       </AfterLaunch>
       {/* The agents at work in the iPhone's Dynamic Island and on its Lock Screen (ADR 0210). */}
       <LiveActivityWork />
+      {/* The agents' and people's faces, which the phone's pushes show in place of the app's icon. */}
+      <PushFacesWork />
       {/* What reaches me while the app is open, out of the camera's island (ADR 0071 §9). */}
       <NoticeIsland />
       {/* The live connection down for two minutes: why, and one way out. */}
@@ -78,10 +86,14 @@ function AppWork() {
   // The Vault's screens follow changes made anywhere (ADR 0144).
   useVaultEvents();
   useVoiceOutbox();
+  // A call ringing for me while the app is open comes up over whatever is on screen (ADR 0297).
+  useCallRings();
   useAppIconBadge();
   // The app's sounds (ADR 0070): the player and its audio session.
   useSounds();
   useRememberAgentLooks();
+  // The Apple Watch app gets this session (ADR 0279).
+  useWatchLink();
   const { orgId } = useOrg();
   // The first screen's lists in one read (ADR 0268), started in this first render so the lists mounting in the same
   // pass wait for it instead of each asking for its own.
@@ -93,6 +105,9 @@ function AppWork() {
   }, [orgId]);
   // The moment a plan turned on since this phone last looked (ADR 0079): the web's, after paying.
   usePlanTurnedOn();
+  // Someone who just arrived here, or a plan that just turned on: the welcome's sheets, one after the other (ADR 0264's
+  // addendum).
+  useArrival();
   // What I sent while the connection was down goes out once it's back, whatever screen is open.
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -138,12 +153,11 @@ function AppSheets() {
     () => ({
       auto: sheet(["auto"]),
       full: sheet([1]),
-      newMessage: sheet([0.66, 1]),
+      newMessage: sheet(NEW_SHEET_DETENTS),
       shareTo: sheet([0.72, 1]),
       switchComputer: sheet([0.8, 1]),
       computerSetup: sheet([0.7, 1]),
       workspaces: sheet([0.76, 1]),
-      wikiNew: sheet([0.55, 1]),
       newChannel: sheet([0.45, 1]),
       fileShare: sheet([0.7, 1]),
     }),
@@ -165,13 +179,29 @@ function AppSheets() {
       {/* Another workspace (ADR 0154): a short sheet fitted to its rows. */}
       <Sheet.Screen name="me/add-workspace" options={auto} />
       <Sheet.Screen name="push-ask" options={auto} />
-      <Sheet.Screen name="paid-moment" options={auto} />
-      <Sheet.Screen name="wiki-new" options={o.wikiNew} />
+      {/* A request to approve, sized to what it holds, over any screen or a section's sheet; its details and the whole
+          of what it changes over it, each a sheet of its own (a sheet sized to its content holds no stack). */}
+      <Sheet.Screen name="approval/[id]" options={auto} />
+      <Sheet.Screen name="approval-details/[id]" options={full} />
+      <Sheet.Screen name="approval-text/[id]" options={full} />
+      {/* The welcome (ADR 0264's addendum), opened in turn by `useArrival`: each sheet sized to what it holds, the
+          tour as tall as its tallest page (a page of the screen's height left an empty band over its foot). */}
+      <Sheet.Screen name="arrival-ai" options={auto} />
+      <Sheet.Screen name="arrival-photo" options={auto} />
+      <Sheet.Screen name="arrival-permissions" options={auto} />
+      <Sheet.Screen name="arrival-tour" options={auto} />
+      {/* Sized to its form, its button in sight: at half the screen its last choice and its button were under the edge. */}
+      <Sheet.Screen name="wiki-new" options={auto} />
       <Sheet.Screen name="new-channel" options={o.newChannel} />
       <Sheet.Screen name="new-chat" options={full} />
       <Sheet.Screen name="file-share" options={o.fileShare} />
       <Sheet.Screen name="code" options={full} />
       <Sheet.Screen name="chart" options={full} />
+      {/* A call (ADR 0297): the whole screen; pulled down, it goes on in the line over the tabs. */}
+      <Sheet.Screen name="call/[callId]" options={full} />
+      {/* A section from the iPhone's toolbar (Drive, Agents, Inbox, Connectors): the app's screens again, inside a
+          sheet with a stack of its own, the section's first (`(main,sheet)/_layout`: the `(sheet)` copy). */}
+      <Sheet.Screen name="(sheet)" options={full} />
     </Sheet>
   );
 }

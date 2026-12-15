@@ -143,7 +143,7 @@ describe("message action bars", () => {
     // The thread beside the channel: João's message on top. Ada answered in the channel, so her
     // reply stays there and is not repeated in the new thread.
     const panel = screen().getByRole("complementary", { name: "Thread" });
-    expect(within(panel).getByRole("button", { name: "Fechar a thread" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Fechar painel" })).toBeTruthy();
     expect(panel.textContent).toContain("o login está devolvendo 401");
     expect(panel.textContent).not.toContain("Achei a causa");
     const box = within(panel).getByRole("combobox", { name: "Responder na thread" });
@@ -169,7 +169,7 @@ describe("message action bars", () => {
     ).toBe("true");
   });
 
-  test("a check ends the first line, words go under the text, and the bar keeps one place on every row", async () => {
+  test("incoming checks are available on demand, words stay under the text and the bar keeps its place", async () => {
     const state = withoutAi();
     const answered = {
       seenBy: [ADA_ID],
@@ -202,9 +202,10 @@ describe("message action bars", () => {
       expect(row(id).querySelector(".ac-msg__head .ac-receipt, .ac-msg__aside .ac-receipt")).toBeNull();
     }
     expect(row("w2").className).toContain("ac-msg--grouped");
-    // A check alone: at the end of the name's line, or in a grouped message's gutter; nothing under the text.
-    expect(row("j1").querySelector(".ac-msg__head .ac-msg__aside .ac-receipt__check")).not.toBeNull();
-    expect(row("j2").querySelector(".ac-msg__gutter--aside .ac-msg__aside .ac-receipt__check")).not.toBeNull();
+    for (const id of ["j1", "j2"]) {
+      expect(row(id).querySelector(".ac-msg__bubble-check .ac-receipt__check")).not.toBeNull();
+      expect(row(id).querySelector(".ac-msg__stamp")).toBeNull();
+    }
     // The part a message doesn't use is left empty, which the kit hides: no row's bar moves for what ends its line.
     for (const id of ["j1", "j2"]) expect(row(id).querySelector(".ac-msg__foot")?.childNodes.length).toBe(0);
     for (const id of ["w1", "w2"]) expect(row(id).querySelector(".ac-msg__aside")?.childNodes.length ?? 0).toBe(0);
@@ -419,7 +420,7 @@ describe("message action bars", () => {
     const panel = screen().getByRole("complementary", { name: "Thread" });
     expect(panel.textContent).toContain("vou olhar o refresh");
     expect(line.getAttribute("aria-pressed")).toBe("true");
-    await click(within(panel).getByRole("button", { name: "Fechar a thread" }));
+    await click(within(panel).getByRole("button", { name: "Fechar painel" }));
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
   });
 });

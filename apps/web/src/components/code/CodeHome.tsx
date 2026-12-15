@@ -119,7 +119,12 @@ export function CodeHome() {
           </span>
           <span className="code-mid__beta">{t("codeSessions.home.beta")}</span>
         </div>
-        {agents.length === 0 && start.isSuccess ? (
+        {start.isError ? (
+          // Who can code wasn't read: the field would offer no agent to pick.
+          <p className="code-mid__error" role="alert">
+            {errorText(t, start.error)}
+          </p>
+        ) : agents.length === 0 && start.isSuccess ? (
           <p className="code-mid__none">{t("codeSessions.home.noAgents")}</p>
         ) : (
           <div className="ac-composer code-start">
@@ -138,6 +143,7 @@ export function CodeHome() {
                 size="sm"
                 className="code-select"
                 aria-label={t("codeSessions.home.agent")}
+                placeholder={t("codeSessions.home.agent")}
                 value={agentId ?? undefined}
                 onValueChange={pickAgent}
                 options={agents.map((a) => ({
@@ -294,7 +300,6 @@ function RepoPicker({
             )}
           </div>
         )}
-        <p className="code-repopop__note">{t("codeSessions.home.repoNote")}</p>
       </Popover>
     </div>
   );

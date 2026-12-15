@@ -137,14 +137,9 @@ export const NOTIFICATION_KINDS = [
    */
   "browser_profile_request",
   /**
-   * A connected MCP server changed a tool's description or input. Never created: a changed tool applies itself
-   * (ADR 0117, addendum), and rows of this kind are never listed or counted (`listed`).
-   */
-  "connector_tool_changed",
-  /**
-   * A computer's workspace disk passed `DISK_WARN_USE` in use (ADR 0115): who configures the workspace hears it once
-   * each time it crosses, `source.machineId` and its name in `source.label`, `latest.diskUse` the share in use and
-   * `latest.diskFreeGb` what is left.
+   * A computer's workspace disk passed `DISK_WARN_USE`, then `DISK_LAST_USE`, in use (ADR 0115): who configures the
+   * workspace hears it once each time it crosses one, `source.machineId` and its name in `source.label`,
+   * `latest.diskUse` the share in use, `latest.diskFreeGb` what is left, `latest.storage` its own Cloud computer.
    */
   "computer_disk_full",
   /**
@@ -153,6 +148,15 @@ export const NOTIFICATION_KINDS = [
    * `source.label`. Never for the Cloud's computers, whose operators get an error report instead.
    */
   "computer_no_chrome",
+  /**
+   * A computer's agents have had no internet for `NO_INTERNET_NOTICE_MS` with a run waiting (ADR 0237, amendment
+   * 2026-12-10): a lent cause to who configures the workspace and the lender's owner, the computer's own cause to its
+   * owner. One row per outage (`no_internet:<orgId>:<machineId>:<since>`), pushed at most once a day per person and
+   * computer, `source.machineId` the computer cut
+   * off (the lender for a lent cause) with its name in `source.label`, the cause in `latest.reason`, when it began in
+   * `latest.since`. Done once nothing waits on its internet.
+   */
+  "agents_no_internet",
   /**
    * A computer the workspace's agents work on has been away `DOWN_NOTICE_MS` (ADR 0241): who configures the workspace
    * (and who connected one they brought) hears it once per outage. `source.machineId` and its name in `source.label`,
@@ -194,8 +198,8 @@ export const NOTIFICATION_KINDS = [
    */
   "app_created",
   /**
-   * A widget's alert condition was met (ADR 0135 §6): whoever turned its alert on hears what the agent saw, waiting,
-   * one row per widget merging while open (`widget-alert:<widgetId>`), `source.widgetId`, `source.dashboardId`,
+   * A widget's alert condition was met (ADR 0135 §6): whoever turned its alert on hears what the agent saw, unread,
+   * one row per widget merging while unread (`widget-alert:<widgetId>`), `source.widgetId`, `source.dashboardId`,
    * `source.agentId`, the widget's title in `source.label`, the agent's words in `latest.text`.
    */
   "widget_alert",
@@ -317,6 +321,13 @@ export const NOTIFICATION_KINDS = [
    */
   "admin_ask",
   /**
+   * "Pedir para falar" (`talk-asks.ts`): a person asks to talk to an agent their message named that doesn't answer them.
+   * To its owner (else who manages it), waiting, one row per ask (`talk-ask:<askId>`), the person as actor,
+   * `source.requestId` the ask, `agentId` and its name in `label`, `channelId`, `threadId` and `messageId` their message.
+   * "Responder esta vez", "Deixar sempre" or "Agora não" on the row; done once anyone decides.
+   */
+  "talk_request",
+  /**
    * The right hand found something that stops the team and only this person can fix (`team-watch.ts`): one open row
    * per person and cause, the right hand as actor, `latest.reason` the cause (`sign_in`, `connector`, `mailbox`,
    * `database`, `budget_out`, `budget_low`, `computer`), `latest.names` the first things it is about and `count` how
@@ -325,6 +336,21 @@ export const NOTIFICATION_KINDS = [
    * nothing of that cause is wrong.
    */
   "team_watch",
+  /**
+   * The person's account signed in on another device with a sign-in a signed-in one of theirs made ("Open on another
+   * device": the phone's QR code, the link or the typed code): them alone, in the workspace that device had open (else
+   * their first), one row per new session. `latest.reason` `link` or `code`, `latest.browser` the browser's family
+   * (`chrome 142`, `app` for the phone app), `latest.os` its system and `latest.ip` its address. Inbox only. Also a
+   * GitHub account linked on a server that sends no email (`recordGitHubLinked`): `reason` `github`, the login in `title`.
+   */
+  "new_sign_in",
+  /**
+   * Someone calls the person (ADR 0298): one row per call (`call:<callId>`), the caller as actor, `source.callId` and
+   * `channelId` the conversation. Done once they answer, decline or miss it.
+   */
+  "call_incoming",
+  /** A call rang and nobody answered on any device (ADR 0298): one row per call, opening its conversation. */
+  "call_missed",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -382,8 +408,14 @@ export interface NotificationSource {
   runId?: string;
   /** A message in a live file's conversation (ADR 0199): the file, which the apps open with it at `messageId`. */
   artifactId?: string;
-  /** A code session's conversation (ADR 0215): the apps open the session on the Code page. */
+  /**
+   * A code session's conversation (ADR 0215): the apps open the session on the Code page. Also a device request asked
+   * in a code session (`device.access_request`, ADR 0215 §18), which still opens the device: the apps route device
+   * kinds first.
+   */
   codeSessionId?: string;
+  /** A call (ADR 0298): `call_incoming`, `call_missed`. */
+  callId?: string;
   /** Channel name, thread title, issue title, topic title, mission or routine name, widget or board title. */
   label?: string;
 }
@@ -396,6 +428,8 @@ export interface NotificationLatest {
   /** A body the server wrote (`previewMeta`): `text` is its English, the apps say it in the reader's language. */
   meta?: PreviewMeta;
   title?: string;
+  /** `dm`: an agent's message sent for someone else (`send_dm`'s `agentDm.byUserId`): their name, for "on behalf of". */
+  onBehalfOf?: string;
   emojis?: string[];
   quote?: string;
   statusFrom?: string;
@@ -439,9 +473,13 @@ export interface NotificationLatest {
   /** `computer_disk_full`: the share of the disk in use (0 to 1) and the GB left. */
   diskUse?: number;
   diskFreeGb?: number;
+  /** `computer_disk_full`: the workspace's own Cloud computer, whose disk Settings › Storage shows. */
+  storage?: boolean;
   /** `device.join_request`: the computer's system (`darwin`, `windows`, `linux`), address and rough place. */
   os?: string;
   ip?: string;
+  /** `new_sign_in`: the browser's family and major version (`chrome 142`), or `app` for the phone app. */
+  browser?: string;
   location?: string;
   /** `app_created`: how many of each kind (`agent`, `routine`, `skill`, `memory`, `channel`), summed as rows merge. */
   created?: Record<string, number>;
@@ -518,7 +556,7 @@ const MERGING: ReadonlySet<NotificationKind> = new Set([
   // One per approval card: requests joining it update it, read or not (`notifyApproval`).
   "approval",
   "app_created",
-  // A widget's alerts while one is open: the latest words replace the older ones.
+  // A widget's alerts while one is unread: the latest words replace the older ones.
   "widget_alert",
   // An agent's changes to a skill gather in one row while unread (`notifySkillUpdate` `edited`); its other notices
   // have a key of their own each.
@@ -619,6 +657,8 @@ export interface NotifyInput {
   actor?: NotificationActor | null;
   source: NotificationSource;
   latest?: NotificationLatest;
+  /** Never to their devices: these recipients were pushed this already (a cap the caller keeps). */
+  noPush?: Iterable<string>;
 }
 
 /**
@@ -636,6 +676,7 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
     .from(organizationMembers)
     .where(and(eq(organizationMembers.orgId, input.orgId), inArray(organizationMembers.userId, wanted)));
   const out: NotificationView[] = [];
+  const noPush = new Set(input.noPush ?? []);
   for (const member of members) {
     const { userId } = member;
     const row = await upsertOne(deps, input, userId);
@@ -654,7 +695,7 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
     await publishCounts(deps, input.orgId, userId);
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
     // once while unread: only the event that opened its row.
-    if (row.count === 1) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+    if (row.count === 1 && !noPush.has(userId)) await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
   }
   return out;
 }
@@ -1189,13 +1230,9 @@ function stillDecides(orgId: string, userId: string): SQL {
   ) as SQL;
 }
 
-/** Rows the inbox may show: a `connector_tool_changed` row asks for a review that no longer exists. */
-const listed = ne(notifications.kind, "connector_tool_changed");
-
 /** Not done, not snoozed into the future, and still the person's to see. */
 function visible(orgId: string, userId: string, now: Date): SQL {
   return and(
-    listed,
     eq(notifications.orgId, orgId),
     eq(notifications.userId, userId),
     isNull(notifications.doneAt),
@@ -1227,7 +1264,6 @@ function filterSql(filter: NotificationFilter): SQL | undefined {
 /** Marked done by the person, recently enough to list. */
 function doneByMe(orgId: string, userId: string, now: Date): SQL {
   return and(
-    listed,
     eq(notifications.orgId, orgId),
     eq(notifications.userId, userId),
     eq(notifications.doneByUser, true),

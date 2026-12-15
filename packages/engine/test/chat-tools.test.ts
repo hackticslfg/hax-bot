@@ -3,13 +3,17 @@ import { and, eq, inArray, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   addChannelMember,
+  canTalkTo,
   createAgent,
   createChannel,
   drainOutbox,
+  getMembership,
   invokeToolForRun,
+  listDms,
   openDm,
   postPersonMessage,
   setChannelOverride,
+  speakerOf,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -72,6 +76,8 @@ test("post_message: from a DM to #general with the file (as a copy); only channe
     .from(schema.messages)
     .where(and(eq(schema.messages.channelId, f.general.id), eq(schema.messages.authorAgentId, f.agent.id)));
   expect(posted?.body).toBe("Carrossel de Miami pronto");
+  // Who asked, for the apps' "on behalf of …" beside the agent's name.
+  expect(posted?.meta.postedFrom).toMatchObject({ fromChannelId: dm.id, byUserId: f.owner.id });
   type FileRef = { id: string; version: number; title: string };
   const files = (posted?.meta as { artifacts?: FileRef[] } | undefined)?.artifacts;
   // The file card's shape (`{ id, version, title }`), so the apps show it and the agent reads it by name.
@@ -259,11 +265,16 @@ test("send_dm: the agent writes to a person in its DM with them, they're notifie
     body: "Oi Joao! O Leo pediu para te avisar do e-mail.",
   });
   expect(sent?.meta.agentDm).not.toHaveProperty("requesterUserId");
+  // Who asked, for the apps' "on behalf of …": Joao never takes it for the agent's own words to him.
+  expect(sent?.meta.agentDm).toMatchObject({ fromChannelId: f.general.id, byUserId: f.owner.id });
   const notes = await f.db
     .select()
     .from(schema.notifications)
     .where(and(eq(schema.notifications.userId, joao.id), eq(schema.notifications.kind, "dm")));
   expect(notes).toHaveLength(1);
+  // His inbox and push name who it was sent for, too.
+  const [owner] = await f.db.select().from(schema.users).where(eq(schema.users.id, f.owner.id));
+  expect(notes[0]?.latest).toMatchObject({ onBehalfOf: owner?.name });
 
   // Two people whose first name is the same: the agent is told to ask which one.
   await addMember(f.db, f.org.id, "member", "Joao Souza");
@@ -272,6 +283,68 @@ test("send_dm: the agent writes to a person in its DM with them, they're notifie
   const results = (await toolResults()).filter((r) => r.name === "send_dm");
   expect(results.at(-1)).toMatchObject({ isError: true });
   expect(results.at(-1)?.content).toContain("Several people match");
+});
+
+test("send_dm to the person who asked names no one: nobody else asked", async () => {
+  f = await setup({
+    chatTools: true,
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) return { chunks: ["Feito."] };
+      if (last.includes("me manda")) {
+        return { chunks: [], toolUses: [{ name: "send_dm", input: { person: "ana", text: "O resumo." } }] };
+      }
+      return { chunks: ["ok"] };
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev me manda o resumo na dm",
+  });
+  await drainOutbox(f.db, f.handlers);
+  expect((await toolResults()).find((r) => r.name === "send_dm")).toMatchObject({ isError: false });
+  const [sent] = (await f.db.select().from(schema.messages)).filter((m) => m.meta.agentDm);
+  expect(sent?.meta.agentDm).toMatchObject({ fromChannelId: f.general.id });
+  expect(sent?.meta.agentDm).not.toHaveProperty("byUserId");
+});
+
+test("send_dm from a private agent: the person's DM list holds it, unread, though the agent won't answer them", async () => {
+  f = await setup({
+    chatTools: true,
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) return { chunks: ["Feito."] };
+      if (last.includes("manda")) {
+        return {
+          chunks: [],
+          toolUses: [{ name: "send_dm", input: { person: "joao", text: "Oi! O resumo da reunião." } }],
+        };
+      }
+      return { chunks: ["ok"] };
+    },
+  });
+  // Only its owner (Ana) talks to it.
+  await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, f.agent.id));
+  const joao = await addMember(f.db, f.org.id, "member", "João Lima");
+  const deps = { db: f.db, pubsub: f.pubsub };
+  const own = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await postPersonMessage(deps, f.owner.id, f.org.id, own.id, { body: "manda o resumo pro joao" });
+  await drainOutbox(f.db, f.handlers);
+  expect((await toolResults()).find((r) => r.name === "send_dm")).toMatchObject({ isError: false });
+
+  const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+  const membership = await getMembership(f.db, joao.id, f.org.id);
+  expect(canTalkTo(agent as NonNullable<typeof agent>, joao.id, speakerOf(membership))).toBe(false);
+  const listed = await listDms(f.db, joao.id, f.org.id);
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({
+    with: { type: "agent", id: f.agent.id },
+    lastMessage: { body: "Oi! O resumo da reunião.", authorType: "agent", mine: false },
+    unread: 1,
+  });
+  // Ana's own conversation with it stays hers.
+  expect(listed[0]?.channelId).not.toBe(own.id);
+  // And the DM opens for him to read (not to write to the agent).
+  expect((await openDm(f.db, joao.id, f.org.id, { agentId: f.agent.id })).id).toBe(listed[0]?.channelId ?? "");
 });
 
 test("send_dm to a blocked account or one waiting for its deletion: nobody by that name, nothing sent", async () => {

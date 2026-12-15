@@ -155,7 +155,12 @@ async function consultedRun(biaId: string, channelId = f.general.id) {
 }
 
 const save = (ctx: ToolContext, extra: Record<string, unknown> = {}) =>
-  call(ctx, "create_artifact", { title: "Relatório", kind: "table", columns: ["oi"], rows: [["1"]], ...extra });
+  call(ctx, "create_artifact", {
+    title: "Relatório",
+    kind: "diagram",
+    mermaid: "flowchart LR\n  oi --> tchau",
+    ...extra,
+  });
 
 /** What the Drive API lists for this person: the same two calls as its route. */
 async function driveOf(userId: string) {
@@ -342,6 +347,54 @@ describe("shared_drive", () => {
     expect(await titles(bob.id)).toEqual(["nota.md"]);
   });
 
+  test("upload_file: an .html is a page people open here, versions too; past a page's limit, a file", async () => {
+    await world();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ctx = ctxOf(await runAfter(f.agent.id, dm.id, "manda o protótipo"));
+    const owner = { type: "person" as const, userId: f.owner.id };
+    computerFiles().set("prototipo.html", new TextEncoder().encode("<h1>Painel</h1>"));
+    const out = await call(ctx, "upload_file", { path: "prototipo.html", title: "Protótipo" });
+    expect(out.isError).toBeFalsy();
+    expect(out.content).toContain('Saved prototipo.html as the page "Protótipo" (html)');
+    const id = (out.data as { artifact: { id: string } }).artifact.id;
+    expect((await getArtifact(f.artifactDeps, owner, f.org.id, id)).content).toMatchObject({
+      kind: "html",
+      html: "<h1>Painel</h1>",
+    });
+
+    computerFiles().set("prototipo.html", new TextEncoder().encode("<h1>Painel v2</h1>"));
+    const next = await call(ctx, "upload_file", { path: "prototipo.html", artifact_id: id });
+    expect(next.isError).toBeFalsy();
+    const page = await getArtifact(f.artifactDeps, owner, f.org.id, id);
+    expect(page.version).toBe(2);
+    expect(page.content).toMatchObject({ kind: "html", html: "<h1>Painel v2</h1>" });
+
+    // Bigger than a page may be: the file as it is.
+    computerFiles().set("grande.html", new TextEncoder().encode("a".repeat(2_000_001)));
+    const big = await call(ctx, "upload_file", { path: "grande.html" });
+    expect(big.content).toContain("(file,");
+    // And a page can't take a version too big to be one.
+    const refused = await call(ctx, "upload_file", { path: "grande.html", artifact_id: id });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toContain("can't be a new version of the page");
+  });
+
+  test("upload_file filing in a folder or the shared Drive saves quietly: no card, unless post asks for one", async () => {
+    await world();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ctx = ctxOf(await runAfter(f.agent.id, dm.id, "organiza os vídeos"));
+    const filed = await call(ctx, "upload_file", { path: "relatorio.pdf", folder: "Arquivo" });
+    expect(filed.content).toContain('It is in the Drive folder "Arquivo". Not attached to your reply.');
+    expect(filed.data).toBeUndefined();
+    const shared = await call(ctx, "upload_file", { path: "relatorio.pdf", shared_drive: true });
+    expect(shared.data).toBeUndefined();
+    const posted = await call(ctx, "upload_file", { path: "relatorio.pdf", folder: "Arquivo", post: true });
+    expect(posted.data?.artifact).toBeDefined();
+    const plain = await call(ctx, "upload_file", { path: "relatorio.pdf" });
+    expect(plain.data?.artifact).toBeDefined();
+    expect(plain.content).not.toContain("Not attached");
+  });
+
   test("from a routine: in the workspace's Drive, whoever it reports to", async () => {
     const { bob } = await world();
     const run = await routineRun({ target: { type: "dm" } });
@@ -392,8 +445,13 @@ describe("a routine's own files", () => {
     expect((await call(next, "list_artifacts", {})).content).toContain(id);
     expect((await call(next, "read_artifact", { artifact_id: id })).content).toContain("oi");
     expect(
-      (await call(next, "update_artifact", { artifact_id: id, note: "semana", columns: ["novo"], rows: [["2"]] }))
-        .isError,
+      (
+        await call(next, "update_artifact", {
+          artifact_id: id,
+          note: "semana",
+          mermaid: "flowchart LR\n  novo --> fim",
+        })
+      ).isError,
     ).toBeFalsy();
     expect((await call(next, "update_artifact", { artifact_id: id, note: "x", shared_drive: true })).content).toContain(
       "the workspace's shared Drive",
@@ -690,7 +748,13 @@ describe("who may widen a file to the whole workspace", () => {
     const { bob } = await world();
     const routine = await channelRoutine(f, { target: { type: "dm" } });
     const first = ctxOf(await agentRunRow(f, (await fire(f, routine.id, new Date())).agentRunId));
-    const id = idOf(await save(first));
+    // An old table of the routine's (only a table is a person's to change as a whole).
+    const { id } = await createArtifact(
+      f.artifactDeps,
+      { type: "agent", agentId: first.agentId, channelId: first.channelId, runId: first.runId },
+      f.org.id,
+      { title: "Relatório", content: { kind: "table", columns: ["oi"], rows: [["1"]] } },
+    );
     await updateArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, id, {
       content: { kind: "table", columns: ["anotação"], rows: [["privada"]] },
       note: "minha",

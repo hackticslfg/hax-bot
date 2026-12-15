@@ -6,17 +6,19 @@ import type {
   AgentEditors,
   AgentSetupResult,
   AudienceMode,
+  Channel,
   ForeignMailbox,
   OrgRole,
   OrgSummary,
 } from "../api/types";
-import { ownsAgentAs } from "./agent-owner";
+import { ownerNameOf, ownsAgentAs } from "./agent-owner";
 import { engineOfBrain } from "./brain";
-import { joinNames } from "./format";
+import { firstName, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { can } from "./permissions";
+import { isRightHand } from "./right-hand";
 import { isEveryone, sortRoles } from "./roles";
-import { isPersonal, modeKey } from "./workspace-mode";
+import { modeKey } from "./workspace-mode";
 
 type ModeOrg = Pick<OrgSummary, "mode"> | null | undefined;
 
@@ -43,7 +45,8 @@ export function audienceOf(agent: Agent): Required<AgentAudience> {
   return { mode: agent.audienceMode ?? "everyone", userIds: [], roleIds: [], consultable: true };
 }
 
-export const modeOf = (agent: Agent): AudienceMode => agent.audience?.mode ?? agent.audienceMode ?? "everyone";
+export const modeOf = (agent: Pick<Agent, "audience" | "audienceMode">): AudienceMode =>
+  agent.audience?.mode ?? agent.audienceMode ?? "everyone";
 
 /**
  * Whether its audience lets `userId` talk to the agent (the server's `canTalkTo`, without `talk_to_agents`): its
@@ -94,6 +97,29 @@ export function audienceWithRole(agent: Agent, roleId: string, on: boolean): Age
 /** Whether I can talk to it (the server's `canTalk`; absent = yes). */
 export const canTalk = (agent: Pick<Agent, "canTalk"> | undefined) => agent?.canTalk !== false;
 
+/**
+ * Its audience takes me, but the plan it thinks with answers only its owner (`brain.planOwnerOnly`): it won't answer
+ * me, said before I send. Null when it answers me, or when its audience already keeps me out (that says why).
+ */
+export const planKeepsOut = (agent: Pick<Agent, "canTalk" | "brain"> | undefined) =>
+  canTalk(agent) ? (agent?.brain?.planOwnerOnly ?? null) : null;
+
+/**
+ * "Nina answers only Ana, with Ana's plan." (`planKeepsOut`): names the person when the plan is its owner's own, else
+ * says who may change it. Empty when its plan doesn't keep me out.
+ */
+export function planOwnerOnlyText(
+  t: TFunction,
+  agent: Pick<Agent, "name" | "ownerUserId" | "canTalk" | "brain">,
+  nameOf: NameOf,
+) {
+  const plan = planKeepsOut(agent);
+  if (!plan) return "";
+  const g = agentGrammar(agent.name);
+  const owner = plan.ownerUserId && plan.ownerUserId === agent.ownerUserId ? nameOf(plan.ownerUserId) : undefined;
+  return owner ? t("audience.plan.only", { ...g, owner: firstName(owner) }) : t("audience.notice.planOwnerOnly", g);
+}
+
 /** Whether a button may send me to its DM: I talk to agents at all, and this one answers me. */
 export const mayAsk = (org: OrgSummary | null | undefined, agent: Pick<Agent, "canTalk"> | undefined) =>
   can(org, "talk_to_agents") && canTalk(agent);
@@ -118,6 +144,32 @@ export const opensDm = (agent: Pick<Agent, "canTalk" | "canManage"> | undefined)
   canTalk(agent) || managesAgent(agent);
 
 /**
+ * Whether I may write to it in our DM (the server's `noDmRefusal`, ADR 0085 addendum of 2026-12-02): my roles hold
+ * `dm_agents`, or it is my right hand. Without it the DM stays readable and agents still write to me there.
+ *
+ * An owner and an `administrator` always hold it (the server's `resolvePermissions` gives them every key), so they
+ * pass here whatever the list says: a server from before the key lists it for nobody, and the apps would otherwise
+ * stop them from writing where that server lets them.
+ */
+export const writesDm = (org: OrgSummary | null | undefined, agent: Pick<Agent, "builtin"> | undefined) =>
+  isRightHand(agent) || org?.role === "owner" || can(org, "administrator") || can(org, "dm_agents");
+
+/**
+ * Where to call an agent instead of our DM (`audience.no_dm`): of the channels it works in (`theirs`, in their order),
+ * the first one I'm in, else the first one in my channel list. None when we share no channel I see.
+ */
+export const callChannelOf = (theirs: readonly { id: string }[] | undefined, mine: readonly Channel[] | undefined) => {
+  const seen = (theirs ?? []).flatMap((a) => mine?.find((c) => c.id === a.id) ?? []);
+  return seen.find((c) => c.isMember) ?? seen[0];
+};
+
+/** Whether a row, item or button may lead to its DM to write there: it opens for me (`opensDm`) and I write in it. */
+export const startsDm = (
+  org: OrgSummary | null | undefined,
+  agent: Pick<Agent, "canTalk" | "canManage" | "builtin"> | undefined,
+) => opensDm(agent) && writesDm(org, agent);
+
+/**
  * Whether my lists and pickers show the agent (the server's `listsAgentTo`, short of `listsAllAgents`): the ones whose
  * DM opens for me (`opensDm`: that answer me, or that I manage, the lock saying who they answer) and the ones whose
  * workings I edit (`canEdit`, its "Who can edit", ADR 0085 addendum of 2026-11-17). From the server's flags, so a later
@@ -138,18 +190,52 @@ export const listsAllAgents = (org: OrgSummary | null | undefined) =>
   can(org, "view_all_agents") || can(org, "manage_agents");
 
 /**
- * The agents whose DMs my lists leave out (`hiddenDm`): the ones whose DM wouldn't open for me (`opensDm`), as the
- * sidebar's agents and the phone's conversations, whose rows open it, leave them out. An agent I only edit is no
- * exception: its workings are on its page, never in a DM it won't answer (ADR 0085 addendum of 2026-11-17).
+ * The agents whose empty DMs my lists leave out (`hiddenDm`): the ones whose DM wouldn't open for me to write in
+ * (`startsDm`). An agent I only edit is no exception: its workings are on its page, never in a DM it won't answer (ADR
+ * 0085 addendum of 2026-11-17).
  */
 export const hiddenAgentIds = (
-  _org: OrgSummary | null | undefined,
-  agents: readonly Pick<Agent, "id" | "canTalk" | "canManage">[],
-) => new Set(agents.filter((a) => !opensDm(a)).map((a) => a.id));
+  org: OrgSummary | null | undefined,
+  agents: readonly Pick<Agent, "id" | "canTalk" | "canManage" | "builtin">[],
+) => new Set(agents.filter((a) => !startsDm(org, a)).map((a) => a.id));
 
-/** A DM with one of `hiddenAgents` (`hiddenAgentIds`): off the lists and their counts. */
-export const hiddenDm = (d: { with: { type: string; id: string } }, hiddenAgents: ReadonlySet<string> | undefined) =>
-  d.with.type === "agent" && hiddenAgents?.has(d.with.id) === true;
+/**
+ * Whether a DM holds something: one an agent wrote me in lists and counts whoever it answers, as a teammate's private
+ * agent sending me what its owner asked (ADR 0085 addendum of 2026-11-29).
+ */
+export const dmHoldsMessages = (d: { lastMessage?: unknown; unread?: number }) =>
+  Boolean(d.lastMessage) || (d.unread ?? 0) > 0;
+
+/** An empty DM with one of `hiddenAgents` (`hiddenAgentIds`): off the lists. */
+export const hiddenDm = (
+  d: { with: { type: string; id: string }; lastMessage?: unknown; unread?: number },
+  hiddenAgents: ReadonlySet<string> | undefined,
+) => d.with.type === "agent" && hiddenAgents?.has(d.with.id) === true && !dmHoldsMessages(d);
+
+/** A teammate's private agent: it answers only its owner ("Só o responsável"), and that isn't me. */
+export const othersPrivateAgent = (agent: Pick<Agent, "canTalk" | "audience" | "audienceMode">) =>
+  !canTalk(agent) && modeOf(agent) === "owner";
+
+/**
+ * The tag after an agent's name in the lists: its role, or whose it is ("de João", a role's name when a role answers
+ * for it) for a teammate's private agent, whose DM lists once it writes me. No owner known: its role.
+ */
+export function agentListTag(
+  t: TFunction,
+  agent: Pick<Agent, "role" | "canTalk" | "audience" | "audienceMode" | "ownerUserId" | "ownerRoleId">,
+  names: { person: NameOf; role: NameOf },
+): string {
+  const owner = !othersPrivateAgent(agent)
+    ? undefined
+    : ownerNameOf(agent, {
+        person: (id) => {
+          const name = names.person(id);
+          return name ? firstName(name) : undefined;
+        },
+        role: names.role,
+      });
+  return owner ? t("sidebarAgents.ofOwner", { owner }) : agent.role.trim();
+}
 
 /** Whether `to` lets someone talk to the agent whom `from` didn't; its owner always can (same rule as the backend). */
 export function audienceWidens(from: AgentAudience, to: AgentAudience, ownerUserId: string | null): boolean {
@@ -373,22 +459,6 @@ export function audienceLines<P extends { userId: string }>(
   return [...picked.map((role) => ({ kind: "role" as const, role })), ...people];
 }
 
-/**
- * "Pessoal" (only the owner) or "Restrito" (some people); nothing for everyone. `viewer`: a personal workspace tells
- * its owner "Only you" on their own agent (ADR 0159).
- */
-export function audienceChip(t: TFunction, agent: Agent, viewer?: { org: ModeOrg; meId: string }): string | null {
-  const mode = modeOf(agent);
-  if (mode === "owner")
-    return t(
-      viewer && isPersonal(viewer.org) && agent.ownerUserId === viewer.meId
-        ? "audience.chip.ownerPersonal"
-        : "audience.chip.owner",
-    );
-  if (mode === "people") return t("audience.chip.people");
-  return null;
-}
-
 type NameOf = (id: string) => string | undefined;
 
 /** Who it answers: its owner role and its roles, then its owner and its people (only the names we know). */
@@ -444,15 +514,17 @@ export const isAgentUnavailable = (e: { type: string }): e is AgentUnavailableEv
 
 /**
  * The server's refusal past the agent's audience (`audienceDetail`), in my language: my roles don't talk to agents, or
- * the plan it thinks with answers only its owner. Null for any other code.
+ * the plan it thinks with answers only its owner, or my roles don't write to agents in DMs. Null for any other code.
  */
 export function refusalText(t: TFunction, code: string | undefined, params: Record<string, unknown> | undefined) {
   if (code === "audience.no_talk") return t("audience.notice.noTalk");
+  if (code === "audience.no_dm")
+    return t("audience.notice.noDm", agentGrammar(typeof params?.agentName === "string" ? params.agentName : ""));
   if (code !== "audience.plan_owner_only") return null;
-  return t(
-    "audience.notice.planOwnerOnly",
-    agentGrammar(typeof params?.agentName === "string" ? params.agentName : ""),
-  );
+  const g = agentGrammar(typeof params?.agentName === "string" ? params.agentName : "");
+  return typeof params?.ownerName === "string" && params.ownerName
+    ? t("audience.plan.only", { ...g, owner: firstName(params.ownerName) })
+    : t("audience.notice.planOwnerOnly", g);
 }
 
 /**

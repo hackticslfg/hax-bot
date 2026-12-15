@@ -65,10 +65,8 @@
   }
 }
 
-/* What hangs under a bubble, in one width. */
-.ac-msg[data-look="bubbles"] .ac-msg__body > :is(.ac-tools, .brw-ac, .rq-done, .rq-open) {
-  width: 100%;
-  max-width: 520px;
+.ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq, .ag-chgs) {
+  margin-top: var(--msg-card-gap);
 }
 
 /*
@@ -94,19 +92,20 @@
 .channel__messages > .ac-msg + .ac-msg--grouped:not(:has(.ac-msg__text)):has(.rq, .mi-card, .iw-card, .brw-ac) {
   --row-gap: var(--msg-card-gap);
 }
-/* A message that ends on the agents' line (`.ag-rc--talk`) already holds part of the turn's gap under it. */
-.channel__messages
-  > .ac-msg:has(
-    > .ac-msg__body > .ag-rcs:nth-last-child(1 of :not(.ac-msg__actions, .ac-visually-hidden)) > .ag-rc--talk:last-child
-  )
-  + * {
-  --row-gap: var(--msg-part-gap);
+/* Two framed events need at least the space between their controls, even in the tighter looks. */
+.channel__messages > .cn-pill--github + .cn-pill--github {
+  --row-gap: max(var(--msg-part-gap), var(--action-clear));
 }
 .channel__messages > .ac-msg {
-  margin-block: calc(var(--row-gap) - var(--msg-block)) calc(-1 * var(--msg-block));
+  margin-block: calc(var(--row-gap) - var(--msg-block)) calc(-1 * var(--msg-block-end, var(--msg-block)));
 }
 .channel__messages > :is(.ac-divider, .channel__notice) {
   padding-block: 0;
+}
+/* An event stands on the conversation's centre line. Compact uses the clock and avatar columns instead.
+   Inside a message each part keeps the message's own edge. */
+.channel__messages[data-look]:not([data-look="compact"]) > :is(.cn-pill:not(.cn-pill--part), .iw-line, .mi-evt) {
+  margin-inline: var(--space-3);
 }
 
 /* Compacta: a choice's reply on the name's line, as the words are (over blocks.css's `.choice-reply`). */
@@ -128,10 +127,4 @@
 html:not([data-pointer]) .wiki-link:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-
-/* The first settings row under a card's head starts on a hairline, a DM side panel's too (its `.dm-side__sec
-   .settings-row` drops the rows' own). */
-.ac-card__head + .settings-rows > .settings-row:first-child {
-  border-top: 1px solid var(--line);
 }

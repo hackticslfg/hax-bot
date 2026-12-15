@@ -1,4 +1,4 @@
-import { accountOnlyBrain, compareInOrder, NEXT_ACCOUNT_KINDS } from "@agenteschat/providers/plans";
+import { accountOnlyBrain, compareInOrder, NEXT_ACCOUNT_KINDS, OWN_SIGN_IN } from "@agenteschat/providers/plans";
 
 /** The one order of use (`@agenteschat/providers/plans`), for apps that read it through the client. */
 export { compareInOrder };
@@ -17,8 +17,8 @@ import type {
   MachineAccountKind,
   PlanUsage,
 } from "../api/types";
-import { firstName, joinNames, namesText } from "./format";
-import { isPlanId, loginPerAgent, planName } from "./plans";
+import { firstName, joinNames, namesText, whenAt } from "./format";
+import { isPlanId, loginPerAgent, planName, withPlan } from "./plans";
 import { shownKeys } from "./providers";
 import { isRightHand } from "./right-hand";
 
@@ -61,6 +61,31 @@ const newest = (usages: (PlanUsage | null)[]) =>
 /** The newest usage read of an account's logins (an order's block, `orderAccounts`): one login's may be old. */
 export const newestUsage = (logins: readonly { usage?: PlanUsage | null }[]) =>
   newest(logins.map((l) => l.usage ?? null));
+
+/**
+ * Where an account's agents go when it is removed, as the server picks it (`releaseAgents`): another account of its
+ * owner's on that computer, of its kind and plan, signed in and made for all agents, first in the order of use. Null:
+ * none, they go back to the computer's own sign-in or the API.
+ */
+export function nextAccountOf<A extends MachineAccount & { machineId: string }>(
+  gone: readonly (MachineAccount & { machineId: string })[],
+  all: readonly A[],
+): A | null {
+  const [a] = gone;
+  if (!a?.ownerId) return null;
+  const ids = new Set(gone.map((g) => g.id));
+  const next = all.filter(
+    (x) =>
+      !ids.has(x.id) &&
+      x.machineId === a.machineId &&
+      x.kind === a.kind &&
+      x.ownerId === a.ownerId &&
+      x.provider === a.provider &&
+      x.status === "active" &&
+      x.shared === true,
+  );
+  return next.sort(compareInOrder(null))[0] ?? null;
+}
 
 /**
  * The logins of one account together, as the server tells them apart: the same computer, owner, CLI and plan, and
@@ -109,18 +134,42 @@ export function signInNote(
   t: TFunction,
   g: Pick<PlanAccount<MachineAccount>, "logins" | "signedOut" | "unknown">,
   key: boolean,
+  locale = "en",
 ): { state: "out" | "unknown"; text: string } | null {
   if (g.signedOut.length > 0) {
     const outFor = g.signedOut.length === g.logins.length ? [] : g.signedOut.flatMap((l) => l.usedBy);
+    const why = key || !g.signedOut[0] ? null : signedOutWhy(t, locale, g.signedOut[0]);
     return {
       state: "out",
       text:
         outFor.length > 0
           ? t("aiAccounts.page.signedOutFor", { count: outFor.length, agents: joinNames(outFor, t) })
-          : t(key ? "aiAccounts.page.keyRefused" : "aiAccounts.page.signedOut"),
+          : (why ?? t(key ? "aiAccounts.page.keyRefused" : "aiAccounts.page.signedOut")),
     };
   }
   return g.unknown.length > 0 ? { state: "unknown", text: t("aiAccounts.page.statusUnknown") } : null;
+}
+
+/**
+ * When and why the computer marked a login signed out ("Signed out today 10:44: the sign-in was refused (HTTP 401).
+ * Sign in again…"), the CLI's own words as the reason where its owner may read them. Null where the computer or the
+ * server didn't say.
+ */
+export function signedOutWhy(
+  t: TFunction,
+  locale: string,
+  a: Pick<MachineAccount, "signedOut">,
+  now = new Date(),
+): string | null {
+  const out = a.signedOut;
+  if (!out) return null;
+  const said = out.said?.trim().replace(/[.\s]+$/, "");
+  const reason =
+    said ||
+    (out.httpStatus
+      ? t("aiAccounts.page.refusedReasonHttp", { status: out.httpStatus })
+      : t("aiAccounts.page.refusedReason"));
+  return t("aiAccounts.page.signedOutWhy", { when: whenAt(t, locale, out.at, now), reason });
 }
 
 /** The login "Entrar de novo" signs in again (`signInNote`): a signed-out one, else one couldn't be checked, else the first. */
@@ -257,10 +306,16 @@ export const identityUnknown = (
  * ("Claude Max 2"), and the phone talks to those too. How a computer's own sign-in, someone else's account and a key
  * account read; the viewer's own accounts read by `accountTitle`.
  */
-export const labelTitle = (a: Pick<MachineAccount, "label" | "plan">) =>
-  a.plan && !a.label.toLowerCase().split(/\s+/).includes(a.plan.toLowerCase())
-    ? `${a.label} · ${planName(a.plan)}`
-    : a.label;
+export const labelTitle = (a: Pick<MachineAccount, "label" | "plan"> & Partial<Pick<MachineAccount, "named">>) =>
+  withPlan(shownLabel(a), a.plan);
+
+/**
+ * An account's name as people read it: an automatic one ("Claude 2", `named` false) without its number, which tells
+ * nobody which account it is; the line beside it says whose it is or its key's end. The server names it so too
+ * (`accountDisplayName`).
+ */
+export const shownLabel = (a: Pick<MachineAccount, "label"> & Partial<Pick<MachineAccount, "named">>) =>
+  a.named === false ? a.label.replace(/\s+\d+$/, "") : a.label;
 
 type TitledAccount = Pick<MachineAccount, "label" | "plan" | "email" | "mine" | "named" | "keyHint" | "provider">;
 
@@ -398,6 +453,15 @@ export function existingAi<A extends MachineAccount>(
   const rank = (r: ExistingAi<A>) => EXISTING_RANK[r.kind === "key" ? "key" : r.act];
   return [...accounts, ...live].sort((x, y) => rank(x) - rank(y));
 }
+
+/**
+ * Rows of what the person has that give the agent someone else's plan (`use`): not the viewer's, nor the agent's owner's
+ * (`ownerId`). Its owner hears it and may take it back, which the rows say under them.
+ */
+export const lendsOthersPlan = (rows: readonly ExistingAi[], ownerId: string | null | undefined) =>
+  rows.some(
+    (r) => r.kind === "account" && !r.choice.login.mine && r.choice.login.ownerId !== ownerId && r.act === "use",
+  );
 
 /** A row of what the person has that is an account. */
 export type ExistingAccount<A extends MachineAccount = MachineAccount> = Extract<ExistingAi<A>, { kind: "account" }>;
@@ -588,31 +652,41 @@ export function keyRemovalText(
 }
 
 /**
- * The accounts a run of an agent goes through at its plan's limit (ADR 0041 §6, the server's `nextAccountPlan`): its
- * own account, then the others of its kind with the CLI's own sign-in (never a key, `movable`) that are signed in and shared
- * between agents (a login made for one agent is lent to that agent only) that serve its owner, in the one order of use
- * (`compareInOrder`: its owner's first, then by `useOrder`, the unplaced after in the order given: oldest first). Only its own account when it is
- * pinned ("Só esta conta"), a key's, or of a kind that never moves (Gemini, Grok, Cursor, OpenCode). The right hand's
- * `scope`: its person's own AI goes on only with that person's accounts (`mine`), and never on a plan someone else
- * gave it, the workspace's included.
+ * The accounts an agent's runs go on with at its plan's limit, after its own, in order (ADR 0041 §6, the server's
+ * `nextAccountPlan`): the others of its kind with the CLI's own sign-in (never a key, `movable`) that are signed in and
+ * shared between agents (a login made for one agent is lent to that agent only) and serve its owner, in the one order of
+ * use (`compareInOrder`: its owner's first, then by `useOrder`, the unplaced after in the order given: oldest first).
+ * `account` null: its computer's own sign-in of `kind`, which goes on with them too, never the right hand's. Pinned
+ * ("Só esta conta"): none, it waits for its own. Null where nothing ever takes its runs: a key's plan, a kind that never
+ * moves (Gemini, Grok, Cursor, OpenCode), its account not listed, or the right hand's `scope` on a plan someone else
+ * gave its person, the workspace's included (its person's own AI goes on only with that person's accounts, `mine`).
  */
-export function accountChain<A extends MachineAccount>(
+export function nextAccounts<A extends MachineAccount>(
   accounts: readonly A[],
-  agent: { id: string; ownerId: string | null; account: string | null; pinned?: boolean; scope?: BrainScope },
-): A[] {
-  const own = accounts.find((a) => a.id === agent.account);
-  if (!own) return [];
-  const lent = agent.scope === "workspace" || (agent.scope === "mine" && !own.mine);
-  if (agent.pinned || lent || own.provider || !NEXT_ACCOUNT_KINDS.includes(own.kind)) return [own];
+  agent: {
+    ownerId: string | null;
+    account: string | null;
+    /** What it thinks with: the kind of its computer's own sign-in when `account` is null. */
+    kind: string | null;
+    pinned?: boolean;
+    scope?: BrainScope;
+  },
+): A[] | null {
+  const own = agent.account === null ? null : accounts.find((a) => a.id === agent.account);
+  const kind = own ? own.kind : agent.kind;
+  if (own === undefined || !kind || own?.provider || !NEXT_ACCOUNT_KINDS.includes(kind)) return null;
+  const lent = agent.scope === "workspace" || (agent.scope === "mine" && !own?.mine);
+  if (lent) return null;
+  if (agent.pinned) return [];
   const mine = (a: A) => (agent.scope === "mine" ? a.mine : agent.ownerId !== null && a.ownerId === agent.ownerId);
   // The server says whether each serves the agent's owner (`usable`); an older one only says `serves`.
   const serves = (a: A) => mine(a) || (agent.scope !== "mine" && (a.usable ?? (a.serves ?? "everyone") === "everyone"));
   const person = agent.scope === "mine" ? (accounts.find((a) => a.mine)?.ownerId ?? null) : agent.ownerId;
-  const next = accounts
+  return accounts
     .filter(
       (a) =>
-        a.id !== own.id &&
-        a.kind === own.kind &&
+        a.id !== own?.id &&
+        a.kind === kind &&
         a.provider === null &&
         a.status === "active" &&
         a.shared === true &&
@@ -620,15 +694,30 @@ export function accountChain<A extends MachineAccount>(
         serves(a),
     )
     .sort(compareInOrder(person));
-  return [own, ...next];
 }
 
 /**
- * At its own account's limit, whether the agent's runs go on with another account of its `accountChain` that `limited`
- * doesn't hold. Only when none does is it the agent that waits (the limit screen, a sleeping face, "it waits").
+ * On an added account that nothing follows at its limit (`nextAccounts` empty, not pinned): whether its computer's own
+ * sign-in, chosen instead, would go first with accounts after it, this one among them. A run never moves onto that
+ * sign-in from an account (ADR 0041 §6), so the apps offer it as the way out where it can think for the agent.
  */
-export const chainHasRoom = <A>(chain: readonly A[], limited: (a: A) => boolean) =>
-  chain.slice(1).some((a) => !limited(a));
+export function ownSignInGoesFirst(accounts: readonly MachineAccount[], agent: Parameters<typeof nextAccounts>[1]) {
+  if (agent.account === null || agent.pinned || nextAccounts(accounts, agent)?.length !== 0) return false;
+  const kind = accounts.find((a) => a.id === agent.account)?.kind ?? agent.kind;
+  return (nextAccounts(accounts, { ...agent, account: null, kind })?.length ?? 0) > 0;
+}
+
+/**
+ * What an agent's runs do at their plan's limit, under the account in use (web and phone): the accounts of `next`
+ * (`nextAccounts`) they go on with, in order, else that it waits for its own.
+ */
+export function limitOrderText(t: TFunction, next: readonly (TitledAccount & Pick<MachineAccount, "kind">)[]): string {
+  const [first, second] = next.map((a) => accountInLine(t, a));
+  if (!first) return t("agentPage.work.brain.limit.waits");
+  if (!second) return t("agentPage.work.brain.limit.next", { first });
+  if (next.length === 2) return t("agentPage.work.brain.limit.two", { first, second });
+  return t("agentPage.work.brain.limit.more", { first, second, count: next.length - 2 });
+}
 
 /** A run at another account's limit may go on with it (the server's `movable`; absent: an older server, which says yes). */
 export const runMayMoveTo = (a: { movable?: boolean }) => a.movable !== false;
@@ -709,14 +798,37 @@ export function accountInOrder(groups: readonly AccountOrderGroup[] | undefined,
   return null;
 }
 
-/** An account's card under its title: whose it is ("Sua conta", "Conta de Ada") and on which computer. */
+/**
+ * A run's account that is its computer's own sign-in (`OWN_SIGN_IN`): stored by its computer's name ("the MacBook
+ * account"), with no account's card to show.
+ */
+export const ownSignInRun = (account: { id: string }) => account.id === OWN_SIGN_IN;
+
+/**
+ * The name a run's account pill and its card both show. The run stored the name it went by then, with its owner's for
+ * someone else's; the viewer's own reads as every app titles it now (its email, never the automatic "Claude 2").
+ */
+export function runAccountName(
+  t: TFunction,
+  account: { name: string },
+  found: { account: TitledAccount } | null,
+): string {
+  return found?.account.mine ? accountTitle(t, found.account) : account.name;
+}
+
+/**
+ * An account's card under its title (`name`): its plan when the title doesn't say it, whose it is ("Sua conta",
+ * "Conta de Ada") and on which computer.
+ */
 export function accountCardFacts(
   t: TFunction,
-  a: Pick<MachineAccount, "mine" | "ownerName">,
+  a: Pick<MachineAccount, "mine" | "ownerName" | "plan">,
   computer: string,
+  name: string,
 ): string[] {
+  const plan = a.plan && withPlan(name, a.plan) !== name ? planName(a.plan) : null;
   const whose = a.mine ? t("accountRef.mine") : a.ownerName ? t("accountRef.of", { name: a.ownerName }) : null;
-  return [whose, t("accountRef.on", { computer })].filter((x): x is string => Boolean(x));
+  return [plan, whose, t("accountRef.on", { computer })].filter((x): x is string => Boolean(x));
 }
 
 /** An account's mark: a key account's coding plan, else its CLI's maker. */

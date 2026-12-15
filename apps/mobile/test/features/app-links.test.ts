@@ -62,6 +62,7 @@ describe("web addresses → the app's screens", () => {
     expect(to("/home")).toBe("/");
     expect(to("/threads")).toBe("/conversations/threads");
     expect(to("/agents/a1")).toBe("/agent/a1");
+    expect(to("/agents/a1?tab=usage")).toBe("/agent-usage/a1");
     expect(to("/agents/a1/memory")).toBe("/memory?agent=a1");
     expect(to("/agents/new")).toBe("/new-agent");
     expect(to("/approvals?open=ap1")).toBe("/approval/ap1");
@@ -82,9 +83,12 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/connectors")).toBe("/connectors");
     expect(to("/settings/members?request=r1&do=approve")).toBe("/join-requests?request=r1");
     expect(to("/settings/members")).toBe("/me/members");
-    // AI accounts became part of AI and usage: its old address lands there.
-    expect(to("/settings/keys")).toBe("/usage");
+    // A specific chart or the accounts, as on the web. A bad id cannot escape the usage screen.
+    expect(to("/settings/keys")).toBe("/ai-accounts");
     expect(to("/settings/usage")).toBe("/usage");
+    expect(to("/settings/usage?tab=accounts")).toBe("/ai-accounts");
+    expect(to("/settings/usage?person=u-joao")).toBe("/person-usage/u-joao");
+    expect(to("/settings/usage?person=..%2Fsettings")).toBe("/usage");
     // Computadores became Dispositivos: its old addresses land there.
     expect(to("/settings/computers")).toBe("/settings/devices");
     expect(to("/settings/computers/k1")).toBe("/settings/devices/k1");
@@ -95,6 +99,9 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/devices/iphone-setup")).toBe("/settings/devices/iphone-setup");
     expect(to("/settings/devices/iphone-setup?computer=k1")).toBe("/settings/devices/iphone-setup?machine=k1");
     expect(to("/settings/account")).toBe("/me/account");
+    expect(to("/settings/notifications")).toBe("/me/notifications");
+    expect(to("/settings/notifications?link=asked")).toBe("/me/notifications?link=asked");
+    expect(to("/settings/notifications?link=1")).toBe("/me/notifications?link=1");
     expect(to("/settings/approvals")).toBe("/me/approvals");
     expect(to("/settings/right_hand")).toBe("/settings/right-hand");
     expect(to("/settings/roles")).toBe("/settings/roles");
@@ -102,6 +109,18 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/about")).toBe("/me/about");
     expect(to("/task-manager")).toBe("/task-manager");
     expect(to("/task-manager?task=r1")).toBe("/task-manager/r1");
+  });
+
+  test("old improvements links, inbox links and cards all lead to the same filter", () => {
+    const history = "/activity?filter=proposals";
+    expect(APP_PAGES.proposals.phone).toBe(history);
+    expect(APP_PAGES.proposals.web).toBe("/notifications?filter=proposals");
+    for (const path of ["/proposals", "/proposals?agent=a1", APP_PAGES.proposals.web]) {
+      const url = `${W}/org/${O}${path}`;
+      expect(linkOf(url)).toEqual({ org: O, to: history });
+      expect(appLinkFromUrl(url, O)).toEqual({ href: history });
+    }
+    expect(linkOf(`${W}/org/${O}/notifications?filter=proposals&open=n1`)).toEqual({ org: O, notification: "n1" });
   });
 
   test("an Abrir card opens the app's own screen wherever the app has the page, the website only where it hasn't", () => {

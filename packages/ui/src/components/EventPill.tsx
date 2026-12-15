@@ -2,16 +2,17 @@ import { type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, useRef 
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
 import { useMorph } from "../motion";
+import { Button } from "./Button";
 
 export interface EventPillProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   /** A request waiting for someone: its words in ink (the pulsing mark and a `primary` action say the rest). */
   waiting?: boolean;
-  /** The event's mark (an `Icon`, `PixelStop`), quiet. */
-  mark: ReactNode;
+  /** The event's mark (an `Icon`, `PixelStop`), quiet. None where the sentence carries its own (faces by names). */
+  mark?: ReactNode;
   /** One sentence: what happened ("You stopped Ada", "Routine «Sentry» delivered a report"). */
   children: ReactNode;
   time?: string;
-  /** Its `EventPillAction`s and `EventPillMore`, inside the frame after a hairline. */
+  /** Its `EventPillAction`s and `EventPillMore`: words after the sentence, set apart by space. */
   actions?: ReactNode;
   /** Under the frame: the opened text, a reason's field. */
   below?: ReactNode;
@@ -21,9 +22,9 @@ export interface EventPillProps extends Omit<HTMLAttributes<HTMLDivElement>, "ch
 }
 
 /**
- * An automatic event of a conversation (an agent stopped, a follow-up set, a request decided) as one object: a thin
- * frame holding the sentence and what can be done about it, aligned with the messages' text. Never a voice, never a
- * card: no fill, one hairline.
+ * The one automatic line of a conversation (an agent stopped, a follow-up set, a request decided, one agent asking
+ * another): centred, no frame and no hairlines, its sentence and what can be done about it as words. Never a voice,
+ * never a card.
  */
 export function EventPill({
   mark,
@@ -43,7 +44,7 @@ export function EventPill({
     <div ref={ref} className={cx("ac-eventpill", waiting && "ac-eventpill--waiting", className)} {...rest}>
       <span className="ac-eventpill__frame">
         <span className="ac-eventpill__main">
-          <span className="ac-eventpill__mark">{mark}</span>
+          {mark && <span className="ac-eventpill__mark">{mark}</span>}
           <span className="ac-eventpill__text">{children}</span>
           {time && <span className="ac-eventpill__time">{time}</span>}
         </span>
@@ -56,11 +57,11 @@ export function EventPill({
 
 export interface EventPillActionProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   lead?: ReactNode;
-  /** What a request waiting for the viewer asks for ("Connect", "Continue now"): a soft tint, no border. */
+  /** What a request waiting for the viewer asks for ("Connect", "Try again"): the kit's small button. */
   primary?: boolean;
 }
 
-/** One action inside an `EventPill` ("Continue", "Add a reason", "Cancel"), split from the next by a hairline. */
+/** One action of an `EventPill` ("Continue", "Cancel", "Show"): its words, set apart from the next by space. */
 export function EventPillAction({
   lead,
   primary = false,
@@ -69,12 +70,16 @@ export function EventPillAction({
   type = "button",
   ...rest
 }: EventPillActionProps) {
+  // A plated button like every other (32 tall, 8 from a tab's edges), so the geometry check's `edge` rule holds it too.
+  if (primary)
+    return (
+      <Button size="sm" type={type} className={cx("ac-eventpill__action--primary", className)} {...rest}>
+        {lead}
+        {children}
+      </Button>
+    );
   return (
-    <button
-      type={type}
-      className={cx("ac-eventpill__action", primary && "ac-eventpill__action--primary", className)}
-      {...rest}
-    >
+    <button type={type} className={cx("ac-eventpill__action", className)} {...rest}>
       {lead}
       {children}
     </button>

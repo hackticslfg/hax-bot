@@ -149,7 +149,13 @@ test("ingestMail filters, deduplicates and merges a burst into one routine run",
   await drainOutbox(m.f.db, m.f.handlers);
   const messages = await m.f.db.select().from(schema.messages);
   const asked = messages.find((x) => x.body.includes("Triage new support mail"));
-  expect(asked?.meta.routineBrief).toMatchObject({ routineId: routine.id, trigger: "event" });
+  // Anyone may send an email: its run is outside text for its reads and what servers are told (`fedByInbound`).
+  expect(asked?.meta.routineBrief).toMatchObject({
+    routineId: routine.id,
+    trigger: "event",
+    inbound: true,
+  });
+  expect(asked?.meta.routineBrief).not.toHaveProperty("webhook");
   expect(asked?.body).toBe("Triage new support mail");
 });
 

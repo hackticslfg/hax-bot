@@ -302,6 +302,17 @@ export function firstMentioned<A extends { handle: string }>(text: string, agent
   return undefined;
 }
 
+/**
+ * A text's mentions as a message shows them, by the name each handle stands for ("@ada" → "@Ada"), for a line of
+ * plain words (a thread's title). A handle `nameOf` doesn't know stays as typed.
+ */
+export function namedMentions(text: string, nameOf: (handle: string) => string | null | undefined): string {
+  return text.replace(MENTION, (all, before: string, handle: string) => {
+    const name = nameOf(handle);
+    return name ? `${before}@${name}` : all;
+  });
+}
+
 /** Whether a text @mentions `handle`, ignoring case as the backend does. */
 export function mentionsHandle(text: string, handle: string): boolean {
   const wanted = handle.toLowerCase();

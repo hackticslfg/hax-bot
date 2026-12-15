@@ -22,7 +22,12 @@ export const APP_PAGES = {
     label: "deleteAccount.menu",
   },
   account: { web: "/settings/account", phone: "/me/account", may: null, label: "settings.section.account" },
-  ai_accounts: { web: "/settings/usage", phone: "/ai-accounts", may: null, label: "settings.section.usage" },
+  ai_accounts: {
+    web: "/settings/usage?tab=accounts",
+    phone: "/ai-accounts",
+    may: null,
+    label: "settings.section.usage",
+  },
   workspace: {
     web: "/settings/general",
     phone: "/settings/general",
@@ -73,7 +78,12 @@ export const APP_PAGES = {
     label: "settings.section.import",
   },
   approvals: { web: "/approvals", phone: "/activity", may: null, label: "shell.approvals" },
-  proposals: { web: "/proposals", phone: "/proposals", may: null, label: "shell.proposals" },
+  proposals: {
+    web: "/notifications?filter=proposals",
+    phone: "/activity?filter=proposals",
+    may: null,
+    label: "proposals.title",
+  },
   routines: { web: "/routines", phone: "/routines", may: null, label: "shell.routines" },
   drive: { web: "/drive", phone: "/drive", may: null, label: "shell.drive" },
   wiki: { web: "/wiki", phone: "/wiki", may: null, label: "shell.wiki" },

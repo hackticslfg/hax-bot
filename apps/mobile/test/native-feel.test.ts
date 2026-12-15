@@ -32,7 +32,7 @@ describe("the system's symbols", () => {
 
   test("Icon draws the symbol on iOS through expo-image, its size and weight in the style", () => {
     const icon = src("src/ui/Icon.tsx");
-    expect(icon).toContain("const symbol = IOS ? sfSymbolOf(name, filled) : null;");
+    expect(icon).toContain("const symbol = IOS && !own ? sfSymbolOf(name, filled) : null;");
     expect(icon).toMatch(/source=\{`sf:\$\{symbol\}`\}/);
     // expo-image reads an `sf:` source's point size and weight off `fontSize` and `fontWeight` (its own props for them
     // are overwritten from the style).
@@ -47,9 +47,10 @@ describe("the system's symbols", () => {
     expect(bar).toContain(
       'const barIcon = ({ sf }: { sf: SFSymbolName }) => ({ type: "sfSymbol" as const, name: sf });',
     );
-    expect(bar.match(/icon: barIcon\(a\),/g)).toHaveLength(3);
+    // Each bar item with its symbol; a text action (the first run's "Sign out") is its words alone.
+    expect(bar.match(/\.\.\.\(a\.text \? \{\} : \{ icon: barIcon\(a\) \}\),/g)).toHaveLength(3);
     expect(bar).toContain('icon: { type: "sfSymbol" as const, name: m.sf },');
-    const tabs = src("app/(app)/(main)/(tabs)/_layout.tsx");
+    const tabs = src("src/features/tabs/SystemTabBar.tsx");
     // The inbox's tab (ADR 0218): the system's tray, filled when chosen.
     expect(tabs).toContain('sf: { default: "tray", selected: "tray.fill" },');
     expect(tabs).toContain('{ name: "agents", glyph: "agents", label: "mobile.tabs.agents" },');
@@ -58,18 +59,22 @@ describe("the system's symbols", () => {
 });
 
 describe("the system's lists", () => {
-  test("tiles are the system Settings': one color per subject, the same in both themes", () => {
-    const light = appColors("light");
-    const dark = appColors("dark");
-    expect(dark.tiles).toEqual(light.tiles);
-    expect(light.tiles.red).toBe("#ff3b30");
+  test("tiles are ours on both platforms: a subject's agent color in the agents' dither, our own icon in white", () => {
     expect(TILE_TINTS.bell).toBe("red");
     expect(TILE_TINTS.agent).toBe("agent");
     const tile = src("src/ui/IconTile.tsx");
-    // A subject's own color, or a row's (`tint`: what always asks for approval is orange), else the system's gray.
-    expect(tile).toContain('backgroundColor: colors.tiles[danger ? "red" : (tint ?? TILE_TINTS[icon] ?? "gray")],');
-    expect(tile).toContain("<Icon name={icon} size={Math.round(size * glyphShare(icon))} color={ON_TILE} filled />");
-    expect(tile).toContain("const glyphShare = (icon: IconName) => (IOS ? 0.73 : MATERIAL_NAMES[icon] ? 0.66 : 0.6);");
+    // A subject's own color, or a row's (`tint`: what always asks for approval is orange), else gray.
+    expect(tile).toContain('const color = TILE_COLORS[danger ? "red" : (tint ?? TILE_TINTS[icon] ?? "gray")];');
+    // The agents' palette: a tile reads as a sibling of the faces beside it.
+    expect(tile).toContain('purple: "violet",');
+    expect(tile).toContain('gray: "graphite",');
+    expect(tile).toContain('agent: "sky",');
+    // The body's dither, as a role's mark draws it, never a flat system color.
+    expect(tile).toContain("ditherPaths(color, cells)");
+    expect(tile).not.toContain("colors.tiles");
+    // Our line icon on every platform (`own`), never Apple's or Google's symbol, over a one-point shadow.
+    expect(tile).toContain("<Icon name={icon} size={glyph} color={ink} own />");
+    expect(tile).not.toContain("filled");
     expect(src("src/features/shared/parts.tsx")).toContain(
       "if (icon && children == null) return <IconTile icon={icon} size={size} />;",
     );
@@ -83,7 +88,7 @@ describe("the system's lists", () => {
     expect(grouped).toContain("<View style={[styles.list, { backgroundColor: c.raised }, cardEdge(scheme)]}>");
     expect(cardEdge("dark")).toEqual({
       outlineWidth: 1,
-      outlineColor: "rgba(255, 255, 255, 0.1)",
+      outlineColor: "rgba(255, 255, 255, 0.14)",
       outlineStyle: "solid",
     });
     expect(cardEdge("light")).toEqual({
@@ -96,7 +101,7 @@ describe("the system's lists", () => {
     expect(grouped).toContain(
       'header: { paddingTop: 20, paddingBottom: 8, paddingHorizontal: 16, fontWeight: "600" },',
     );
-    expect(grouped.match(/\{headerWords\(children\)\}/g)?.length).toBe(2);
+    expect(grouped.match(/\{headerCase\(children\)\}/g)?.length).toBe(2);
     expect(grouped).toContain("backgroundColor: c.separator,");
     expect(grouped).toContain("<IconTile icon={icon} danger={danger} mark={mark ?? null} />");
     // A value in the system's secondary color, or its tone (an answer "vai" in green).
@@ -136,8 +141,10 @@ describe("a row pressed as the system's lists press theirs", () => {
     // The screen's navigation without following its state: a row never redraws when the stack moves.
     expect(row).toContain("const navigation = useContext(NavigationContext);");
     const grouped = src("src/ui/Grouped.tsx");
-    expect(grouped).toContain("hold={chevron}");
-    expect(grouped).toContain("light={toggle === undefined}");
+    // On iOS: Android's rows ripple under the finger, a switch's row too, and none stays lit; a row a tap does nothing
+    // on never lights.
+    expect(grouped).toContain("hold={chevron && !ANDROID}");
+    expect(grouped).toContain("light={ANDROID || (toggle === undefined && press !== undefined)}");
   });
 
   test("the kit's rows and the screens' own list rows press this way", () => {

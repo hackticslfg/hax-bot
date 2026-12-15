@@ -1,7 +1,7 @@
 import { useComputerSetup, useMachines, useSetComputerTarget } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { setupView } from "@agenteschat/client/lib/computer";
-import { LEGACY_MOVE, maintenanceOf, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
+import { maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { machineTitle } from "@agenteschat/client/lib/machines";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
@@ -30,7 +30,7 @@ export function usePickComputer(agentId: string): (() => void) | null {
   const setupQ = useComputerSetup(orgId);
   const setTarget = useSetComputerTarget(orgId);
   const agent = dir.agentById.get(agentId);
-  // The right hand's computer is the workspace's own, never chosen (the server refuses it).
+  // The right hand's place is each person's own, picked on its settings (the server refuses it here).
   if (!agent || isRightHand(agent) || !machines.data) return null;
   const pick = agentComputerPick({
     agent,
@@ -66,9 +66,7 @@ export function usePickComputer(agentId: string): (() => void) | null {
       options: pick.choices.map((m) => ({
         key: m.id,
         label: machineTitle(m, host),
-        ...(m.online
-          ? {}
-          : { sub: m.moving ? maintenanceShort(t, maintenanceOf(m) ?? LEGACY_MOVE) : t("machines.offline") }),
+        ...(m.online ? {} : { sub: m.maintenance ? maintenanceShort(t, m.maintenance) : t("machines.offline") }),
         leading: { kind: "icon" as const, name: computerIcon(m.os) },
       })),
     }).then((key) => {

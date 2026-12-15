@@ -3,10 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Artifact } from "@agenteschat/client";
 import {
+  DRIVE_TOP,
   DRIVE_TYPES,
+  driveBare,
   driveFilters,
   driveKinds,
+  driveListFilters,
   driveView,
+  folderSteps,
   keepsLooking,
   matchesType,
 } from "../../src/features/drive/logic";
@@ -24,6 +28,15 @@ describe("the Drive's type chips", () => {
     expect(driveFilters("", "all")).toEqual({});
     expect(driveFilters("plano", "all")).toEqual({ q: "plano" });
     expect(driveFilters("plano", "documents")).toEqual({ q: "plano", kinds: ["document", "file"] });
+  });
+
+  test("a screen lists its folder while browsing; words or a chip look through the whole Drive", () => {
+    expect(driveListFilters("", "all", "f1")).toEqual({ folderId: "f1" });
+    expect(driveListFilters("plano", "all", "f1")).toEqual({ q: "plano" });
+    expect(driveListFilters("", "documents", "f1")).toEqual({ kinds: ["document", "file"] });
+    // The top level as the Drive opens: its key is the one read ahead on the iPhone's toolbar.
+    expect(driveListFilters("", "all", null)).toEqual({ folderId: null });
+    expect(DRIVE_TOP).toEqual({ folderId: null });
   });
 
   test("whatever the server sends for a chip, the phone keeps only the files its name says are of the type", () => {
@@ -70,14 +83,16 @@ describe("the Drive's type chips", () => {
 
   test("the screen asks the server with the chip, refines on the phone, and says why when nothing matches", () => {
     const screen = src("features/drive/DriveScreen.tsx");
-    // Browsing a folder adds it; a search or a chip looks through the whole Drive.
-    expect(screen).toContain("() => ({ ...driveFilters(search, type), ...(browsing ? { folderId } : {}) }),");
+    // Browsing a folder adds it; a search or a chip looks through the whole Drive (`driveListFilters`).
+    expect(screen).toContain(
+      "const filters = useMemo(() => driveListFilters(search, type, folderId), [search, type, folderId]);",
+    );
     expect(screen).toContain('const browsing = search === "" && type === "all";');
     expect(screen).toContain("(list.artifacts ?? []).filter((a) => matchesType(a, type))");
     expect(screen).toContain("failed: list.isFetchNextPageError,");
     expect(screen).toContain('view === "loading" ? (');
     expect(screen).toContain("<LoadFailed");
-    expect(screen).toContain('label={t("filters.clearAll")} onPress={clear}');
+    expect(screen.replace(/\s+/g, " ")).toContain('label={t("filters.clearAll")} onPress={clear}');
   });
 
   test("Mostrar mais sits in the middle of the screen, inside its margins", () => {
@@ -103,5 +118,26 @@ describe("the Drive's type chips", () => {
       /<View style=\{styles\.retry\}>\s*<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.common\.retry"\)\}/,
     );
     expect(zoom).toContain('retry: { flexDirection: "row" },');
+  });
+});
+
+describe("a Drive with nothing and a folder's path", () => {
+  test("search and filters only where there is something to sift: a search that finds nothing keeps them", () => {
+    expect(driveBare("empty", 0)).toBe(true);
+    expect(driveBare("empty", 2)).toBe(false);
+    expect(driveBare("noMatch", 0)).toBe(false);
+    expect(driveBare("loading", 0)).toBe(false);
+    expect(driveBare("grid", 0)).toBe(false);
+  });
+
+  test("the path names the folders above, never the folder its title names, and nothing right under the Drive", () => {
+    const reports = { id: "f1", name: "Reports" };
+    const year = { id: "f2", name: "2026" };
+    expect(folderSteps([], "Drive")).toEqual([]);
+    expect(folderSteps([reports], "Drive")).toEqual([]);
+    expect(folderSteps([reports, year], "Drive")).toEqual([
+      { id: null, name: "Drive" },
+      { id: "f1", name: "Reports" },
+    ]);
   });
 });

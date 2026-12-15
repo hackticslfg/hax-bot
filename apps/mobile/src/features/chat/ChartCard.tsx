@@ -1,30 +1,37 @@
-import { type ChartSpec, chartShares, chartTable, formatChartValue } from "@agenteschat/client/lib/chart";
+import {
+  barPointText,
+  barSegments,
+  type ChartSpec,
+  chartShares,
+  chartTable,
+  formatChartValue,
+} from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import {
   areaCells,
+  areaClip,
   barCells,
   CHART_CELL,
-  cellPaths,
   chartAreaTones,
   chartInk,
   chartRamp,
   chartSlices,
-  linePoints,
   lineTops,
   ringCells,
+  seriesLinePoints,
+  seriesTone,
   smoothPath,
 } from "@agenteschat/ui/sky/chart";
-import { Canvas, Circle, Group, Path, Skia } from "@shopify/react-native-skia";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, Circle, DashPathEffect, Group, Path, Skia } from "@shopify/react-native-skia";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, useDerivedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  ChartAxis,
   EmptyState,
-  Icon,
   motion,
-  PressScale,
   SheetBar,
   Text,
   useReducedMotion,
@@ -32,9 +39,24 @@ import {
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
+import { CellImage } from "../dashboards/cell-image";
 import { useColors } from "../shared/hooks";
-import { keepOpen, keptOpen } from "./kept-sizes";
+import { FullScreenButton } from "./CodeCard";
+import {
+  barRowValues,
+  barThickness,
+  chartGap,
+  chartLegend,
+  chartPick,
+  columnValue,
+  columnValues,
+  deltaParts,
+  ringCenter,
+} from "./chart-look";
 import type { Inline } from "./logic";
+import { useWordsSurface } from "./look";
 import { Table } from "./MessageSpans";
 
 /** Charts already drawn once (by their data): a row the list mounts again doesn't grow its chart in twice. */
@@ -51,10 +73,11 @@ let opened: { spec: ChartSpec; accent: AgentColorName } | null = null;
 const EASE = motion.easeOut;
 
 /**
- * A chart in a message: clean shapes (rounded bars, a smooth
- * line, a round ring) with a fine dither inside in the agent's tones, drawn on Skia from the same cells as
- * the web (`@agenteschat/ui/sky/chart`). Tap a bar, a point or a slice for its value; "Tabela" flips the card
- * to the same data as a table; full screen is a native form sheet with the chart big and its table under it.
+ * A chart in a message, lying flat on its words (no card of its own): its title, and under it the subtitle, or what a
+ * tap on a bar, a point or a slice picked (the label in semibold, then its values); full screen beside the title, where
+ * the chart shows big with its data as a table under it (a tap on the title opens it too). Clean shapes (rounded bars,
+ * a smooth line, a round ring) with a fine dither inside in the agent's tones, drawn on Skia from the same cells as the
+ * web (`@agenteschat/ui/sky/chart`).
  */
 export const ChartCard = memo(function ChartCard({
   spec,
@@ -63,65 +86,56 @@ export const ChartCard = memo(function ChartCard({
   spec: ChartSpec;
   accent?: AgentColorName;
 }) {
-  const { t } = useTranslation();
-  const c = useColors();
-  // Its data names it (`keyOf`): it grows in only the first time it shows, and flipped to its table it comes back as
-  // the table when its row comes back into view (`keptOpen`), at the size the list kept for it.
+  const { i18n } = useTranslation();
+  const reduced = useReducedMotion();
+  // The color under the words: the line's open points are filled with it.
+  const surface = useWordsSurface();
+  // Its data names it (`keyOf`): it grows in only the first time it shows.
   const [key] = useState(() => keyOf(spec));
-  const [table, setTable] = useState(() => keptOpen(`chart-table:${key}`));
   const [still] = useState(() => {
     const seen = drawn.has(key);
     drawn.add(key);
     return seen;
   });
+  const [picked, setPicked] = useState<number | null>(null);
+  const pick = picked === null ? null : chartPick(spec, picked, i18n.language);
+  const open = () => {
+    opened = { spec, accent };
+    router.push("/chart");
+  };
   return (
-    <View style={[styles.card, { backgroundColor: c.sunken, borderColor: c.line }]}>
-      <View style={styles.top}>
-        <View style={styles.titles}>
-          <Text variant="label" tone="ink">
+    <View>
+      <View style={styles.head}>
+        <Pressable
+          onPress={open}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.titles, pressed && styles.pressed]}
+        >
+          <Text variant="callout" tone="ink" style={styles.strong}>
             {spec.title}
           </Text>
-          {spec.subtitle ? (
-            <Text variant="caption" tone="faint">
+          {pick ? (
+            // Each pick's words fade in over the last one's place.
+            <Animated.View key={picked} entering={reduced ? undefined : FadeIn.duration(160)}>
+              <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.num}>
+                <Text variant="footnote" tone="ink" style={styles.strong}>
+                  {pick.label}
+                </Text>
+                {` · ${pick.value}`}
+              </Text>
+            </Animated.View>
+          ) : spec.subtitle ? (
+            <Text variant="footnote" tone="faint">
               {spec.subtitle}
             </Text>
           ) : null}
+        </Pressable>
+        <View style={styles.headTool}>
+          <FullScreenButton onPress={open} plate />
         </View>
-        <PressScale
-          to={0.92}
-          onPress={() => {
-            keepOpen(`chart-table:${key}`, !table);
-            setTable(!table);
-          }}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: table }}
-          // 30 tall in the card's head: the slop gives it the 44-point target, only up and down so it doesn't reach
-          // into the full-screen button beside it.
-          hitSlop={{ top: 7, bottom: 7 }}
-          style={[styles.pill, table ? { backgroundColor: c.plate } : null]}
-          contentStyle={styles.center}
-        >
-          <Text variant="label" tone={table ? "ink" : "muted"}>
-            {t("mobile.chart.table")}
-          </Text>
-        </PressScale>
-        <PressScale
-          to={0.88}
-          onPress={() => {
-            opened = { spec, accent };
-            router.push("/chart");
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.code.fullScreen")}
-          hitSlop={7}
-          style={styles.tool}
-          contentStyle={styles.center}
-        >
-          <Icon name="expand" size={18} color={c.muted} />
-        </PressScale>
       </View>
-      <View style={styles.body}>
-        {table ? <ChartTable spec={spec} /> : <ChartView spec={spec} accent={accent} still={still} />}
+      <View style={{ marginTop: chartGap(spec) }}>
+        <ChartView spec={spec} accent={accent} still={still} surface={surface} onPick={setPicked} />
       </View>
     </View>
   );
@@ -179,20 +193,34 @@ export function ChartView({
   accent,
   big = false,
   still = false,
+  surface,
+  onPick,
 }: {
   spec: ChartSpec;
   accent: AgentColorName;
   big?: boolean;
   /** Drawn at once, without growing in (already seen). */
   still?: boolean;
+  /** The color under it, which a line's open points are filled with (the sunken gray unless said). */
+  surface?: string;
+  /**
+   * What a tap picked (a label's index, null when let go), for a head that says it (a message's chart, in its
+   * subtitle's place); without it the chart says it on a line of its own under it (`Picked`).
+   */
+  onPick?: (i: number | null) => void;
 }) {
+  const pick = onPick ? { onPick } : {};
   switch (spec.type) {
     case "bar":
-      return <Bars spec={spec} accent={accent} big={big} still={still} />;
+      return spec.vertical || spec.series.length > 1 ? (
+        <SeriesBars spec={spec} accent={accent} big={big} still={still} {...pick} />
+      ) : (
+        <Bars spec={spec} accent={accent} big={big} still={still} {...pick} />
+      );
     case "line":
-      return <Line spec={spec} accent={accent} big={big} still={still} />;
+      return <Line spec={spec} accent={accent} big={big} still={still} {...(surface ? { surface } : {})} {...pick} />;
     case "pie":
-      return <Pie spec={spec} accent={accent} big={big} />;
+      return <Pie spec={spec} accent={accent} big={big} {...pick} />;
     default:
       return <BigNumber spec={spec} accent={accent} big={big} still={still} />;
   }
@@ -223,26 +251,6 @@ function useWidth(): [number, (e: LayoutChangeEvent) => void] {
   return [width, (e) => setWidth(Math.round(e.nativeEvent.layout.width))];
 }
 
-/** Cells drawn as one Skia path per tone. */
-function Cells({ paths, tone }: { paths: Map<number, string>; tone: (v: number) => string | undefined }) {
-  const drawn = useMemo(
-    () =>
-      [...paths].flatMap(([v, d]) => {
-        const path = Skia.Path.MakeFromSVGString(d);
-        const color = tone(v);
-        return path && color ? [{ v, path, color }] : [];
-      }),
-    [paths, tone],
-  );
-  return (
-    <>
-      {drawn.map((p) => (
-        <Path key={p.v} path={p.path} color={p.color} />
-      ))}
-    </>
-  );
-}
-
 /** What was tapped, under the chart ("first_trip_soft · 15%"). */
 export function Picked({ text }: { text: string | null }) {
   const reduced = useReducedMotion();
@@ -256,15 +264,40 @@ export function Picked({ text }: { text: string | null }) {
   );
 }
 
+/**
+ * The label a tap picked: tapped again it's let go. Said to the head that shows it (`onPick`) as it changes.
+ */
+function usePicked(onPick?: (i: number | null) => void): [number | null, (i: number) => void] {
+  const [picked, setPicked] = useState<number | null>(null);
+  const toggle = (i: number) => {
+    const next = picked === i ? null : i;
+    setPicked(next);
+    onPick?.(next);
+  };
+  return [picked, toggle];
+}
+
 /* ---------- bars ---------- */
 
-function Bars({ spec, accent, big, still }: { spec: ChartSpec; accent: AgentColorName; big: boolean; still: boolean }) {
+function Bars({
+  spec,
+  accent,
+  big,
+  still,
+  onPick,
+}: {
+  spec: ChartSpec;
+  accent: AgentColorName;
+  big: boolean;
+  still: boolean;
+  onPick?: (i: number | null) => void;
+}) {
   const { i18n } = useTranslation();
   const values = spec.series[0]?.values ?? [];
   const max = Math.max(0, ...values) || 1;
   const [rail, onRail] = useWidth();
-  const [picked, setPicked] = useState<number | null>(null);
-  const height = big ? 20 : 14;
+  const [picked, toggle] = usePicked(onPick);
+  const height = barThickness(1, big);
   return (
     <View style={styles.bars}>
       {spec.labels.map((label, i) => {
@@ -273,7 +306,7 @@ function Bars({ spec, accent, big, still }: { spec: ChartSpec; accent: AgentColo
           <Pressable
             // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one chart, in order
             key={i}
-            onPress={() => setPicked((p) => (p === i ? null : i))}
+            onPress={() => toggle(i)}
             accessibilityRole="button"
             accessibilityLabel={`${label}: ${formatChartValue(value, spec.unit, i18n.language)}`}
             style={({ pressed }) => [
@@ -282,10 +315,8 @@ function Bars({ spec, accent, big, still }: { spec: ChartSpec; accent: AgentColo
               pressed && styles.pressed,
             ]}
           >
-            <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.barLabel}>
-              {label}
-            </Text>
-            <View style={[styles.rail, { height }]} onLayout={i === 0 ? onRail : undefined}>
+            <BarLine label={label} values={barRowValues(spec, i, i18n.language)} />
+            <View style={{ height }} onLayout={i === 0 ? onRail : undefined}>
               <Bar
                 width={rail * (Math.max(0, value) / max)}
                 height={height}
@@ -294,19 +325,50 @@ function Bars({ spec, accent, big, still }: { spec: ChartSpec; accent: AgentColo
                 still={still}
               />
             </View>
-            <Text variant="footnote" tone="ink" style={styles.barValue}>
-              {formatChartValue(value, spec.unit, i18n.language)}
-            </Text>
           </Pressable>
         );
       })}
-      <Picked
-        text={
-          picked === null
-            ? null
-            : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
-        }
-      />
+      {onPick ? null : (
+        <Picked
+          text={
+            picked === null
+              ? null
+              : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+/**
+ * A bar's first line: its label, and at the end its value (in semibold), or each series' after the first in the quiet
+ * tone, a faint dot between them. The bar runs the whole width under it.
+ */
+function BarLine({ label, values }: { label: string; values: string[] }) {
+  return (
+    <View style={styles.barLine}>
+      <Text variant="subhead" tone="ink2" numberOfLines={1} style={styles.flex}>
+        {label}
+      </Text>
+      <Text variant="subhead" tone="muted" style={styles.num}>
+        {values.map((v, k) =>
+          k === 0 ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the series' values, in order
+            <Text key={k} variant="subhead" tone="ink" style={styles.strong}>
+              {v}
+            </Text>
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the series' values, in order
+            <Fragment key={k}>
+              <Text variant="subhead" tone="faint">
+                {" · "}
+              </Text>
+              {v}
+            </Fragment>
+          ),
+        )}
+      </Text>
     </View>
   );
 }
@@ -338,17 +400,207 @@ function Bar({
   const cols = Math.max(1, Math.round(width / CHART_CELL));
   const rows = Math.max(1, Math.round(height / CHART_CELL));
   const ramp = useMemo(() => chartRamp(accent), [accent]);
-  const paths = useMemo(() => cellPaths(barCells(cols, rows, lead), cols, rows), [cols, rows, lead]);
-  const tone = useMemo(() => (v: number) => ramp[v], [ramp]);
+  const cells = useMemo(() => barCells(cols, rows, lead), [cols, rows, lead]);
   return (
     <View style={[StyleSheet.absoluteFill, styles.railTrack, { backgroundColor: c.plate }]}>
       {width > 0 ? (
         <Canvas style={{ width, height }}>
           <Group clip={clip}>
-            <Cells paths={paths} tone={tone} />
+            <CellImage cells={cells} cols={cols} rows={rows} tones={ramp} cell={CHART_CELL} />
           </Group>
         </Canvas>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Bars of several series (side by side, or stacked as parts of each label's total) or going up as columns, as the web
+ * draws them: plain fills, one tone of the agent's per series, a legend naming them. Tap a label for its values.
+ */
+function SeriesBars({
+  spec,
+  accent,
+  big,
+  still,
+  onPick,
+}: {
+  spec: ChartSpec;
+  accent: AgentColorName;
+  big: boolean;
+  still: boolean;
+  onPick?: (i: number | null) => void;
+}) {
+  const { i18n } = useTranslation();
+  const { scheme } = useTheme();
+  const c = useColors();
+  const dark = scheme === "dark";
+  const reduced = useReducedMotion() || still;
+  const bars = useMemo(() => barSegments(spec), [spec]);
+  const slices = useMemo(() => chartSlices(accent, dark), [accent, dark]);
+  const [picked, toggle] = usePicked(onPick);
+  const one = spec.series.length === 1;
+  const tone = (k: number) => (one ? chartInk(accent, dark) : seriesTone(slices, k, spec.series.length));
+  const vertical = spec.vertical === true;
+  const stacked = spec.stacked === true;
+  const total = (i: number) => spec.series.reduce((a, s) => a + (s.values[i] ?? 0), 0);
+  // Columns are round on top only; stacked, parts meet square and only each stack's free end is rounded.
+  const corners = (end: boolean) => {
+    if (!stacked) return vertical ? styles.roundTop : null;
+    if (!end) return styles.square;
+    return vertical ? styles.roundTop : styles.roundEnd;
+  };
+  const lanes = stacked ? 1 : spec.series.length;
+  // Few columns of one series say each value over its column, the last one (the latest) in semibold.
+  const valued = columnValues(spec);
+  const [row, onRow] = useWidth();
+  const slot = spec.labels.length ? (row - COLUMN_GAP * (spec.labels.length - 1)) / spec.labels.length : 0;
+  const top = (i: number) => `${Math.max(0, ...(bars[i] ?? []).map((b) => b.to)) * 100}%` as const;
+  // A column: its parts side by side, or stacked on one another.
+  const track = (i: number) => (
+    <View style={[styles.seriesTrack, styles.flex, (stacked || valued) && styles.stackRoom]}>
+      {stacked ? (
+        // On its own stack, however short, so it reads as that column's total.
+        <Text
+          variant="caption"
+          tone="ink2"
+          numberOfLines={1}
+          style={[styles.columnTotal, styles.strong, { bottom: top(i) }]}
+        >
+          {formatChartValue(total(i), spec.unit, i18n.language)}
+        </Text>
+      ) : valued ? (
+        <Text
+          variant="caption"
+          tone={i === spec.labels.length - 1 ? "ink" : "muted"}
+          numberOfLines={1}
+          style={[styles.columnTotal, i === spec.labels.length - 1 && styles.strong, { bottom: top(i) }]}
+        >
+          {columnValue(spec.series[0]?.values[i] ?? 0, spec.unit, i18n.language, slot)}
+        </Text>
+      ) : null}
+      {(bars[i] ?? []).map((b) => {
+        const lane = `${((stacked ? 0 : b.series) / lanes) * 100}%` as const;
+        const size = `${100 / lanes}%` as const;
+        return (
+          <Animated.View
+            key={b.series}
+            entering={reduced ? undefined : FadeIn.duration(400)}
+            style={[
+              styles.seriesBar,
+              corners(b.end),
+              { backgroundColor: tone(b.series) },
+              { left: lane, width: size, height: `${(b.to - b.from) * 100}%`, bottom: `${b.from * 100}%` },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+  // A row's bars under its line: stacked, one bar of the parts; side by side, a thin lane of its own per series. Each
+  // as round at its ends as it is thick.
+  const thick = barThickness(lanes, big);
+  const round = { height: thick, borderRadius: thick / 2 };
+  const part = (b: { series: number; from: number; to: number; end: boolean }) => (
+    <Animated.View
+      key={b.series}
+      entering={reduced ? undefined : FadeIn.duration(400)}
+      style={[
+        styles.seriesBar,
+        styles.across,
+        { borderRadius: thick / 2 },
+        corners(b.end),
+        { backgroundColor: tone(b.series), left: `${b.from * 100}%`, width: `${(b.to - b.from) * 100}%` },
+      ]}
+    />
+  );
+  const rowBars = (i: number) =>
+    stacked ? (
+      <View style={[styles.lane, round, { backgroundColor: c.plate }]}>{(bars[i] ?? []).map(part)}</View>
+    ) : (
+      <View style={styles.lanes}>
+        {(bars[i] ?? []).map((b) => (
+          <View key={b.series} style={[styles.lane, round, { backgroundColor: c.plate }]}>
+            {part(b)}
+          </View>
+        ))}
+      </View>
+    );
+  const press = (i: number) => ({
+    onPress: () => toggle(i),
+    accessibilityRole: "button" as const,
+    accessibilityLabel: barPointText(spec, i, i18n.language),
+  });
+  return (
+    <View>
+      {chartLegend(spec) ? <SeriesLegend spec={spec} tone={tone} /> : null}
+      {vertical ? (
+        <>
+          <View onLayout={onRow} style={[styles.columns, { height: big ? 240 : 150, borderBottomColor: c.line2 }]}>
+            {spec.labels.map((_, i) => (
+              <Pressable
+                // biome-ignore lint/suspicious/noArrayIndexKey: the labels of one chart, in order
+                key={i}
+                {...press(i)}
+                style={({ pressed }) => [
+                  styles.column,
+                  picked !== null && picked !== i ? styles.dim : null,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {track(i)}
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.columnLabels}>
+            {spec.labels.map((l, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the labels, in order
+              <Text key={i} variant="caption" tone="faint" numberOfLines={1} style={styles.columnLabel}>
+                {l}
+              </Text>
+            ))}
+          </View>
+        </>
+      ) : (
+        <View style={styles.bars}>
+          {spec.labels.map((label, i) => (
+            <Pressable
+              // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one chart, in order
+              key={i}
+              {...press(i)}
+              style={({ pressed }) => [
+                styles.barRow,
+                picked !== null && picked !== i ? styles.dim : null,
+                pressed && styles.pressed,
+              ]}
+            >
+              <BarLine label={label} values={barRowValues(spec, i, i18n.language)} />
+              {rowBars(i)}
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {onPick ? null : <Picked text={picked === null ? null : barPointText(spec, picked, i18n.language)} />}
+    </View>
+  );
+}
+
+/**
+ * Names each series of a chart beside its tone, over the plot: a short bar for a bar's series, a stroke for a line's.
+ */
+function SeriesLegend({ spec, tone }: { spec: ChartSpec; tone: (k: number) => string }) {
+  const stroke = spec.type === "line";
+  return (
+    <View style={styles.seriesLegend}>
+      {spec.series.map((s, k) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
+        <View key={k} style={styles.legendItem}>
+          <View style={[styles.key, stroke && styles.keyStroke, { backgroundColor: tone(k) }]} />
+          <Text variant="footnote" tone="muted">
+            {s.name}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -363,6 +615,8 @@ export function Line({
   spark = false,
   height,
   still = false,
+  surface,
+  onPick,
 }: {
   spec: ChartSpec;
   accent: AgentColorName;
@@ -370,6 +624,9 @@ export function Line({
   spark?: boolean;
   height?: number;
   still?: boolean;
+  /** The color under it, which its open points are filled with (the sunken gray unless said). */
+  surface?: string;
+  onPick?: (i: number | null) => void;
 }) {
   const { i18n } = useTranslation();
   const { scheme } = useTheme();
@@ -379,21 +636,40 @@ export function Line({
   const [width, onLayout] = useWidth();
   const h = height ?? (big ? 240 : 150);
   const values = spec.series[0]?.values ?? [];
-  const [picked, setPicked] = useState<number | null>(null);
-  const points = useMemo(
-    () => (width > 10 && values.length > 1 ? linePoints(values, width, h) : []),
-    [width, h, values],
+  const [picked, toggle] = usePicked(onPick);
+  // Every series on one scale; the first draws with its area and points, the others as dashed lines over it.
+  const lines = useMemo(
+    () =>
+      width > 10 && values.length > 1
+        ? seriesLinePoints(
+            spec.series.map((s) => s.values),
+            width,
+            h,
+          )
+        : [],
+    [width, h, values, spec.series],
   );
+  const points = lines[0] ?? [];
   const stroke = useMemo(() => (points.length ? Skia.Path.MakeFromSVGString(smoothPath(points)) : null), [points]);
-  const area = useMemo(() => {
-    const cols = Math.round(width / CHART_CELL);
-    const rows = Math.round(h / CHART_CELL);
-    return points.length
-      ? cellPaths(areaCells(cols, rows, lineTops(points, cols)), cols, rows, CHART_CELL, true)
-      : new Map();
-  }, [points, width, h]);
+  const others = useMemo(
+    () => lines.slice(1).map((pts) => (pts.length > 1 ? Skia.Path.MakeFromSVGString(smoothPath(pts)) : null)),
+    [lines],
+  );
+  const slices = useMemo(() => chartSlices(accent, dark), [accent, dark]);
+  const several = spec.series.length > 1;
+  const cols = Math.round(width / CHART_CELL);
+  const rows = Math.round(h / CHART_CELL);
+  const area = useMemo(
+    () => (points.length ? areaCells(cols, rows, lineTops(points, cols)) : new Uint8Array(0)),
+    [points, cols, rows],
+  );
+  // The dither cut on the curve itself, so it meets the stroke with no gap and no steps.
+  const clip = useMemo(
+    () => (points.length > 1 ? Skia.Path.MakeFromSVGString(areaClip(points, width, h)) : null),
+    [points, width, h],
+  );
   const [near, far] = chartAreaTones(accent, dark);
-  const tone = useMemo(() => (v: number) => (v === 1 ? near : far), [near, far]);
+  const tones = useMemo(() => [null, near, far], [near, far]);
   const ink = chartInk(accent, dark);
   const drawn = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
@@ -406,10 +682,12 @@ export function Line({
     points.forEach((p, j) => {
       if (Math.abs(p[0] - x) < Math.abs((points[i]?.[0] ?? 0) - x)) i = j;
     });
-    setPicked((p) => (p === i ? null : i));
+    toggle(i);
   };
+  const lineTone = (k: number) => (k === 0 ? ink : seriesTone(slices, k, spec.series.length));
   return (
     <View>
+      {!spark && several ? <SeriesLegend spec={spec} tone={lineTone} /> : null}
       <Pressable
         onLayout={onLayout}
         onPress={spark ? undefined : (e) => pick(e.nativeEvent.locationX)}
@@ -417,13 +695,42 @@ export function Line({
       >
         {width > 0 && stroke ? (
           <Canvas style={{ width, height: h }}>
-            <Cells paths={area} tone={tone} />
-            <Path path={stroke} color={ink} style="stroke" strokeWidth={big ? 3 : 2.4} strokeCap="round" end={drawn} />
+            <Group clip={clip ?? undefined}>
+              <CellImage cells={area} cols={cols} rows={rows} tones={tones} cell={CHART_CELL} />
+            </Group>
+            {others.map((path, k) =>
+              path ? (
+                <Path
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
+                  key={k}
+                  path={path}
+                  color={seriesTone(slices, k + 1, spec.series.length)}
+                  style="stroke"
+                  strokeWidth={1.8}
+                  end={drawn}
+                >
+                  <DashPathEffect intervals={[4, 4]} />
+                </Path>
+              ) : null,
+            )}
+            <Path
+              path={stroke}
+              color={ink}
+              style="stroke"
+              strokeWidth={big ? 2.4 : 1.8}
+              strokeCap="round"
+              end={drawn}
+            />
             {!spark &&
               points.map(([x, y], i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the points, in order
                 <Group key={i}>
-                  <Circle cx={x} cy={y} r={i === peak || i === picked ? 4.5 : 3} color={i === peak ? ink : c.sunken} />
+                  <Circle
+                    cx={x}
+                    cy={y}
+                    r={i === peak || i === picked ? 4.5 : 3}
+                    color={i === peak ? ink : (surface ?? c.sunken)}
+                  />
                   <Circle
                     cx={x}
                     cy={y}
@@ -439,21 +746,12 @@ export function Line({
       </Pressable>
       {!spark ? (
         <>
-          <View style={styles.xLabels}>
-            {spec.labels.map((l, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the labels, in order
-              <Text key={i} variant="caption" tone="faint">
-                {l}
-              </Text>
-            ))}
-          </View>
-          <Picked
-            text={
-              picked === null
-                ? null
-                : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
-            }
+          <ChartAxis
+            width={width}
+            ticks={points.map(([x], i) => ({ x, label: spec.labels[i] ?? "" }))}
+            accessibilityLabel={spec.labels.join(", ")}
           />
+          {onPick ? null : <Picked text={picked === null ? null : barPointText(spec, picked, i18n.language)} />}
         </>
       ) : null}
     </View>
@@ -462,18 +760,30 @@ export function Line({
 
 /* ---------- pie ---------- */
 
-function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; big: boolean }) {
+function Pie({
+  spec,
+  accent,
+  big,
+  onPick,
+}: {
+  spec: ChartSpec;
+  accent: AgentColorName;
+  big: boolean;
+  onPick?: (i: number | null) => void;
+}) {
   const { i18n } = useTranslation();
   const { scheme } = useTheme();
-  const size = big ? 200 : 128;
+  const size = big ? 200 : 120;
   const shares = useMemo(() => chartShares(spec), [spec]);
   const slices = useMemo(() => chartSlices(accent, scheme === "dark"), [accent, scheme]);
   const values = spec.series[0]?.values ?? [];
-  const total = values.reduce((a, b) => a + b, 0);
-  const [picked, setPicked] = useState<number | null>(null);
-  const cells = Math.round(size / CHART_CELL);
-  const paths = useMemo(() => cellPaths(ringCells(cells, shares), cells, cells), [cells, shares]);
-  const tone = useMemo(() => (v: number) => slices[v % slices.length], [slices]);
+  // Its total in the hole, short, its unit under it.
+  const center = ringCenter(spec, i18n.language);
+  const [picked, toggle] = usePicked(onPick);
+  const side = Math.round(size / CHART_CELL);
+  const cells = useMemo(() => ringCells(side, shares), [side, shares]);
+  // A slice's tone by its place, round the palette again past its end.
+  const tones = useMemo(() => shares.map((_, i) => slices[i % slices.length]), [shares, slices]);
   // The ring's clean edges as the clip: the outer circle clockwise, the inner one the other way (a hole).
   const ring = useMemo(() => {
     const c = size / 2;
@@ -490,19 +800,21 @@ function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; b
           <Canvas style={{ width: size, height: size }}>
             {ring ? (
               <Group clip={ring}>
-                <Cells paths={paths} tone={tone} />
+                <CellImage cells={cells} cols={side} rows={side} tones={tones} cell={CHART_CELL} />
               </Group>
             ) : (
-              <Cells paths={paths} tone={tone} />
+              <CellImage cells={cells} cols={side} rows={side} tones={tones} cell={CHART_CELL} />
             )}
           </Canvas>
           <View style={[StyleSheet.absoluteFill, styles.pieCenter]} pointerEvents="none">
-            <Text variant="title" tone="ink" style={styles.num}>
-              {formatChartValue(total, spec.unit, i18n.language)}
+            <Text variant={big ? "title" : "subhead"} tone="ink" numberOfLines={1} style={[styles.num, styles.strong]}>
+              {center.value}
             </Text>
-            <Text variant="caption" tone="faint">
-              {spec.series[0]?.name}
-            </Text>
+            {center.under ? (
+              <Text variant="caption" tone="faint" numberOfLines={1}>
+                {center.under}
+              </Text>
+            ) : null}
           </View>
         </View>
         <View style={styles.legend}>
@@ -510,7 +822,7 @@ function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; b
             <Pressable
               // biome-ignore lint/suspicious/noArrayIndexKey: the slices, in order
               key={i}
-              onPress={() => setPicked((p) => (p === i ? null : i))}
+              onPress={() => toggle(i)}
               accessibilityRole="button"
               accessibilityLabel={`${label}: ${formatChartValue(values[i] ?? 0, spec.unit, i18n.language)}`}
               style={({ pressed }) => [
@@ -520,23 +832,25 @@ function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; b
               ]}
             >
               <View style={[styles.swatch, { backgroundColor: slices[i % slices.length] }]} />
-              <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.flex}>
+              <Text variant="subhead" tone="ink2" numberOfLines={1} style={styles.flex}>
                 {label}
               </Text>
-              <Text variant="footnote" tone="ink" style={styles.num}>
+              <Text variant="subhead" tone="ink" style={[styles.num, styles.strong]}>
                 {formatChartValue(Math.round((shares[i] ?? 0) * 100), "%", i18n.language)}
               </Text>
             </Pressable>
           ))}
         </View>
       </View>
-      <Picked
-        text={
-          picked === null
-            ? null
-            : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
-        }
-      />
+      {onPick ? null : (
+        <Picked
+          text={
+            picked === null
+              ? null
+              : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
+          }
+        />
+      )}
     </View>
   );
 }
@@ -557,15 +871,17 @@ function BigNumber({
   const { i18n } = useTranslation();
   const c = useColors();
   const hasLine = spec.labels.length > 1 && (spec.series[0]?.values.length ?? 0) > 1;
+  const delta = spec.delta ? deltaParts(spec.delta) : null;
   return (
     <View style={styles.number}>
       <View>
         <Text style={[styles.numValue, { color: c.ink, fontSize: big ? 64 : 40, lineHeight: big ? 68 : 44 }]}>
           {formatChartValue(spec.value ?? 0, spec.unit, i18n.language)}
         </Text>
-        {spec.delta ? (
-          <Text variant="label" style={{ color: c.ok }}>
-            {spec.delta}
+        {delta ? (
+          // Green going up; going down or with no sign in the words' own tone (a fall can be good news).
+          <Text variant="subhead" style={[styles.strong, { color: delta.way === "up" ? c.ok : c.ink2 }]}>
+            {delta.text}
           </Text>
         ) : null}
       </View>
@@ -578,35 +894,67 @@ function BigNumber({
   );
 }
 
-/** A bar's rounded ends, its track's and its fill's. */
-const BAR_RADIUS = 6;
+/** A bar's rounded ends, its track's and its fill's: half a one-series bar's height, so its ends are round. */
+const BAR_RADIUS = 4;
+/** Between two columns, and between their labels under them. */
+const COLUMN_GAP = 8;
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  top: { flexDirection: "row", alignItems: "flex-start", gap: 4, paddingLeft: 14, paddingRight: 4, paddingTop: 10 },
-  titles: { flex: 1, gap: 2, paddingTop: 4 },
-  pill: { minHeight: 30, paddingHorizontal: 10, borderRadius: 15 },
-  tool: { height: 30, width: 32, borderRadius: 15 },
-  center: { alignItems: "center", justifyContent: "center" },
-  body: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 },
-  bars: { gap: 8 },
-  barRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  // The title's first line and full screen beside it, the button's middle on that line's.
+  head: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  titles: { flex: 1 },
+  headTool: { marginTop: -4, marginRight: -4 },
+  // Semibold on iOS, Material's medium on Android (which has no semibold).
+  strong: { fontWeight: weightOn(os, weights.semibold) },
+  // Each row its line over its bar, a step apart from the next row.
+  bars: { gap: 12 },
+  barRow: { gap: 4 },
+  barLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   dim: { opacity: 0.5 },
   pressed: { opacity: 0.6 },
-  barLabel: { width: "34%" },
-  rail: { flex: 1 },
   railTrack: { borderRadius: BAR_RADIUS, overflow: "hidden" },
-  barValue: { minWidth: 44, textAlign: "right", fontWeight: "600", fontVariant: ["tabular-nums"] },
-  xLabels: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, paddingHorizontal: 2 },
+  seriesTrack: { position: "relative", borderRadius: BAR_RADIUS },
+  // A series' thin lane with its bar inside, the lanes of one row a hair apart.
+  lanes: { gap: 4 },
+  lane: { overflow: "hidden" },
+  across: { top: 0, bottom: 0 },
+  stackRoom: { marginTop: 20 },
+  seriesBar: { position: "absolute", borderRadius: BAR_RADIUS },
+  square: { borderRadius: 0 },
+  roundTop: { borderRadius: 0, borderTopLeftRadius: BAR_RADIUS, borderTopRightRadius: BAR_RADIUS },
+  roundEnd: { borderRadius: 0, borderTopRightRadius: BAR_RADIUS, borderBottomRightRadius: BAR_RADIUS },
+  columns: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: COLUMN_GAP,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  column: { flex: 1, minWidth: 0 },
+  columnTotal: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    lineHeight: 16,
+    textAlign: "center",
+    paddingBottom: 4,
+    fontVariant: ["tabular-nums"],
+  },
+  columnLabels: { flexDirection: "row", gap: COLUMN_GAP, paddingTop: 8 },
+  columnLabel: { flex: 1, minWidth: 0, textAlign: "center" },
+  seriesLegend: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4, paddingBottom: 16 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
+  key: { width: 12, height: 6, borderRadius: 3 },
+  keyStroke: { height: 2.5 },
   picked: { paddingTop: 8, fontVariant: ["tabular-nums"] },
-  pie: { flexDirection: "row", alignItems: "center", gap: 16 },
-  pieCenter: { alignItems: "center", justifyContent: "center" },
-  legend: { flex: 1, gap: 6 },
+  pie: { flexDirection: "row", alignItems: "center", gap: 24 },
+  // The hole's words, inside the ring's inner edge.
+  pieCenter: { alignItems: "center", justifyContent: "center", paddingHorizontal: 24 },
+  legend: { flex: 1, gap: 8 },
   legendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  swatch: { width: 9, height: 9, borderRadius: 2 },
+  swatch: { width: 10, height: 10, borderRadius: 3 },
   num: { fontVariant: ["tabular-nums"] },
   flex: { flex: 1 },
-  number: { flexDirection: "row", alignItems: "flex-end", gap: 14 },
+  number: { flexDirection: "row", alignItems: "flex-end", gap: 16 },
   numValue: { fontWeight: "700", letterSpacing: -0.5, fontVariant: ["tabular-nums"] },
   sheet: { flex: 1 },
   gone: { flex: 1, justifyContent: "center", padding: 24 },

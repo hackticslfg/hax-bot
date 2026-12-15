@@ -5,7 +5,8 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { EmailLetter } from "@/components/EmailLetter";
-import { createFakeApi, ENG_ID, type FakeState, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, type FakeState, ORG_ID, seedState } from "./fake-api";
+import { notification } from "./fakes/notifications";
 import { renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -26,8 +27,37 @@ const click = async (el: Element) => {
   await settle(3);
 };
 
-describe("an approval's preview: what will happen, drawn as an attachment's cover", () => {
-  test("an email as it will go out: the subject, to whom, its words; its line doesn't say them again", async () => {
+describe("an approval's preview: what will happen, in what Detalhes opens", () => {
+  test("a command: its reason on the face, its risk only in its details, each said once", async () => {
+    const why = "Vou conferir os arquivos do relatório antes de montar o resumo.";
+    const code = "ls -l ./relatorios";
+    const card = await openCard((a) => {
+      Object.assign(a, {
+        tool: "run_code",
+        scope: "computer:run_code",
+        title: "run_code",
+        detail: code,
+        why,
+        params: { code, language: "bash", why },
+      });
+    });
+    const request = within(card);
+    const warning = "Pode mudar arquivos no computador em que ele trabalha";
+    // No risk line on the card's face.
+    expect(request.queryByText(warning)).toBeNull();
+    expect(request.queryByText(code)).toBeNull();
+    await click(request.getByRole("button", { name: "Ver detalhes" }));
+    expect(request.getAllByText(warning)).toHaveLength(1);
+    expect(request.getByText(warning).closest(".rq__details")).toBeTruthy();
+    expect(request.getAllByText(why)).toHaveLength(1);
+    expect(request.getByText("Comando em bash")).toBeTruthy();
+    expect(request.getByText(code).closest("pre")).toBeTruthy();
+    await click(request.getByRole("button", { name: "Ocultar detalhes" }));
+    expect(request.queryByText(code)).toBeNull();
+    expect(request.queryByText(warning)).toBeNull();
+  });
+
+  test("an email as it will go out: not on the card's face; Detalhes opens it whole", async () => {
     const card = await openCard((a) => {
       a.email = {
         verb: "send",
@@ -42,19 +72,44 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
         original: null,
       };
     });
-    const preview = card.querySelector(".rq__preview") as HTMLElement;
-    expect(preview.querySelector(".rq-mail__subject")?.textContent).toBe("Seu reembolso foi aprovado");
-    expect(preview.querySelector(".rq-mail__to")?.textContent).toBe("cliente@exemplo.com");
-    expect(preview.querySelector(".rq-mail__body")?.textContent).toBe(
-      "Olá! O reembolso do pedido 4821 foi aprovado hoje.",
-    );
-    // No label beside a value, and the action's line under it says only what it is.
-    expect(preview.querySelector("dt")).toBeNull();
-    expect(card.querySelector(".rq__well small")).toBeNull();
-    // "Ver o e-mail" shows it whole in the preview's place.
-    await click(within(card).getByRole("button", { name: "Ver o e-mail" }));
+    // The face says what it does; the email waits behind Detalhes, once.
     expect(card.querySelector(".rq__preview")).toBeNull();
-    expect(card.querySelector(".rq__details .email-letter")).not.toBeNull();
+    expect(card.textContent).not.toContain("Olá! O reembolso");
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
+    expect(card.querySelectorAll(".rq__details .email-letter")).toHaveLength(1);
+    expect(card.querySelector(".rq__details")?.textContent).toContain("Seu reembolso foi aprovado");
+  });
+
+  test("decided, one line in the stream: how it ended and what it was, the email still in its details", async () => {
+    const state = seedState();
+    const first = state.approvals[0];
+    if (!first) throw new Error("no approval");
+    Object.assign(first, {
+      status: "approved",
+      decidedByUserId: state.me?.user.id ?? null,
+      decidedAt: new Date().toISOString(),
+      email: {
+        verb: "send",
+        mailbox: "suporte@acme.com",
+        provider: "Gmail",
+        from: "suporte@acme.com",
+        to: ["cliente@exemplo.com"],
+        cc: [],
+        bcc: [],
+        subject: "Seu reembolso foi aprovado",
+        body: "Olá! O reembolso do pedido 4821 foi aprovado hoje.",
+        original: null,
+      },
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const line = screen().getByRole("group", { name: "Aprovação concluída" });
+    // The card stays (the second round's decided card): how it ended in the buttons' place.
+    expect(line.classList.contains("rq--ended")).toBe(true);
+    expect(line.querySelector(".rq__result-text")?.textContent).toBe("Aprovado por você");
+    expect(within(line).queryByRole("button", { name: /^Aprovar/ })).toBeNull();
+    await click(within(line).getByRole("button", { name: "Detalhes do pedido" }));
+    expect(line.querySelector(".rq__details .email-letter")).not.toBeNull();
   });
 
   test("an action's values stay on its line: no preview (their names are the tool's own)", async () => {
@@ -62,7 +117,8 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
       a.params = { repo: "agentes-chat/app", pull_number: 42 };
     });
     expect(card.querySelector(".rq__preview")).toBeNull();
-    expect(card.querySelector(".rq__well")).not.toBeNull();
+    // The action on the card's first line (ADR 0273, addendum of 2026-12-14, second round).
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Fazer um merge");
   });
 
   test("nothing to draw: no preview, the action's line", async () => {
@@ -70,7 +126,8 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
       a.params = {};
     });
     expect(card.querySelector(".rq__preview")).toBeNull();
-    expect(card.querySelector(".rq__well")).not.toBeNull();
+    // The action on the card's first line (ADR 0273, addendum of 2026-12-14, second round).
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Fazer um merge");
   });
 });
 
@@ -100,5 +157,71 @@ describe("an email folded to its first lines", () => {
     expect(text.hasAttribute("data-folded")).toBe(false);
     expect(screen().queryByRole("button")).toBeNull();
     expect(document.activeElement === text).toBe(true);
+  });
+});
+
+describe("what led to a request: the message its run answers, and the way to it", () => {
+  const TEXT = "@ada o login está devolvendo 401 desde o deploy das 9h. Consegue olhar?";
+  const answering = (a: FakeState["approvals"][number]) => {
+    a.trigger = {
+      messageId: "m-1",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-joao" },
+      text: TEXT,
+      at: new Date(Date.now() - 62 * 60_000).toISOString(),
+    };
+  };
+  const quoted = (scope: HTMLElement) => {
+    const quote = scope.querySelector(".rq-trigger") as HTMLElement | null;
+    if (!quote) throw new Error("no quote");
+    return {
+      head: quote.querySelector("figcaption")?.textContent,
+      text: quote.querySelector("blockquote")?.textContent,
+      link: quote.querySelector("a")?.getAttribute("href"),
+    };
+  };
+
+  test("on the card, in its details: who wrote it and when, its words, Abrir na conversa at it", async () => {
+    const card = await openCard(answering);
+    expect(card.querySelector(".rq-trigger")).toBeNull();
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
+    const quote = quoted(card);
+    expect(quote.head).toMatch(/^Em resposta a João · /);
+    expect(quote.text).toContain("o login está devolvendo 401");
+    expect(quote.link).toBe(`/org/${ORG_ID}/c/${ENG_ID}?m=m-1`);
+    expect(within(card).getByRole("link", { name: "Abrir na conversa" })).toBeTruthy();
+  });
+
+  test("in the inbox's read, on its face; a reply in a thread opens that thread at it", async () => {
+    const state = seedState({
+      notifications: [
+        notification({
+          id: "n-merge",
+          kind: "approval",
+          waiting: true,
+          actors: [{ type: "agent", id: ADA_ID }],
+          source: { approvalId: "ap-merge", channelId: ENG_ID },
+        }),
+      ],
+    });
+    const first = state.approvals[0];
+    if (!first) throw new Error("no approval");
+    answering(first);
+    if (first.trigger) first.trigger.threadId = "m-0";
+    const { router } = await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+    await settle(4);
+    const read = document.querySelector(".ib-read .rqp") as HTMLElement;
+    expect(quoted(read).link).toBe(`/org/${ORG_ID}/threads/m-0?m=m-1`);
+    await click(within(read).getByRole("link", { name: "Abrir na conversa" }));
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/threads/m-0`);
+  });
+
+  test("none for a request with no run behind it, or one the server keeps from this reader", async () => {
+    const card = await openCard((a) => {
+      a.trigger = null;
+    });
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
+    expect(card.querySelector(".rq-trigger")).toBeNull();
   });
 });

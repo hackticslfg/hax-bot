@@ -17,6 +17,8 @@ import {
   Icon,
   type IconName,
   List,
+  MenuItem,
+  MoreMenu,
   overLimit,
   PageHeader,
   SearchField,
@@ -26,7 +28,7 @@ import {
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { HelpLink } from "@/components/HelpLink";
@@ -36,6 +38,8 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useLandOn } from "@/lib/land-on";
 import { lookOf } from "@/lib/look";
+import { AgentNotFound } from "./agent/pieces";
+import "./memory.css";
 
 export type MemoryTab = "known" | "lessons" | "archived";
 
@@ -49,9 +53,12 @@ export function memorySource(t: TFunction, language: string, m: Memory) {
     defaultValue: "",
   });
   if (!how) return m.source;
-  const where = o.channel
-    ? tt("memory.origin.inChannel", { channel: o.channel, defaultValue: ` in #${o.channel}` })
-    : "";
+  // A memory from a code session names the session, never its conversation's channel (ADR 0215 §19).
+  const where = o.session
+    ? tt("memory.origin.inSession", { title: o.session, defaultValue: "" })
+    : o.channel
+      ? tt("memory.origin.inChannel", { channel: o.channel, defaultValue: ` in #${o.channel}` })
+      : "";
   const date = new Date(o.at)
     .toLocaleDateString(language, { day: "numeric", month: "short", timeZone: "UTC" })
     .replace(".", "");
@@ -83,6 +90,28 @@ export const KIND_ICON: Record<MemoryKind, IconName> = {
   rule: "flag",
 };
 
+/** A state in a memory's quiet line: its mark and its word, no pill. */
+export function MemoryState({ icon, waiting, children }: { icon: IconName; waiting?: boolean; children: ReactNode }) {
+  return (
+    <span className="agp-mem__state" data-tone={waiting ? "waiting" : undefined}>
+      <Icon name={icon} size={14} />
+      {children}
+    </span>
+  );
+}
+
+/** A memory's trust, only where it is a state: from outside, or verified (a person or an outcome). */
+export function MemoryTrust({ m }: { m: Memory }) {
+  const { t } = useTranslation();
+  if (m.lowTrust)
+    return (
+      <MemoryState icon="alert" waiting>
+        {t("memory.lowTrust")}
+      </MemoryState>
+    );
+  return m.verified ? <MemoryState icon="check">{t("memory.verified")}</MemoryState> : null;
+}
+
 /** "usado 9 vezes", "nunca usado", "sem uso há 40 dias" (archived and stale). */
 export function usageLabel(t: TFunction, m: Memory, now = new Date()) {
   if (m.archived && m.lastUsedAt) return t("memory.unusedFor", { days: daysBetween(m.lastUsedAt, now) });
@@ -91,7 +120,6 @@ export function usageLabel(t: TFunction, m: Memory, now = new Date()) {
 
 /** An agent's memory: "O que a Ada sabe". `item`: the memory a link opened it at. */
 export function MemoryPage({ agentId, item }: { agentId: string; item?: string }) {
-  const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const agent = dir.agentById.get(agentId);
@@ -105,7 +133,7 @@ export function MemoryPage({ agentId, item }: { agentId: string; item?: string }
   if (!agent) {
     return (
       <div className="page page--mid">
-        <EmptyState icon="agent">{t("agent.notFound")}</EmptyState>
+        <AgentNotFound />
       </div>
     );
   }
@@ -172,7 +200,8 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
   const page = useRef<HTMLDivElement>(null);
   useLandOn(page, item, Boolean(linked));
   const items = filterMemories(all, tab, q);
-  const count = (x: MemoryTab) => all.filter((m) => inMemoryTab(m, x)).length;
+  // A tab with nothing in it says no number.
+  const count = (x: MemoryTab) => all.filter((m) => inMemoryTab(m, x)).length || undefined;
 
   return (
     <div className="page page--full" ref={page}>
@@ -195,18 +224,21 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
         >
           {null}
         </Tabs>
-        <Toolbar
-          search={
-            <SearchField
-              aria-label={t("memory.search")}
-              placeholder={t("memory.searchPlaceholder", g)}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onClear={() => setQ("")}
-              clearLabel={t("filters.clearSearch")}
-            />
-          }
-        />
+        {/* Nothing remembered yet: nothing to search (while it loads the field stays, so nothing jumps in). */}
+        {!(memory.isSuccess && all.length === 0) && (
+          <Toolbar
+            search={
+              <SearchField
+                aria-label={t("memory.search")}
+                placeholder={t("memory.searchPlaceholder", g)}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onClear={() => setQ("")}
+                clearLabel={t("filters.clearSearch")}
+              />
+            }
+          />
+        )}
       </div>
 
       <List role="tabpanel" aria-label={t(`memory.tabs.${tab}`)}>
@@ -217,24 +249,27 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
             data-item-id={m.id}
             aria-label={`${t(`memory.kinds.${m.kind}`)}: ${memoryLine(t, m)}`}
           >
-            <div className="row ac-tailrow">
-              <Chip icon={KIND_ICON[m.kind]}>{t(`memory.kinds.${m.kind}`)}</Chip>
-              {m.pinned && <Chip icon="pin">{t("memory.pinned")}</Chip>}
-              {m.verified ? (
-                <Chip icon="check" tone="done" title={t("memory.verifiedTitle")}>
-                  {t("memory.verified")}
-                </Chip>
-              ) : (
-                <Chip icon="info" title={t("memory.unverifiedTitle")}>
-                  {t("memory.unverified")}
-                </Chip>
-              )}
-              {m.lowTrust && (
-                <Chip icon="alert" tone="waiting">
-                  {t("memory.lowTrust")}
-                </Chip>
-              )}
-              <span className="memory-item__used ac-tail">{usageLabel(t, m)}</span>
+            {/* One pill, its kind; the states quiet marks beside it; the ⋯ last. How it is used is its foot's. */}
+            <div className="memory-item__top">
+              <div className="row memory-item__marks">
+                <Chip icon={KIND_ICON[m.kind]}>{t(`memory.kinds.${m.kind}`)}</Chip>
+                <MemoryTrust m={m} />
+                {m.pinned && <MemoryState icon="pin">{t("memory.pinned")}</MemoryState>}
+              </div>
+              <MoreMenu label={t(`memory.actions.${m.kind}`)}>
+                <MenuItem icon="edit" onSelect={() => setEditing(m)}>
+                  {t("memory.edit")}
+                </MenuItem>
+                <MenuItem icon="pin" onSelect={() => action.mutate({ type: "pin", id: m.id, pinned: !m.pinned })}>
+                  {m.pinned ? t("memory.unpin") : t("memory.pin")}
+                </MenuItem>
+                <MenuItem
+                  icon={m.archived ? "unarchive" : "archiveBox"}
+                  onSelect={() => action.mutate({ type: "archive", id: m.id, archived: !m.archived })}
+                >
+                  {m.archived ? t("memory.restore") : t("memory.archive")}
+                </MenuItem>
+              </MoreMenu>
             </div>
             <p className="memory-item__text">{memoryLine(t, m)}</p>
             {m.supersedes && (
@@ -248,21 +283,7 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
                   ? t("memory.editedByYou", { when: relativeTime(t, i18n.language, m.updatedAt) })
                   : memorySource(t, i18n.language, m)}
               </span>
-              {/* A row of ghosts: their words 16px apart, the last one on the item's padding line. */}
-              <div className="ac-acts">
-                <Button variant="link" onClick={() => setEditing(m)}>
-                  {t("memory.edit")}
-                </Button>
-                <Button variant="link" onClick={() => action.mutate({ type: "pin", id: m.id, pinned: !m.pinned })}>
-                  {m.pinned ? t("memory.unpin") : t("memory.pin")}
-                </Button>
-                <Button
-                  variant="link"
-                  onClick={() => action.mutate({ type: "archive", id: m.id, archived: !m.archived })}
-                >
-                  {m.archived ? t("memory.restore") : t("memory.archive")}
-                </Button>
-              </div>
+              <span className="memory-item__used">{usageLabel(t, m)}</span>
             </div>
           </article>
         ))}
@@ -306,7 +327,6 @@ function EditMemoryDialog({
       title={t("memory.editTitle", { kind: memory ? t(`memory.kindsLower.${memory.kind}`) : "" })}
       closeLabel={t("common.close")}
       unsaved={memory !== null && text !== memory.text}
-      width={520}
     >
       <DialogBody>
         <Field

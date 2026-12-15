@@ -22,6 +22,12 @@ export const BILLING_FROM = [
   "invite_full",
   "upload_full",
   "storage",
+  /** A plan view opened from the outside chat (ADR 0187 §12): the person comes back to that page, `/v`. */
+  "surface",
+  /** Agents waited for room on the workspace's computer: the billing service offers the plan with a bigger one. */
+  "computer_full",
+  /** The workspace's computer's disk is almost full: the billing service offers the plan with a bigger one. */
+  "disk_full",
 ] as const;
 export type BillingFrom = (typeof BILLING_FROM)[number];
 
@@ -52,6 +58,11 @@ export interface BillingLinkClaims {
     members: number;
     agents: number;
     storageBytes: number | null;
+    /**
+     * What the workspace's Cloud computer holds on its disk, as its runner last measured it, last of all; absent with no
+     * word, as from a core before it.
+     */
+    computerBytes?: number | null;
     messages: number;
     channels: number;
     files: number;
@@ -152,17 +163,18 @@ export function linkReturnPath(returnTo: string | undefined): string | null {
   return path && /^\/org\/[0-9a-f-]{36}(\/[a-z0-9/-]*)?$/.test(path) ? path : null;
 }
 
-/** `<base>/link?t=<token>`, keeping any path in the base, with no doubled slash. */
-export function linkUrl(baseUrl: string, token: string) {
+/** `<base>/<path>?t=<token>` (`link` by default), keeping any path in the base, with no doubled slash. */
+export function linkUrl(baseUrl: string, token: string, path = "link") {
   let end = baseUrl.length;
   while (end > 0 && baseUrl[end - 1] === "/") end--;
-  return `${baseUrl.slice(0, end)}/link?t=${token}`;
+  return `${baseUrl.slice(0, end)}/${path}?t=${token}`;
 }
 
 /** Where under the workspace each entry point sends people back (the onboarding's opens it again at its AI step). */
 const RETURN_TO: Partial<Record<BillingFrom, string>> = {
   settings: "/settings/billing",
   storage: "/settings/storage",
+  disk_full: "/settings/storage",
   invite_full: "/members",
   onboarding: "/onboarding",
 };
@@ -368,6 +380,15 @@ async function monthOf(db: Database, orgId: string, now: Date): Promise<BillingM
   };
 }
 
+/** What a computer's workspace disk holds, from its runner's last load (`MachineLoadRecord`); null: it never said. */
+export function diskUsedBytes(load: schema.MachineLoadRecord | null | undefined): number | null {
+  const free = load?.diskFreeGb;
+  if (free === undefined) return null;
+  const use = load?.diskUse;
+  const size = load?.diskGb ?? (use !== undefined && use < 1 ? free / (1 - use) : null);
+  return size === null ? null : Math.round(Math.max(0, size - free) * 2 ** 30);
+}
+
 /**
  * A sealed link to the workspace's plan and billing on the billing service, for its owners and admins. A
  * suspended workspace refuses it (`org.suspended`); a held one doesn't, since paying is how a billing hold ends, nor
@@ -391,7 +412,7 @@ export async function mintBillingLink(
   const { userId, orgId, from } = input;
   const membership = await requirePermission(db, userId, orgId, "manage_billing");
   const now = input.now ?? new Date();
-  const [org, [user], [totals], team, month] = await Promise.all([
+  const [org, [user], [totals], team, month, [computer]] = await Promise.all([
     operatorOrg(db, orgId),
     db
       .select({ email: schema.users.email, name: schema.users.name, locale: schema.users.locale })
@@ -400,8 +421,16 @@ export async function mintBillingLink(
     db.select(totalsOf(orgId)).from(organizations).where(eq(organizations.id, orgId)),
     teamOf(db, orgId),
     monthOf(db, orgId, now),
+    db
+      .select({ load: schema.machines.load })
+      .from(schema.machines)
+      .where(
+        and(eq(schema.machines.orgId, orgId), eq(schema.machines.kind, "managed"), isNull(schema.machines.deletedAt)),
+      )
+      .limit(1),
   ]);
   if (!org || !user || !totals) throw new Error("billing link: the workspace or the account is gone");
+  const computerBytes = diskUsedBytes(computer?.load);
   const { routines: routinesOn, ...counts } = totals;
   const iat = Math.floor(now.getTime() / 1000);
   const exp = iat + BILLING_LINK_SECONDS;
@@ -419,7 +448,7 @@ export async function mintBillingLink(
     locale: appLocale([user.locale], true) ?? "en",
     from,
     ...(input.plan && PLAN_CLAIM.test(input.plan) ? { plan: input.plan } : {}),
-    return: placeIn(orgId, input.returnTo) ?? `/org/${orgId}${RETURN_TO[from] ?? ""}`,
+    return: from === "surface" ? "/v" : (placeIn(orgId, input.returnTo) ?? `/org/${orgId}${RETURN_TO[from] ?? ""}`),
     usage: {
       members: org.counts.members,
       agents: org.counts.agents,
@@ -429,7 +458,40 @@ export async function mintBillingLink(
       team,
       routines: routinesOn,
       month,
+      ...(computerBytes === null ? {} : { computerBytes }),
     },
   });
   return { url: linkUrl(input.baseUrl, token), expiresAt: new Date(exp * 1000) };
+}
+
+/** What the address of a workspace's offer carries (`mintBillingOffer`): who asks, for which workspace. */
+export interface BillingOfferClaims {
+  /** Not `agentes-billing`: it never opens a session on the billing service. */
+  aud: "agentes-billing-offer";
+  /** Seconds. */
+  iat: number;
+  exp: number;
+  orgId: string;
+  userId: string;
+}
+
+/**
+ * The sealed address of what the billing service takes off the workspace's plans for this person
+ * (`<base>/offer.json?t=<token>`), for the onboarding's plan step: the workspace and the person Checkout's coupon is
+ * decided for, under the billing link's permission, seal and lifetime. It names no plan nor price: the billing service
+ * answers both (ADR 0079, amendment of 2026-12-03).
+ */
+export async function mintBillingOffer(
+  db: Database,
+  input: { secret: string; baseUrl: string; userId: string; orgId: string; now?: Date },
+): Promise<{ url: string; expiresAt: Date }> {
+  const { userId, orgId } = input;
+  await requirePermission(db, userId, orgId, "manage_billing");
+  const iat = Math.floor((input.now ?? new Date()).getTime() / 1000);
+  const exp = iat + BILLING_LINK_SECONDS;
+  const claims: BillingOfferClaims = { aud: "agentes-billing-offer", iat, exp, orgId, userId };
+  return {
+    url: linkUrl(input.baseUrl, sealLinkToken(input.secret, claims), "offer.json"),
+    expiresAt: new Date(exp * 1000),
+  };
 }

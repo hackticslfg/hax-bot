@@ -235,7 +235,9 @@ const rows = () => [...document.querySelectorAll<HTMLElement>(".vlt-row")];
 describe("Settings › Vault (ADR 0144)", () => {
   test("lists the team's items and mine, each view with its count, and the connections", async () => {
     const { t } = await openVault();
+    // An entry of its own in the list, no longer a tab of Connectors.
     expect(document.querySelector(".settings__body h2")?.textContent).toBe(t("settings.section.vault"));
+    expect(screen().queryByRole("tab", { name: t("settings.section.vault") })).toBeNull();
     const views = screen().getByRole("radiogroup", { name: t("vault.tab.label") });
     const tab = (key: string) => within(views).getByRole("radio", { name: new RegExp(`^${t(key)}`) });
     expect(tab("vault.tab.team").textContent).toContain("2");
@@ -262,7 +264,8 @@ describe("Settings › Vault (ADR 0144)", () => {
     // A contact's row: its title and description, never its fields (the list has none).
     expect(rows()[0]?.textContent).toContain("Invoices for the Recife office");
     expect(rows()[0]?.textContent).not.toContain("Ana Souza");
-    expect(document.body.textContent).toContain(t("vault.list.personalNote"));
+    // Who sees the personal list: a lock beside the tabs, the words its name and hover text.
+    expect(screen().getByRole("img", { name: t("vault.list.personalNote") })).toBeTruthy();
 
     await click(tab("vault.tab.connections"));
     expect(rows()).toHaveLength(0);
@@ -465,7 +468,6 @@ describe("Settings › Vault (ADR 0144)", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([t("vault.item.change")]);
-    expect(dialog.textContent).toContain(t("vault.item.sealedHelp"));
     // Nothing on the page asks for it: the client has no way to.
     expect(state.calls.some((c) => /reveal/i.test(c.method))).toBe(false);
   });
@@ -483,7 +485,7 @@ describe("many items at once (ADR 0144)", () => {
     await click(rows()[1] as HTMLElement);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(bar.textContent).toContain(t("vault.bulk.selected", { count: 1 }));
-    await click(within(bar).getByRole("button", { name: t("vault.bulk.selectAll", { count: 2 }) }));
+    await click(within(bar).getByRole("checkbox", { name: t("vault.bulk.selectAll", { count: 2 }) }));
     expect(bar.textContent).toContain(t("vault.bulk.selected", { count: 2 }));
 
     await click(access);
@@ -502,7 +504,7 @@ describe("many items at once (ADR 0144)", () => {
     const { state, t } = await openVault();
     await click(screen().getByRole("button", { name: t("vault.bulk.select") }));
     const bar = screen().getByRole("toolbar", { name: t("vault.bulk.selection") });
-    await click(within(bar).getByRole("button", { name: t("vault.bulk.selectAll", { count: 2 }) }));
+    await click(within(bar).getByRole("checkbox", { name: t("vault.bulk.selectAll", { count: 2 }) }));
     await click(within(bar).getByRole("button", { name: t("vault.bulk.delete") }));
     const dialog = screen().getByRole("dialog", { name: t("vault.bulk.deleteTitle", { count: 2 }) });
     expect(dialog.textContent).toContain(t("vault.bulk.deleteText"));
@@ -540,7 +542,7 @@ describe("many items at once (ADR 0144)", () => {
 });
 
 async function openImport(t: (key: string) => string, item: string) {
-  const button = screen().getByRole("button", { name: t("vault.import.open") });
+  const button = screen().getByRole("button", { name: t("common.more") });
   button.focus();
   await act(async () => {
     fireEvent.keyDown(button, { key: "Enter" });
@@ -754,11 +756,10 @@ describe("Import .env and moving an item (ADR 0144 §11)", () => {
 /** A pending secret request for me, with `saveToVault` on the fake api (logged as `secrets.saveToVault`). */
 async function withRequest(
   target: SecretTarget,
-  extra: { name?: string; codeDigits?: number; username?: string; member?: boolean } = {},
+  extra: { name?: string; codeDigits?: number; username?: string } = {},
 ) {
   const pair = await generateSecretKeyPair();
   const state = seedState();
-  if (extra.member && state.me?.organizations[0]) state.me.organizations[0].role = "member";
   const name = extra.name ?? "NPM_TOKEN";
   const secretRequest = {
     id: "00000000-0000-4000-8000-0000000000e1",
@@ -808,10 +809,10 @@ async function withRequest(
 describe("the secret request card: Save to the Vault (ADR 0144)", () => {
   test("checked (the default): saved after it was delivered, for Ada, as mine", async () => {
     const { state, t, card } = await withRequest({ kind: "env" });
-    const save = within(card()).getByRole("checkbox", { name: t("vault.card.save") });
+    // One line naming the agent that asked, the one that will use it; nothing more to choose on the card.
+    const save = within(card()).getByRole("checkbox", { name: t("vault.card.saveFor", { agent: "Ada" }) });
     expect(save.getAttribute("aria-checked")).toBe("true");
-    // The asking agent is preselected.
-    expect(within(card()).getByRole("list", { name: t("vault.card.agents") }).textContent).toContain("Ada");
+    expect(within(card()).queryByRole("radiogroup", { name: t("vault.card.scope") })).toBeNull();
     await type(within(card()).getByLabelText(t("secret.labelKey", { agent: "Ada" })), "npm_live_abc123");
     await click(within(card()).getByRole("button", { name: t("secret.send") }));
     await afterSealing(() => expect(card().textContent).toContain(t("vault.card.saved")));
@@ -836,10 +837,10 @@ describe("the secret request card: Save to the Vault (ADR 0144)", () => {
     expect(card().textContent).toContain(t("vault.card.saved"));
   });
 
-  test("a site's password: the username on the card always goes, so one the agent suggested can be cleared", async () => {
+  test("a site's password: saved without a username, so the login keeps the one the agent gave", async () => {
     const site = { kind: "site" as const, site: "https://shop.example.com" };
-    const { state, t, card } = await withRequest(site, { name: "SHOP_PASSWORD", username: "guessed@shop.example.com" });
-    await type(within(card()).getByLabelText(t("vault.field.username")), "  ");
+    const { state, t, card } = await withRequest(site, { name: "SHOP_PASSWORD", username: "ana@shop.example.com" });
+    expect(within(card()).queryByLabelText(t("vault.field.username"))).toBeNull();
     await type(
       within(card()).getByLabelText(t("secret.labelPassword", { host: "shop.example.com" })),
       "hunter2-for-the-shop",
@@ -847,29 +848,18 @@ describe("the secret request card: Save to the Vault (ADR 0144)", () => {
     await click(within(card()).getByRole("button", { name: t("secret.send") }));
     await afterSealing(() => expect(state.calls.some((c) => c.method === "secrets.saveToVault")).toBe(true));
     const call = state.calls.find((c) => c.method === "secrets.saveToVault");
-    // Empty: no username, not the agent's guess (absent would keep it).
-    expect(call?.args[2]).toMatchObject({ value: "hunter2-for-the-shop", username: "" });
-  });
-
-  test("a member's card: only Equipe fades, the chosen Pessoal stays a choice", async () => {
-    const { t, card } = await withRequest({ kind: "env" }, { member: true });
-    const who = within(card()).getByRole("radiogroup", { name: t("vault.card.scope") });
-    expect((within(who).getByRole("radio", { checked: false }) as HTMLButtonElement).disabled).toBe(true);
-    const chosen = within(who).getByRole("radio", { checked: true }) as HTMLButtonElement;
-    expect(chosen.disabled).toBe(false);
-    expect(chosen.textContent).toContain(t("vault.scope.personal"));
-    expect(who.hasAttribute("aria-disabled")).toBe(false);
+    expect(call?.args[2]).toStrictEqual({
+      value: "hunter2-for-the-shop",
+      scope: "personal",
+      allAgents: false,
+      agentIds: [ADA_ID],
+    });
   });
 
   test("unchecked: delivered, and nothing goes to the Vault", async () => {
     const site = { kind: "site" as const, site: "https://shop.example.com" };
     const { state, t, card } = await withRequest(site, { name: "SHOP_PASSWORD", username: "ana@shop.example.com" });
-    // A site's password keeps its username with it, prefilled from the request.
-    expect((within(card()).getByLabelText(t("vault.field.username")) as HTMLInputElement).value).toBe(
-      "ana@shop.example.com",
-    );
-    await click(within(card()).getByRole("checkbox", { name: t("vault.card.save") }));
-    expect(within(card()).queryByLabelText(t("vault.field.username"))).toBeNull();
+    await click(within(card()).getByRole("checkbox", { name: t("vault.card.saveFor", { agent: "Ada" }) }));
     await type(
       within(card()).getByLabelText(t("secret.labelPassword", { host: "shop.example.com" })),
       "hunter2-for-real",
@@ -893,8 +883,9 @@ describe("the secret request card: Save to the Vault (ADR 0144)", () => {
     expect(boxes[0]?.getAttribute("autocomplete")).toBe("one-time-code");
     expect(boxes[0]?.getAttribute("inputmode")).toBe("numeric");
     // No "Save to the Vault" for a code.
-    expect(within(card()).queryByRole("checkbox", { name: t("vault.card.save") })).toBeNull();
-    expect(card().textContent).toContain(t("vault.card.codeWhere", { agent: "Ada", host: "shop.example.com" }));
+    expect(within(card()).queryByRole("checkbox")).toBeNull();
+    // The card says what it is and where, never a note on where the code goes.
+    expect(card().textContent).not.toContain(t("vault.card.codeWhere", { agent: "Ada", host: "shop.example.com" }));
 
     // A short code isn't sent.
     await type(boxes[0] as HTMLInputElement, "12");

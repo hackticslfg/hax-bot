@@ -1,9 +1,9 @@
-import type { AppNotification, MediaKind, NotificationActor, Routine } from "@agenteschat/client";
+import type { AppNotification, MediaKind, NotificationActor, Proposal, Routine } from "@agenteschat/client";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
-import { namesText } from "@agenteschat/client/lib/format";
+import { daysBetween, namesText, upperFirst } from "@agenteschat/client/lib/format";
 import { upcomingRoutines } from "@agenteschat/client/lib/home";
 import { mediaKindOf } from "@agenteschat/client/lib/media";
-import { askersOf, runFailedGroupOf } from "@agenteschat/client/lib/notifications";
+import { askersOf, type InboxFilter, runFailedGroupOf } from "@agenteschat/client/lib/notifications";
 import { routineNotificationWords, type Words } from "@agenteschat/client/lib/routine-view";
 import type { TFunction } from "i18next";
 import { latestFirst } from "../chats/logic";
@@ -16,12 +16,25 @@ import { daysAgo } from "../shared/logic";
  * says who and how many.
  */
 
-/**
- * The inbox's filters, the web's own: `requests`, the requests already decided (the approvals' list, not the
- * notifications'); `done`, what I marked done (the last 30 days), by when.
- */
-export type ActivityFilter = "all" | "waiting" | "mentions" | "unread" | "requests" | "done";
-export const ACTIVITY_FILTERS: readonly ActivityFilter[] = ["all", "waiting", "mentions", "unread", "requests", "done"];
+/** The phone's inbox menu and the filters an incoming link may select. */
+export const ACTIVITY_FILTERS = [
+  "all",
+  "waiting",
+  "mentions",
+  "unread",
+  "requests",
+  "proposals",
+  "done",
+] as const satisfies readonly InboxFilter[];
+export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
+export const activityFilter = (value: unknown): ActivityFilter => ACTIVITY_FILTERS.find((f) => f === value) ?? "all";
+
+/** When the last thing happened to a change: put back, applied or left out, or proposed. */
+const lastAt = (p: Proposal) => p.undoneAt ?? p.decidedAt ?? p.createdAt;
+
+/** A stale proposal never changed anything. Keep the rest newest first, including changes still under review. */
+export const improvementHistory = (rows: readonly Proposal[]) =>
+  rows.filter((p) => !p.stale).sort((a, b) => latestFirst(lastAt(a), lastAt(b)));
 
 /**
  * Waiting ones in this order: an agent stuck in its browser or waiting for a secret (both expire in minutes), an
@@ -122,7 +135,9 @@ export function subtitleOf(
   if (reason) return say(reason, l.text ?? "");
   if (n.kind === "approval") {
     const origin = approvalOriginWords({ origin: l.origin });
-    return [origin ? say(origin) : "", l.title ?? l.text ?? ""].filter(Boolean).join(" · ");
+    // The agent's why in its own words before the server's English title ("Run bash code"), which only stands in
+    // for a request that gave none.
+    return [origin ? say(origin) : "", l.text || l.title || ""].filter(Boolean).join(" · ");
   }
   if (n.kind === "issue_assigned") return l.title ?? l.text ?? "";
   // What lending its internet keeps out, said once under the line that says it lends.
@@ -130,6 +145,34 @@ export function subtitleOf(
   // Its title names the device and whom the agent works for (`latest.title`): only what it is doing goes under it.
   if (isDeviceNotice(n.kind)) return l.text ?? "";
   return written(l) || word || (l.text ?? l.title ?? "");
+}
+
+/** Stands in for the name in an approval's sentence, so the row can set it on a line of its own. */
+const NAME = "\u2063name\u2063";
+
+/**
+ * An approval as the inbox says it once the request is known (ADR 0273): what the agent wants to do ("Ada wants to
+ * update the description of PR #128", `notifications.what.approvalDoing`), split as the inbox's rows draw a sentence
+ * that opens with who did it: the name as the row's title, "Wants to update …" opening the line under it. A language
+ * whose sentence doesn't open with the name keeps it whole as the title (`action` empty). `whole`: read aloud.
+ */
+export function approvalDoingLine(
+  t: TFunction,
+  name: string,
+  doing: string,
+  locale: string,
+): { title: string; action: string; whole: string } {
+  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
+  // The name is marked to be set apart; the string's own tags only say where it goes.
+  const sentence = tt("notifications.what.approvalDoing", {
+    name: NAME,
+    doing,
+    interpolation: { escapeValue: false },
+  }).replace(/<\/?b>/g, "");
+  const [before = "", after = ""] = sentence.split(NAME);
+  const whole = sentence.split(NAME).join(name);
+  if (name && before.trim() === "") return { title: name, action: upperFirst(after.trim(), locale), whole };
+  return { title: whole, action: "", whole };
 }
 
 /** Where it happened ("#produto", the thread's title, the mission's name); a device's notice names it already. */
@@ -188,9 +231,9 @@ export const nextRoutine = <T extends Pick<Routine, "active" | "nextRunAt">>(
   now = Date.now(),
 ) => upcomingRoutines(routines, now, 1)[0] ?? null;
 
-/** How "when" is said for the next event: today, tomorrow, or a later day. */
-export function upcomingDay(iso: string, now = new Date()): "today" | "tomorrow" | "later" {
-  const days = -daysAgo(iso, now);
+/** How "when" is said for the next event: today, tomorrow, or a later day (in `timeZone`'s days when given). */
+export function upcomingDay(iso: string, now = new Date(), timeZone?: string): "today" | "tomorrow" | "later" {
+  const days = -daysBetween(iso, now, timeZone);
   if (days <= 0) return "today";
   return days === 1 ? "tomorrow" : "later";
 }

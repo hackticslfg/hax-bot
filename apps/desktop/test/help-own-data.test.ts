@@ -20,7 +20,6 @@ describe("the help page on starting over and uninstalling", () => {
     expect(local).toContain('home.join(format!("agentes.chat erased {date}"))');
     expect(read("apps/desktop/src-tauri/src/runners.rs")).toContain('home.join(".agentes-runner").join("orgs")');
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).identifier).toBe("chat.agentes.desktop");
-    // The login item is named after the app (`migrate_login_item` in lib.rs).
     expect(JSON.parse(read("apps/desktop/src-tauri/tauri.conf.json")).productName).toBe("agentes.chat");
     const selfHosting = read("SELF_HOSTING.md");
     expect(FOLDERS.filter((f) => !selfHosting.includes(f))).toEqual([]);
@@ -42,11 +41,15 @@ describe("the help page on starting over and uninstalling", () => {
       const restore = `**${serverText(code as AppLocale, "accountDeleting.restore")}**`;
       expect(text).not.toContain(restore);
       expect(linesOf("password").join("\n")).toContain(restore);
-      const prefs = d.windowTitle.prefs;
+      // Settings › This computer › …, as the app names each section (ADR 0265), with the help's own word for this
+      // computer on every system.
+      const fill = (label: string) => label.replaceAll("{{device}}", d.device.linux);
+      const at = (section: string) =>
+        `**${[d.settings.nav.label, fill(d.settings.nav.thisDevice), fill(section)].join("\u00a0›\u00a0")}**`;
       const names = [
-        `**${prefs} › ${d.prefs.nav.servers}**`,
+        at(d.settings.nav.server),
+        at(d.settings.nav.app),
         `**${d.server.erase}**`,
-        `**${prefs} › ${d.prefs.nav.general}**`,
         `**${d.prefs.general.launchTitle}**`,
         `**${d.tray.quit}**`,
         `**${d.tray.quitTitle}**`,

@@ -30,13 +30,13 @@ export const setupRole = (setup: AgentSetupChecklist | null | undefined): RoleId
  * its steps (`confirmSetupStep`): who manages it (`admin`, the agent's `canManage`), all of them; its owner, the ones
  * they may change, how it works ("how": its instructions and role) while they edit it (`edits`, the agent's `canEdit`,
  * ADR 0085 addendum of 2026-11-17); anyone else, none, someone its "Who can edit" names included (they edit it on its
- * page). An agent made before the checklist, or the right hand: none.
+ * page). An agent made before the checklist, one in use (it finished work once), or the right hand: none.
  */
 export function setupSteps(
   agent: Pick<Agent, "setup" | "ownerUserId" | "builtin">,
   viewer: { meId: string; admin: boolean; edits?: boolean },
 ): AgentSetupStep[] {
-  if (!agent.setup || agent.builtin) return [];
+  if (!agent.setup || agent.setup.used || agent.builtin) return [];
   if (viewer.admin) return [...SETUP_STEPS];
   if (agent.ownerUserId !== viewer.meId) return [];
   return SETUP_STEPS.filter((s) => !ADMIN_STEPS.has(s) && (s !== "how" || viewer.edits === true));
@@ -152,7 +152,7 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
     case "ai":
       return done
         ? { title: t("agentSetup.ai.done"), action: t("agentSetup.switch") }
-        : { title: t("agentSetup.ai.todo"), desc: t("agentSetup.ai.todoDesc"), action: t("agentSetup.ai.action") };
+        : { title: t("agentSetup.ai.todo"), action: t("agentSetup.ai.action") };
     case "apps":
       if (done) {
         return {
@@ -163,7 +163,6 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
       return f.suggested
         ? {
             title: t("agentSetup.apps.todo", { apps: f.suggested }),
-            desc: t("agentSetup.apps.todoDesc"),
             action: t("agentSetup.apps.action"),
           }
         : {
@@ -181,12 +180,10 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
       return f.firstChannel
         ? {
             title: t("agentSetup.where.todo", { channel: f.firstChannel }),
-            desc: t("agentSetup.where.todoDesc"),
             action: t("agentSetup.where.action"),
           }
         : {
             title: t("agentSetup.where.todoNone"),
-            desc: t("agentSetup.where.todoDesc"),
             action: t("agentSetup.choose"),
           };
     case "who":

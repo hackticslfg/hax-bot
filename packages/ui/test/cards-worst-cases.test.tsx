@@ -4,7 +4,20 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { cleanup, render, within } from "@testing-library/react";
-import { Button, Card, CardHeader, DetailsDialog, Dialog, DialogBody, DialogFooter, FactStrip } from "../src";
+import {
+  Avatar,
+  Button,
+  Card,
+  CardHeader,
+  DetailsDialog,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  FactStrip,
+  MenuOverlay,
+  MenuOverlayGroup,
+  MenuOverlayItem,
+} from "../src";
 
 afterEach(cleanup);
 
@@ -14,18 +27,20 @@ const body = () => within(document.body);
  * The worst realistic data through the heads that keep words beside their actions: CI's geometry check lays these
  * screens out at 1280, 320 and 390 (the capture preload saves them), so a head that squeezes its title fails there.
  */
-test("an event pill's line is the control's 32: 7 over and under its 18px line, one hairline on its left edge", async () => {
+test("an event pill is a centred line with no frame: 32 tall, 7 over and under its 18px line, actions as words", async () => {
   const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
   const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-  expect(rule(".ac-eventpill__main")).toContain("padding: 7px 12px");
-  expect(rule(".ac-eventpill__frame")).toContain("line-height: 18px");
+  expect(rule(".ac-eventpill")).toContain("align-items: center;");
+  expect(rule(".ac-eventpill__main")).toContain("padding-block: 7px;");
+  expect(rule(".ac-eventpill__frame")).toContain("line-height: var(--pill-line)");
+  expect(Number(rule(".ac-eventpill").match(/--pill-line: (\d+)px;/)?.[1])).toBe(18);
   expect(rule(".ac-eventpill__frame")).toContain("min-height: var(--control-h-sm)");
-  // Actions that went under the sentence start on the frame's edge: their first hairline, 1px out, is cut there.
-  expect(rule(".ac-eventpill__frame")).toContain("overflow: hidden;");
-  expect(rule(".ac-eventpill__actions")).toContain("margin-left: -1px;");
-  expect(rule(".ac-eventpill__action")).toContain("border-left: 1px solid var(--line);");
-  // The frame cuts what passes it: an action's focus ring is drawn inside it.
-  expect(rule("html:not([data-pointer]) .ac-eventpill__action:focus-visible")).toContain("var(--focus-ring-inset)");
+  // No frame and no hairlines: not around the line, not between its actions.
+  expect(rule(".ac-eventpill__frame")).not.toContain("box-shadow");
+  expect(rule(".ac-eventpill__frame")).not.toContain("border");
+  expect(rule(".ac-eventpill__action")).not.toContain("border-left");
+  expect(rule(".ac-eventpill__actions")).toContain("gap: 0 var(--space-3);");
+  expect(rule("html:not([data-pointer]) .ac-eventpill__action:focus-visible")).toContain("var(--focus-ring)");
 });
 
 describe("worst cases: words and their actions", () => {
@@ -173,5 +188,89 @@ describe("worst cases: facts", () => {
       />,
     );
     expect(container.querySelectorAll(".ac-facts > .ac-facts__item")).toHaveLength(4);
+  });
+});
+
+describe("worst cases: the workspace menu", () => {
+  const menu = (w: {
+    title: string;
+    meta: string;
+    option: string;
+    value: string;
+    about: string;
+    place: string;
+    here: string;
+    role: string;
+  }) =>
+    render(
+      <MenuOverlay
+        open
+        onOpenChange={() => {}}
+        mark={<Avatar name="Acme" size="xl" />}
+        title={w.title}
+        meta={w.meta}
+        closeLabel="×"
+      >
+        <MenuOverlayGroup heading="Options">
+          <MenuOverlayItem icon="settings" count={1280} hint={w.value} description={w.about} onSelect={() => {}}>
+            {w.option}
+          </MenuOverlayItem>
+          <MenuOverlayItem icon="members" shortcut="2" count={12} onSelect={() => {}}>
+            {w.option}
+          </MenuOverlayItem>
+          <MenuOverlayItem
+            leading={<Avatar name="Acme" size="sm" />}
+            current
+            hint={w.here}
+            description={w.role}
+            onSelect={() => {}}
+          >
+            {w.place}
+          </MenuOverlayItem>
+          <MenuOverlayItem leading={<Avatar name="Acme Labs" size="sm" />} count={3} onSelect={() => {}}>
+            {w.place}
+          </MenuOverlayItem>
+        </MenuOverlayGroup>
+      </MenuOverlay>,
+    );
+
+  test("a long name, values that leave the names room or go under them, in English", () => {
+    menu({
+      title: "The Acme Corporation Customer Success and Support Workspace for Every Region",
+      meta: "Walter · 12 people · 4 agents",
+      option: "An option whose name is also quite long indeed",
+      value: "A very long current value",
+      about: "A description that is long enough to wrap onto a second and even a third line in the menu",
+      place: "Acme Labs for the whole southern region and its partners",
+      here: "You're here",
+      role: "Owner",
+    });
+    const rows = [...body().getByRole("menu").querySelectorAll(".ac-mo__item")];
+    // The value shares the name's line, so it can go under the name; a row with no value and no key has none.
+    expect(rows.map((r) => r.querySelectorAll(".ac-menu__label > .ac-mo__line > .ac-menu__hint").length)).toEqual([
+      1, 1, 1, 0,
+    ]);
+  });
+
+  test("a German name of two long words and German values", () => {
+    const was = document.documentElement.lang;
+    document.documentElement.lang = "de";
+    try {
+      menu({
+        title: "Kundenservice Nordamerika",
+        meta: "Walter · 12 Personen · 4 Agenten",
+        option: "Eine Option, deren Name auch ziemlich lang ist",
+        value: "Ein sehr langer aktueller Wert, der immer weitergeht",
+        about: "Eine Beschreibung, die lang genug ist, um umzubrechen",
+        place: "Acme Labs für die ganze Südregion",
+        here: "Du bist hier",
+        role: "Inhaber",
+      });
+      expect(body().getByRole("heading", { name: "Kundenservice Nordamerika" })).toBeTruthy();
+      // Same elements as the English one: saved here, while the page says German.
+      (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+    } finally {
+      document.documentElement.lang = was;
+    }
   });
 });

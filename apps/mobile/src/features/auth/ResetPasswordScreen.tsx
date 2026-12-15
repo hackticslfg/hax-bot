@@ -1,15 +1,17 @@
+import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
 import { passwordState } from "@agenteschat/client/lib/text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { useSession } from "@/providers/session";
 import { Button, Locked, Text } from "@/ui";
 import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
 import { PasswordField } from "@/ui/auth/PasswordField";
 import { haptics } from "@/ui/haptics";
 import { landOn } from "@/ui/navigation";
-import { Quiet } from "./AuthFlow";
 import { refusalOf, refusalText } from "./human-check";
+import { Quiet } from "./sign-in-parts";
 
 /** Better Auth's refusals that mean the link itself no longer works: it expired or was used, or its account is gone. */
 const LINK_GONE = new Set(["INVALID_TOKEN", "USER_NOT_FOUND"]);
@@ -46,7 +48,8 @@ export function ResetPasswordScreen({ token }: { token: string | null }) {
       setState("done");
     } catch (e) {
       // Only a request that never got an answer is "no connection"; anything else reads as the generic failure.
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       haptics.warning();
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     } finally {
@@ -58,7 +61,11 @@ export function ResetPasswordScreen({ token }: { token: string | null }) {
   const leave = () => landOn(session.signedIn ? "/" : "/sign-in");
   if (state === "expired")
     return (
-      <AuthScaffold title={t("mobile.reset.expired")} subtitle={t("mobile.reset.expiredLead")} expression="closed">
+      <AuthScaffold
+        title={t("auth.reset.expired")}
+        subtitle={t("mobile.reset.expiredLead", { forgot: t("auth.forgotPassword") })}
+        expression="closed"
+      >
         <Button variant="primary" wide label={t("mobile.reset.toSignIn")} onPress={toSignIn} />
       </AuthScaffold>
     );

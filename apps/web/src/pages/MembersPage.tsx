@@ -20,24 +20,22 @@ import {
   Alert,
   Avatar,
   Button,
-  Card,
-  CardHeader,
   Chip,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   FilterBar,
   FilterChip,
-  FoldRow,
   GroupHeading,
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
   MenuSeparator,
   MenuSub,
+  MoreMenu,
   overLimit,
   PageHeader,
   PlanMeter,
@@ -55,8 +53,8 @@ import { MenuEntries } from "@/components/DesktopMenus";
 import { usePersonMenu } from "@/components/entity-menus";
 import { useFilterCopy } from "@/components/filters";
 import { useCopied } from "@/components/invite/copied";
-import { LocalOnlyInvites } from "@/components/invite/InviteLinkPanel";
 import { State, Who, whenWords } from "@/components/invite/InviteRows";
+import { LocalOnlyInvites } from "@/components/invite/LocalOnlyInvites";
 import { LoadingList } from "@/components/Loading";
 import { CreateAgentLink } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
@@ -64,6 +62,7 @@ import { ProfileTrigger } from "@/components/ProfileCard";
 import { MailLoss, mailTitle } from "@/components/roles/RolePeople";
 import { RoleChoices } from "@/components/roles/RolesPicker";
 import { RoleChip } from "@/components/roles/RolesSection";
+import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -142,22 +141,28 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
     const admin = gives || linksPassword || (!isMe && out !== undefined);
     return { m, isMe, gives, linksPassword, dm, out, admin };
   });
-  // Every row keeps the "⋯" place when any has one, so the times end on one edge.
-  const anyAdmin = rows.some((r) => r.admin);
 
   return (
     <div className={`${embedded ? "settings__section" : "page"} members-page`}>
-      <PageHeader
-        level={embedded ? 2 : 1}
-        title={t(settingsSectionNameKey(org, "members"))}
-        meta={t(modeKey(org, "members.subtitle"), {
-          count: people.length,
-          people: people.length,
-          agents: dir.agents.length,
-          org: org.name,
-        })}
-        actions={invites && <InviteActions />}
-      />
+      {embedded ? (
+        invites && (
+          <SettingsHeadActions>
+            <InviteActions />
+          </SettingsHeadActions>
+        )
+      ) : (
+        <PageHeader
+          level={1}
+          title={t(settingsSectionNameKey(org, "members"))}
+          meta={t(modeKey(org, "members.subtitle"), {
+            count: people.length,
+            people: people.length,
+            agents: dir.agents.length,
+            org: org.name,
+          })}
+          actions={invites && <InviteActions />}
+        />
+      )}
       {invites && <LocalOnlyInvites />}
 
       <div className="ac-groups">
@@ -207,46 +212,42 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     decorative
                   >
                     <Avatar
-                      size="md"
+                      size="sm"
                       name={m.name}
                       imageUrl={m.image}
                       presence={m.presence}
                       presenceLabel={t(`presence.${m.presence}`)}
                     />
                   </ProfileTrigger>
-                  <span className="list-col">
+                  <span className="members-person__head">
                     <ProfileTrigger
                       actor={{ type: "person", id: m.userId }}
                       label={t("profile.of", { name: m.name })}
-                      className="profile-trigger--name members-person__name ac-captop"
+                      className="profile-trigger--name members-person__name"
                     >
                       {m.name}
                       {isMe ? t("common.youSuffix") : ""}
                     </ProfileTrigger>
-                    <span className="small muted members-person__ids">
-                      {m.handle && <span>@{m.handle}</span>}
-                      <span>{m.email}</span>
-                    </span>
+                    {!ownRoles && (m.role === "owner" || held.length > 0 || m.outsideOf) && (
+                      <span className="members-roles">
+                        {m.outsideOf && (
+                          <>
+                            <Chip icon="globe">{t("members.outside.chip")}</Chip>
+                            <span className="small muted members-roles__of">{m.outsideOf}</span>
+                          </>
+                        )}
+                        {m.role === "owner" && (
+                          <Chip icon="audienceOwner" title={t("roles.ownerTitle")}>
+                            {t("roles.owner")}
+                          </Chip>
+                        )}
+                        {held.map((r) => (
+                          <RoleChip key={r.id} role={r} />
+                        ))}
+                      </span>
+                    )}
                   </span>
-                  {!ownRoles && (m.role === "owner" || held.length > 0 || m.outsideOf) && (
-                    <span className="members-roles">
-                      {m.outsideOf && (
-                        <>
-                          <Chip icon="globe">{t("members.outside.chip")}</Chip>
-                          <span className="small muted members-roles__of">{m.outsideOf}</span>
-                        </>
-                      )}
-                      {m.role === "owner" && (
-                        <Chip icon="audienceOwner" title={t("roles.ownerTitle")}>
-                          {t("roles.owner")}
-                        </Chip>
-                      )}
-                      {held.map((r) => (
-                        <RoleChip key={r.id} role={r} />
-                      ))}
-                    </span>
-                  )}
-                  <span className="members-person__seen ac-captail ac-captop">
+                  <span className="members-person__seen">
                     <span className="small muted">
                       {m.online
                         ? t("members.activeNow")
@@ -255,36 +256,11 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                           : t("members.joined", { when: formatShortDate(i18n.language, m.joinedAt) })}
                     </span>
                   </span>
-                  <span
-                    className={`members-person__menu ac-captail ac-captop${anyAdmin ? " members-person__menu--two" : ""}`}
-                  >
-                    {dm && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="message"
-                        className="members-person__dm"
-                        aria-label={t("profile.messageTo", { name: m.name })}
-                        title={t("profile.messageTo", { name: m.name })}
-                        onClick={dm.run}
-                      />
-                    )}
-                    {admin && (
-                      <Menu
-                        align="end"
-                        label={t("members.moreOf", { name: m.name })}
-                        trigger={
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            iconOnly
-                            icon="more"
-                            className="members-person__more"
-                            aria-label={t("members.moreOf", { name: m.name })}
-                          />
-                        }
-                      >
+                  <span className="members-person__menu">
+                    {(admin || dm) && (
+                      <MoreMenu label={t("members.moreOf", { name: m.name })} className="members-person__more">
+                        {dm && <MenuEntries entries={[dm]} />}
+                        {dm && admin && <MenuSeparator />}
                         {gives && (
                           <MenuSub icon="shield" label={t("rolesPage.rolesCta")}>
                             <RoleChoices
@@ -296,18 +272,18 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                           </MenuSub>
                         )}
                         {linksPassword && (
-                          <MenuItem
-                            icon="key"
-                            description={t("members.passwordLink.hint")}
-                            onSelect={() => setPasswordLinkFor({ userId: m.userId, name: m.name })}
-                          >
+                          <MenuItem icon="key" onSelect={() => setPasswordLinkFor({ userId: m.userId, name: m.name })}>
                             {t("members.passwordLink.item")}
                           </MenuItem>
                         )}
                         {out && (gives || linksPassword) && <MenuSeparator />}
                         {out && <MenuEntries entries={[out]} />}
-                      </Menu>
+                      </MoreMenu>
                     )}
+                  </span>
+                  <span className="small muted members-person__ids">
+                    {m.handle && <span>@{m.handle}</span>}
+                    <span>{m.email}</span>
                   </span>
                 </div>
               );
@@ -323,7 +299,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
             }}
             title={mail ? mailTitle(t, mail.lost) : ""}
             closeLabel={t("common.close")}
-            width={440}
+            size="sm"
           >
             <DialogBody>{mail && <MailLoss lost={mail.lost} />}</DialogBody>
             <DialogFooter bar>
@@ -360,11 +336,11 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
               const budget = shown.budget && a.budgetUsedPercent !== undefined;
               const attention = shown.plan && planAttention(shown.plan.usage, meterText);
               return (
-                <FoldRow
+                <Disclosure
                   key={a.id}
                   className="members-agent"
                   face={<AgentAvatar agentId={a.id} size="md" name={a.name} />}
-                  title={
+                  summary={
                     <>
                       <b>
                         {a.name}
@@ -410,7 +386,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </Link>
                     </Button>
                   </div>
-                </FoldRow>
+                </Disclosure>
               );
             })}
           </List>
@@ -452,7 +428,7 @@ function PasswordLinkDialog({
       title={t("members.passwordLink.title", { name: person?.name ?? "" })}
       description={t("members.passwordLink.lead")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogBody>
         {make.isError ? (
@@ -515,34 +491,23 @@ function Suggestions() {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(0);
   const inviters = invitersOf(people, orgRoles);
-  const names = namesText(t, inviters, 2);
   const waiting = mine.data ?? [];
+  // Where Invite people stands for someone who invites: the page's header. Its dialog says whoever invites approves;
+  // their names come in the toast once it is sent.
   return (
     <>
-      <Card aria-labelledby="suggest-title">
-        <CardHeader
-          id="suggest-title"
-          icon="person"
-          title={t("members.suggest.title", { org: org.name })}
-          subtitle={
-            inviters.length
-              ? t("members.suggest.lead", { count: inviters.length, names })
-              : t("members.suggest.leadNoNames")
-          }
-        />
-        <div className="ac-acts">
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => {
-              setN((x) => x + 1);
-              setOpen(true);
-            }}
-          >
-            {t("members.suggest.button")}
-          </Button>
-        </div>
-      </Card>
+      <SettingsHeadActions>
+        <Button
+          variant="primary"
+          icon="plus"
+          onClick={() => {
+            setN((x) => x + 1);
+            setOpen(true);
+          }}
+        >
+          {t("members.suggest.button")}
+        </Button>
+      </SettingsHeadActions>
       {waiting.length > 0 && (
         <section aria-labelledby="sec-mine" className="section section--tight">
           <GroupHeading id="sec-mine" title={t("members.suggest.mine")} />
@@ -629,7 +594,7 @@ function SuggestDialog({ open, onClose, inviters }: { open: boolean; onClose: ()
       title={t("members.suggest.dialogTitle", { org: org.name })}
       description={emails ? t("members.suggest.dialogText") : t("members.suggest.dialogTextNoEmail")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={suggest.isPending}>
         <DialogBody>

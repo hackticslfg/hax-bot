@@ -1,8 +1,8 @@
 # 0137. The team's right hand
 
-- Status: Accepted; §6 and §7 amended 2026-11-06 by ADR 0079 §7 (built: engine, server, the shared client, the web and the phone app); amended 2026-11-03 (§5, a person alone with the team; §4 and §6 written as decided); amended 2026-11-04 (§8, agents act on agentes.chat through their tools, never by signing in to it); amended 2026-11-04 (§4, it starts everything a person does in the app, as cards); amended 2026-11-04 (§1, §4 and §7: it thinks with a person's plan through Claude Code or OpenCode, locked down and checked before each turn; then through Codex and Cursor too, the owner accepting their residual risk); amended 2026-11-04 (§4: through Grok Build too, checked on its `init` like Claude Code, ADR 0142); amended 2026-11-04 (§4: through the Antigravity CLI too, as an agent with no tool of its own, checked on its `init` and every step, ADR 0143); amended 2026-11-04 (§9, "Semana da equipe": a weekly card in each admin's DM, from stored data); amended 2026-11-04 (§10: the team set up from three questions, one team card, team templates); amended 2026-11-04 (§4: the team map's drag posts its settings card, ADR 0148); amended 2026-11-05 (§11, each person's own AI); amended 2026-11-06 (§12, it reads the Drive and the wiki for the person); amended 2026-11-06 (§13, the one you talk to: it sees the team and hands work on); amended 2026-11-11 (§4: a teammate's skills on its settings card); amended 2026-11-12 (§4: every agent asks for its own settings on the same card, always a click); amended 2026-11-12 (§4, §12, §13: it has a normal agent's tools); amended 2026-11-12 (§1, §4, §13: a computer of its own, a seat per person, ADR 0175); amended 2026-11-12 (§11: a routine or widget a person set up thinks with that person's AI); amended 2026-11-23 (§2, §5: the router may pick it in a channel); §5 amended 2026-11-23 by ADR 0095 (in a channel with a responsible agent, that agent takes the pick for a person alone with the agents)
+- Status: Accepted; §6 and §7 amended 2026-11-06 by ADR 0079 §7 (built: engine, server, the shared client, the web and the phone app); amended 2026-11-03 (§5, a person alone with the team; §4 and §6 written as decided); amended 2026-11-04 (§8, agents act on agentes.chat through their tools, never by signing in to it); amended 2026-11-04 (§4, it starts everything a person does in the app, as cards); amended 2026-11-04 (§1, §4 and §7: it thinks with a person's plan through Claude Code or OpenCode, locked down and checked before each turn; then through Codex and Cursor too, the owner accepting their residual risk); amended 2026-11-04 (§4: through Grok Build too, checked on its `init` like Claude Code, ADR 0142); amended 2026-11-04 (§4: through the Antigravity CLI too, as an agent with no tool of its own, checked on its `init` and every step, ADR 0143); amended 2026-11-04 (§9, "Semana da equipe": a weekly card in each admin's DM, from stored data); amended 2026-11-04 (§10: the team set up from three questions, one team card, team templates); amended 2026-11-04 (§4: the team map's drag posts its settings card, ADR 0148); amended 2026-11-05 (§11, each person's own AI); amended 2026-11-06 (§12, it reads the Drive and the wiki for the person); amended 2026-11-06 (§13, the one you talk to: it sees the team and hands work on); amended 2026-11-11 (§4: a teammate's skills on its settings card); amended 2026-11-12 (§4: every agent asks for its own settings on the same card, always a click); amended 2026-11-12 (§4, §12, §13: it has a normal agent's tools); amended 2026-11-12 (§1, §4, §13: a computer of its own, a seat per person, ADR 0175); amended 2026-11-12 (§11: a routine or widget a person set up thinks with that person's AI); amended 2026-11-23 (§2, §5: the router may pick it in a channel); amended 2026-12-02 (§4, §13: its "Computador" row picks where each person's own place is, as any agent's, ADR 0175); §5 amended 2026-11-23 by ADR 0095 (in a channel with a responsible agent, that agent takes the pick for a person alone with the agents)
 - Date: 2026-11-03
-- Supersedes: ADR 0093 (the team's coordinator)
+- Supersedes: the team's coordinator (a switch that made one agent take what the router gave nobody)
 - Amends: ADR 0081 (one-click Criar and Criar e testar on the right hand's cards), ADR 0092 §5 (a teammate's settings, on the right hand's card)
 - Extends: ADR 0053 (who is behind a run), ADR 0061 and 0129 (action cards applied as whoever clicks), ADR 0085 (an agent's audience by roles), ADR 0074 (the router)
 - Code: db `packages/db/src/schema/agents.ts` (`agents.builtin`, index `agents_one_right_hand`, migration `right_hand`), `schema/context.ts` (`proposal_target` `agent_settings`, `context_proposals.settings`, `requested_by_user_id`, `asked_at`, migration `right_hand_settings`); engine `right-hand.ts` (`ensureRightHand`, `ensureRightHands`, `followOwner`, `RIGHT_HAND_GRANTS`, `RIGHT_HAND_EDITABLE`, `refuseRightHand`, `rightHandReaches`), `right-hand-prompt.ts` (`rightHandPrompt`), `settings-proposals.ts` (`SETTING_GROUP`, `settingLines`, `applySettings`, `revertSettings`), `context/proposals.ts` (`askProposal`), `agent-proposals.ts` (`askAgentProposal`, `first_task`, superseded cards), `setup-tools.ts` (`propose_settings_change`, `request_settings_change`, `offer_approvals`, `propose_member_changes`, `offer_open_page`, `APP_PAGES`, the card cap), `card-via.ts` (`cardVia`), `skills.ts` (`importSkillFromUrl`, `importPickedSkills` with `forAgentId`), `agents.ts` (`unarchiveAgent`), `router.ts`, `organizations.ts`, `exports.ts`; on a plan (2026-11-04): db `agents.plan_for_others` (migration `right_hand_plans`), engine `right-hand.ts` (`thinkingAgent`, `scrubRightHandReply`, `rightHandPlanRefusal`, `rightHandNoAiReason`, `RIGHT_HAND_TURN`), `brains/select.ts` (`resolveBrain`, `mayFallBack`), `brains/claude-code.ts`, `brain-settings.ts` (`settingsAgent`), `ai-status.ts`, `no-ai.ts`, `executor.ts` (`brainUnavailable`), `machines.ts` (`machineAgents`), adapters `LOCKED_BRAIN_PROTOCOL`, runner `brain.ts` (`brainProfileLaunch("chat")`, `ClaudeProcess.lock`), `mcp.ts` (`CHAT_DENIED_TOOLS`, `chatToolsBreach`), `brain-opencode.ts` (`OPENCODE_CHAT_PERMISSION`, `opencodeToolsBreach`), `brain-codex.ts` (`CODEX_CHAT_OFF`, `CODEX_CHAT_CONFIG`, `codexChatBreach`, `chatFolder`), `brain-cursor.ts` (`CURSOR_CHAT_PERMISSIONS`, `cursorChatBreach`), `handlers.ts`, engine `tool-detail.ts` (`scrubSignIns`), `right-hand-prompt.ts` ("# Your tools"), engine `brains/codex.ts` (the chat gate), `email.ts` (`queuePlanOpenedEmail`), client `lib/no-ai.ts` (`planLine`); each person's own AI (2026-11-05): db `right_hand_brains` (migration `right_hand_brains`), engine `right-hand.ts` (`personalBrain`, `withPersonalBrain`, `rightHandPerson`), `brain-settings.ts` (`BrainScope`, `personalView`, `setPersonalBrain`), `machines.ts` (`machineAgents`, `accounts`), runner `keepAccount`, client `lib/right-hand.ts` (`rightHandFallback`); server `routes/app/agents.ts`, `routes/app/memory.ts` (`POST …/proposals/{id}/ask`, `POST …/agent-proposals/{messageId}/ask`); client `api/context.ts` (`CardVia`), `lib/app-pages.ts`, `lib/action-cards.ts` (`memberRowDone`), `lib/right-hand.ts` (`isRightHand`, `rightHandOf`, `RIGHT_HAND_DEFAULT`, `finishOnboarding`, `createWorkspace`, `introCards`), `lib/proposals.ts` (`settingLineText`, `decidersOf`, `onlyKey`, `sentToText`); web `components/RightHandCards.tsx`, `RightHandIntro.tsx`, `RightHandSettings.tsx`, `Sidebar.tsx`, `pages/OnboardingPage.tsx`; phone `features/right-hand/*`, `features/chats/logic.ts` (`rightHandPin`), `features/onboarding/OnboardingFlow.tsx`
@@ -11,7 +11,7 @@
 
 People asked for a way to build and run the team by talking: "I need someone to answer customers by email", "put this agent on a better model", "what isn't set up yet?". Everything that does it already existed as screens and as cards agents may post (ADR 0061, 0081, 0092, 0129), but no agent was there to start them, and every agent's cards went through a review screen first.
 
-ADR 0093 tried a narrower fix: a switch that made one agent take the messages the router gave to nobody. It answered one complaint (a person alone with a new team got no answer to "bom dia!") with hidden routing nobody could see on a screen.
+The team's coordinator tried a narrower fix: a switch that made one agent take the messages the router gave to nobody. It answered one complaint (a person alone with a new team got no answer to "bom dia!") with hidden routing nobody could see on a screen.
 
 ## Decision
 
@@ -19,7 +19,7 @@ ADR 0093 tried a narrower fix: a switch that made one agent take the messages th
 
 - It is an ordinary `agents` row marked `builtin = 'right_hand'`, with a unique partial index on `org_id`. DMs, runs, budget, the Model Gateway's accounting, cards, the profile and the phone work as for any agent. Jev stays the router and judge behind the scenes; Ada stays a ready-made agent.
 - It is made with the workspace (`ensureRightHand` in `createOrganization`) and, for workspaces made before, by a backfill that runs off the boot path (`ensureRightHands`), so every workspace has it on the next load. No announcement is posted.
-- Its name is **Lodi**, the same in every language, with the teal look, happy eyes and the headset. Admins may rename it and change its look. Its label stays fixed: "seu braço direito" (en "your right hand", localized as each language says it).
+- Its name is **Lodi**, the same in every language. Its look is the product icon's agent, the icon's blue (`sky`) and the logo's eyes (`round`), wearing the headset, so a person who sees the app's icon and its avatar reads them as one character. The headset stays because without it the look is the one of an agent made from scratch or with no look of its own. Amended 2026-12-07: it was teal with happy eyes before, and a workspace's own that still had that look moved to the new one (migration `lodi_brand_look`), while a look a person chose stays. Admins may rename it and change its look. Its label stays fixed: "seu braço direito" (en "your right hand", localized as each language says it).
 - It can't be archived or deleted (403 `agent.right_hand_permanent`). Only its name, handle, AI and model, budget, look and audience change (`RIGHT_HAND_EDITABLE`), and it is on no computer (`agents.machine_id` stays null: no computer tools, no desktop, no terminal as it). An import never makes one: the export carries it marked, and what it brings lands on the importing workspace's own (ADR 0055 addendum 2026-11-28), and out of the team counts and the invitation page.
 - Amended 2026-11-04: its AI settings are any agent's: an API key of any provider (the model brain, as before) or a person's plan through any CLI the runner locks down for it: Claude's plan or a coding plan's key through Claude Code, OpenCode's, ChatGPT's through Codex and Cursor's (§4). On a plan it stores that brain and that plan's account (`brain_account_id`, never a computer's own sign-in), and its turns run as that CLI on the computer where the account is signed in (`thinkingAgent`: the Cloud workspace's always-on computer, or on a self-hosted server a computer someone connected). That computer lists it in its `agents` frame while it thinks there, so a computer where each agent is its own OS user lends it the sign-in; nothing else puts it on that computer, and every save of its AI sends the frames again, so the computer of a plan it left stops lending it even when the person saving never connected that computer. Only the account's owner gives their plan to it (`account.not_owner` otherwise); anyone who sets its AI may take it back to a key.
 - **Codex and Cursor, an accepted risk** (the owner's decision, 2026-11-04). They were refused first (403 `brain.right_hand_plan`, now gone) for reasons checked on their CLIs, and those reasons still hold: neither says which tools a turn gets before it can use one (Codex 0.165's `exec --json` and app-server list none, and `codex debug prompt-input` with every feature that can be off still shows `exec` (a JavaScript sandbox with `apply_patch` and MCP resources in it), `wait`, `request_user_input` and the collaboration tools; Cursor's stream-json `init` documents no tool list), and both read their own sign-in from the account's folder, so a command of theirs could read that sign-in and print it. The owner accepted that: the people who could try it are the workspace's own, and with no malicious insider it doesn't happen. What is done instead is every mitigation the CLIs allow (§4): their tools switched off or denied as far as each documents, an instruction in its prompt, a kill at the first tool call that isn't our bridge's, and a scrub of every reply for sign-ins and keys. **The residual risk, plainly:** a determined insider could still get one command run (or one file read) before the runner sees its event and kills the process, and what that command does (send the sign-in out over the network, for one) is done by then; the scrub only keeps it out of the reply.
@@ -65,9 +65,9 @@ Anything a person can do in the app, started as a card applied as whoever clicks
 
 ### 5. The coordinator goes
 
-ADR 0093 is superseded. The switch, its chips and lines, the delete warning, `setCoordinator`, the first-agent claim, the `rule:coordinator` tier, its prompt line, the `agent.coordinator` event and their strings in all 14 languages are gone from the engine, the web and the phone. In its place, one router change (R2 in the design): in R5, a person alone in a channel with two or more agents gets the top-scored candidate when the message needs an agent (the existing need gate). When no step can read a message, the rules are reply, only agent, follow-up, else nobody.
+The coordinator is superseded. The switch, its chips and lines, the delete warning, `setCoordinator`, the first-agent claim, the `rule:coordinator` tier, its prompt line, the `agent.coordinator` event and their strings in all 14 languages are gone from the engine, the web and the phone. In its place, one router change (R2 in the design): in R5, a person alone in a channel with two or more agents gets the top-scored candidate when the message needs an agent (the existing need gate). When no step can read a message, the rules are reply, only agent, follow-up, else nobody.
 
-Amended 2026-11-03: the first version let a greeting or small talk under the need gate ("bom dia!") wake nobody when the person was alone with two or more agents, which brought back the silence ADR 0093 had fixed. Now, when the router would wake nobody for a person's message and no other person is a member of the channel, the best placed agent answers it (the step's tie-break, else the top score, then whoever spoke here last), in a run it may pass on. It is stored as its own rule (`rule:alone`, reason `alone; best; …`); the receipt shows no line for it (a reason line adds nothing for a person alone with the team, so `alone` stays internal data). It counts in the default rule's cap (`DEFAULT_PICKS_PER_HOUR` a channel), so it can't loop. Never for an agent's message, a message already answered, a message for a person, a reply in another person's thread, a thanks, an ok or affection the step heard as social (an agent's reaction answers it), or a few words right after an agent answered this person's own message ("valeu" closes that exchange). It uses only the step's scores and social choice, with no word list, so it holds in every language. When no step can read the message, nothing changes.
+Amended 2026-11-03: the first version let a greeting or small talk under the need gate ("bom dia!") wake nobody when the person was alone with two or more agents, which brought back the silence the coordinator had fixed. Now, when the router would wake nobody for a person's message and no other person is a member of the channel, the best placed agent answers it (the step's tie-break, else the top score, then whoever spoke here last), in a run it may pass on. It is stored as its own rule (`rule:alone`, reason `alone; best; …`); the receipt shows no line for it (a reason line adds nothing for a person alone with the team, so `alone` stays internal data). It counts in the default rule's cap (`DEFAULT_PICKS_PER_HOUR` a channel), so it can't loop. Never for an agent's message, a message already answered, a message for a person, a reply in another person's thread, a thanks, an ok or affection the step heard as social (an agent's reaction answers it), or a few words right after an agent answered this person's own message ("valeu" closes that exchange). It uses only the step's scores and social choice, with no word list, so it holds in every language. When no step can read the message, nothing changes.
 
 ### 6. Onboarding
 
@@ -181,7 +181,7 @@ A beginner found the app clear but got stuck deciding how many agents to make, w
 1. **The start card asks first.** With an AI and no agent yet, it reads "O que a Acme faz? Com isso eu monto um time pronto, e você só confere." with the business types to tap (agência, loja online, clínica ou consultório, software e apps, atendimento ao cliente, escritório de serviços, outra coisa) or a sentence typed. Each tap is the person's own message in the DM ("outra coisa" puts the cursor in the composer); answered, the card reads "respondida" with the pick checked. The ready-made agents, an import, the form and the team templates move to its footer ("Já sabe o que quer?"). It is still drawn by the app, costs nothing and stores nothing.
 2. **Two more questions, as answers to tap** (`offer_answers`, the right hand's only): its message with the question, then chips (`meta.replyChips`: the answers, one or several with "Enviar N", "Pergunta N de 3"). Each tap is a normal message of the person's, typing works all along, and once a message of theirs comes after it the chips show what was picked and take no tap. One a turn. Its prompt runs the interview while the team is empty, in its DM (`TEAM_INTERVIEW`): what takes the most time (several), who else works there, then the team.
 3. **One team card** (`propose_team`, the right hand's only, `meta.actionCard.kind = team_proposal`): up to 6 agents, each with its face, name, role, one line, the channel it lives in (an existing one by name, or a new one, marked "novo"), up to 3 routines (schedules read when proposed, as `propose_agent`'s), a first task; up to 4 skills for the team's own agents; a line on what waits for approval; the people named in question 3; and the right hand's weekly check (Fridays at 17h in the person's time zone, in their DM with it, concept C's routine). A newer team card in the conversation puts the open one away (`superseded`).
-4. **"Criar o time"** (`POST …/team-proposals/{id}/create`, `create_agents`) makes it all as whoever clicks, through the app's own calls (`createChannel`, `createAgent` with the card as `via`, `addChannelMember`, `createRoutine`, a skill as Settings › Skills writes one), in one transaction: a step that fails creates nothing, and the card stays open with that step and its reason ("Tentar de novo"; the reason keeps the error's status and code so the app says it in its language, and a server error keeps no driver text). An existing public channel the clicker isn't in is joined first, since an agent joins only channels its owner is in; a private channel they aren't in, or one archived by someone else, can't be named (a template takes `financeiro-2` there). Skills are an admin's (`manage_agents`) and the weekly check is for who may manage the right hand's routines: without that right they are left out and the receipt names them, the rest is made. Each agent's AI comes after, as for one proposal (an account of the clicker's that thinks for no agent, else the workspace's model; an agent with nothing to think with opens Connect AI). "Ajustar" edits one agent's draft on the card (name, role, line, channel, instructions, first task) before the click (`PATCH …/agents/{handle}`), in a dialog on the web and a sheet on the phone, so the team still comes in one click. "Ver como mapa" shows the same team read only: the people, a column per channel with its agents and routines, the right hand as the weekly reviewer. Descartar closes it (whoever it was for, or who creates agents).
+4. **"Criar o time"** (`POST …/team-proposals/{id}/create`, `create_agents`) makes it all as whoever clicks, through the app's own calls (`createChannel`, `createAgent` with the card as `via`, `addChannelMember`, `createRoutine`, a skill as Settings › Skills writes one), in one transaction: a step that fails creates nothing, and the card stays open with that step and its reason ("Tentar de novo"; the reason keeps the error's status and code so the app says it in its language, and a server error keeps no driver text). An existing public channel the clicker isn't in is joined first, since an agent joins only channels its owner is in; a private channel they aren't in, or one archived by someone else, can't be named (a template takes `financeiro-2` there). Skills are an admin's (`manage_agents`) and the weekly check is for who may manage the right hand's routines: without that right they are left out and the receipt names them, the rest is made. Each agent's AI comes after, as for one proposal (as in ADR 0081 §2, for the clicker: an account taken by the agent before has room for the next only when shared; an agent with nothing to think with opens Connect AI). "Ajustar" edits one agent's draft on the card (name, role, line, channel, instructions, first task) before the click (`PATCH …/agents/{handle}`), in a dialog on the web and a sheet on the phone, so the team still comes in one click. "Ver como mapa" shows the same team read only: the people, a column per channel with its agents and routines, the right hand as the weekly reviewer. Descartar closes it (whoever it was for, or who creates agents).
 5. **After the click** the card is a one-line receipt with Desfazer (a day, by whoever created it or an admin: its routines and skills go, its agents and the channels it created are archived), then a "Primeira tarefa" card for whoever created it: a row per agent whose "Abrir com a tarefa" opens its DM with the task typed and not sent, and "Convidar …" for the people named (the invite dialog, with any address given). The right hand hears what was made in a notice and says it in one line.
 6. **Team templates** ("Ver modelos de time", on the start card's footer): six business types (agência de marketing, loja online, clínica ou consultório, software e apps, atendimento e suporte, escritório de serviços), each a team of the same few agents, kept in code (`team-templates.ts`) with their words in `@agenteschat/i18n` (`teamTemplates.*`, every language; a channel name that isn't a valid name in a language takes its English one). The gallery previews each as its card would propose it (`GET …/team-templates`); "Usar este modelo" (`POST …/team-templates/{id}/use`) posts it as the right hand's team card in the person's DM with it, with no model call, then its first question to fit it (1 of 2), whose answer starts its turn: it asks the second and proposes the team again.
 7. **The phone** draws the same: the start card's chips, the chips under a question, the team card as stacked rows with the same buttons (Ajustar opens a sheet), the receipt and first tasks, and the templates and the map as sheets.
@@ -566,7 +566,7 @@ seat (a stored id the computer takes for an agent's), with its own Linux user, h
 
 - **The plan it picks by itself.** `servingPlans` ranks the plans that may think for a person: on the workspace's own computer first (`workspaceHomeId`; in Cloud the always-on one), then on a computer online now, then their own, then the most room. `servingPlanFor` takes the first, for a person and now also for work nobody is behind (only plans that serve everyone), and also when the workspace's brain is a plan with no account. A plan signed in on Cloud's computer therefore thinks for the right hand without anyone choosing it.
 - **The stand-in.** When its plan can't think now, `rightHandStandIn` (`right-hand.ts`) is the one place the order lives: another plan that serves the person on a computer online now (checked through the live status), else the workspace's API key (`modelReady`, the check the AI status uses). `agentAiState` returns `ready` with `standIn`, so the DM shows it available and routines run. `resolveBrain` returns the stand-in's plan (`BrainPlan.standIn`). Mid-turn (its computer dropped, its CLI failed) the executor hands the turn to the key as any agent's fallback does. Its CLI stopped for tools of its own (`tools_not_locked`) and a turn whose tools already ran there are never handed over.
-- **One line, never silent.** A run that thought through a stand-in posts one quiet line under its reply, at most once per conversation every 6 hours (`postStandInLine`, `bodyCode: right_hand_stand_in`): "Answered with Acme OpenAI: Claude Max needs a computer.", with "Change", which opens its settings. The reply carries no fallback note of its own.
+- **One line, never silent.** A run that thought through a stand-in posts one quiet line under its reply, at most once per conversation every 6 hours (`postStandInLine`, `bodyCode: right_hand_stand_in`): "Answered with Acme OpenAI: Claude Max needs a computer.", with "Change", which opens its settings. The reply carries no fallback note of its own. Amended 2026-12-11: another plan of the same maker answering is the usual failover, at no extra cost, and posts no line. A line stays only when the workspace's API key (billed by use) or another maker's plan answered (`viaKind` `key` or `plan` in `meta.noAi.standIn`), in plain words ("The Claude Max account reached its limit, so I answered with the workspace's API key (billed by use).") with "See accounts", the workspace's AI accounts.
 - **Nothing at all.** With no other plan online and no key, the run fails `no_ai` with its card as before. Its way out is the workspace's: on a billing hold the plan (`plan_hold`), otherwise Connect. There is no button of the right hand's own to give it a computer.
 - **What can't think, shown.** The dialog that picks its AI lists, dimmed under the others, the plans it can't think with now, each with why: a computer's own sign-in, and an account on a computer that is away. On self-host, who may connect computers also gets "Connect a computer".
 
@@ -629,3 +629,138 @@ it is the best fit.
 
 This replaces "the router never picks it" in §2 and in the 2026-11-12 amendment. Its channel runs work in the shared
 seat (ADR 0175) and think with the AI of the person behind the message, as a mention's do.
+
+## Amendment (2026-12-02): Lodi is masculine in languages with grammatical gender
+
+### Context
+
+Like every agent, the right hand stores no gender: the copy picks it from the name (`isFeminineName` in
+`@agenteschat/i18n/format`), and "Lodi" reads as masculine. Its own replies had no such hint, so in Portuguese a model
+could write about itself as "a Lodi" or "pronta" while the app around it says "o Lodi".
+
+### Decision
+
+- Lodi is masculine: "o Lodi", "do Lodi", "pelo Lodi", "ele" in Portuguese, and the same agreement in the other
+  gendered languages. A workspace that renames it gets the gender of the new name, as any agent does.
+- Its prompt states that gender (`genderLine` in `packages/engine/src/format.ts`, from the same `isFeminineName` the
+  apps use), also when it answers another agent. Other agents' prompts leave it out: every run would pay for the words.
+- The email that waits on a plan reads an agent's gender through that same function instead of a copy of it.
+
+### Consequences
+
+`packages/i18n/test/lodi-gender.test.ts` fails when "Lodi" reads as feminine or when a Portuguese file (apps, help,
+legal, emails, push) writes "a/da/na/pela Lodi".
+
+## Amendment (2026-12-02): its "Computador" row picks where it works (§4, §13)
+
+The 2026-11-18 amendment kept its computer unchosen. Now, like any agent's, its "Computador" row picks where the
+viewer's own place is: the workspace's computer or a computer the viewer connected (ADR 0175, amendment of
+2026-12-02), on the web and the phone. The choice is each person's own and only for what they ask in their own DM.
+Its channels, routines and every other run keep the shared place on the workspace's computer. Where workspaces have a
+computer of their own and agents never live on a brought one (Cloud), the row has no choice, as for any agent there.
+
+## Amendment (2026-12-02): its instructions are any agent's, and its block holds in every run (§1, §3)
+
+### Context
+
+People who wanted the right hand to work a certain way had nowhere to say it: its instructions were the product's,
+its page had no Instruções tab, and an admin's change was refused. Its own block also loaded only when a person was
+behind the run (who typed, or whose DM it answered): a run another agent's message started, in a channel or an agents'
+room, read the generic agent block with no instructions. The owner decided it should differ from other agents only
+where it must.
+
+### Decision
+
+- **One plain text of instructions, as any agent's.** `instructions` joins `RIGHT_HAND_EDITABLE`. Whoever may edit it
+  writes them, by the same rule as its other settings (who manages agents; its owner, the workspace's owner), with the
+  same size cap and audit as any agent. The web page gets the agents' own Instruções tab; on the phone its profile has
+  an "O que o <nome> faz" row for who may change them, opening the same Editar screen and field other agents use.
+  `propose_instruction_change` on itself (`my_instructions`) now applies like any agent's.
+- **The product's prompt stays underneath and wins, invisibly.** The run reads its own block first, then
+  `# Your instructions` as any agent does. Nothing on screen shows layers, a product block or precedence. What it may
+  do is still decided in code (cards applied by whoever clicks, scopes, approvals), never by the text.
+- **Its block loads in every run.** The run is for: who wrote; else the person behind it (`rightHandPerson`: in a
+  person's own DM, that person; another agent's request; a routine); else nobody. With nobody, the block says so and
+  holds no one's permissions, view or setup nudges: a stand-in (say, its owner) would show an admin's view of the
+  team where others read it and frame another agent's text as a person's request, while its tools act for no one
+  (`personBehindCall`). What only a
+  person's own DM may hold (budgets, connected apps, its own features' blocks) stays in that DM: `inDm` now also needs
+  that person to be its only reader. In an agents' room its block leaves "Where you are" to the room's own line.
+- Its role, owner, built-in powers and permanence stay the product's, as does having no "Quem pode editar" list.
+
+### Consequences
+
+This replaces "its instructions are the product's" in §1, §3 and the 2026-11-12 amendment. A chat rule a person gives
+it still holds only by its giver (ADR 0120) and never opens a card another person must decide. Other agents still
+can't report to it (ADR 0148): `ask_agent` and `tell_agent` reach it, and those runs now read its block and
+instructions.
+
+## Addendum (2026-12-02): a webhook's run reads for nobody (§13)
+
+A routine's run reads for its creator only where they alone read what it says (`readByCreatorAlone`). That no longer holds when a plain webhook's calls feed the run (`fedByWebhook`, ADR 0106): anyone holding the address wrote its text, so `rightHandReader` returns null even when it reports in the creator's own DM.
+
+- **What follows.** No personal mailbox (`personalUseCheck`), no personal Vault item (`vaultPersonOfRun`), and `search_context` keeps the reach of a run nobody is behind. The creator's person-scoped memory isn't retrieved for it and their rules aren't applied (`ruleReaderOf`). Its prompt is the block of a run nobody is behind, not one built for the creator. The web asks first unless it never asks (ADR 0144 addendum of this date).
+- **What stays.** It still posts only where its creator can, and approvals still go to them. Scheduled, manual, email and connector routines read for their creator as before.
+
+## Addendum (2026-12-02): product answers come from the help pages (§3)
+
+Every agent, the right hand included, answers questions about agentes.chat itself from the help pages the server already
+ships (`@agenteschat/i18n/help`), not from facts copied into prompts.
+
+- **`product_help`** (`packages/engine/src/product-help.ts`, `context:read`, read-only): a word match over the pages in
+  the language of the person behind the run, with English beside it. Rarer words weigh more, a heading's twice. It
+  returns the best three sections at most, each with its public docs link. No network, no database. A miss lists the
+  pages and says not to guess. Only the pages of the server's edition (`HELP_PAGES`): a Cloud agent never
+  answers from the self-host install, a self-hosted one never from the Cloud's managed computer.
+- **One line in "What you can do"** for every run that has the tool: answer from it and link the page (or open the
+  screen with `offer_open_page` when the run has it), say you're not sure rather than guess, and a computer, a server or
+  a VPS is connected under Settings › Devices.
+- **`AI_PLAN_ANSWER` is a pointer now.** It keeps the vetted stance on a provider's terms. Which AIs, when one sign-in
+  thinks for several agents and how to switch come from the `ai-plans` page. Its old line "one sign-in thinks for every
+  agent" was false for Cursor, Devin and OpenCode where each agent is its own OS user.
+- The right hand's own lines point at Settings › Devices, where computers moved.
+
+## Addendum (2026-12-04): every agent knows the app it works in
+
+The help pages answered product questions only for an agent that held `context:read`, and nothing told an agent what
+agentes.chat is beyond one line. An agent asked "where do I change this?" without the scope, or before it thought of the
+tool, answered from memory.
+
+- **`product_help` needs no scope**, like `web_search`: the pages are public, so every agent on every brain (API models,
+  the computer brains through the engine's MCP bridge, the right hand, routines) has it. A person can still take it away
+  (`deny:product_help`). A run an integration app's message started reads them unasked too, like the web (ADR 0252):
+  they hold nothing of the workspace and fetch nothing.
+- **A short map in the workspace block** (`PRODUCT_TOUR` in `context.ts`, in the cached prefix, about 260 characters): where
+  people reach agents, what the sidebar opens and what Settings holds. Details stay in the pages.
+- **A new page, `overview` ("agentes.chat at a glance")**, in all 14 languages: what agentes.chat is, every sidebar
+  tool and every Settings section with the app's own words for them in that language, agents' pages, and the usual
+  tasks. Its labels come from the app's strings, so the drift test on Settings paths covers it.
+
+## Amendment (2026-12-07): its settings change when the person says so (§4)
+
+"Every agent asks for its own settings, always with a click" (2026-11-12) and the team map's drag as a reviewed card
+(2026-11-04) no longer hold: what a person who may make it asks for is made at once with Undo, an agent's own settings
+included (ADR 0092, amendment of 2026-12-07). Deleting an agent always takes a click.
+
+## Amendment (2026-12-12) · Personal model picker in the DM header (§11)
+
+On web and desktop, the right hand's DM header shows the current model and opens the same personal choice as
+"Sua IA" in its settings. This replaces "Como pensa" in the DM's Details panel. The choice still applies only to
+the person making it. On the phone, the picker stays in the right hand's profile.
+
+## Amendment (2026-12-12): a guard's stop is one turn, and whose Lodi answered (§4, §11)
+
+- Grok's `use_tool` is read by its name key alone (`tool_name`, `tool` or `name`). It is ours as
+  `agenteschat_agentes__…` (also with `mcp__` before it), or as a bare name that is none of Grok's built-ins or
+  meta-tools: the `init` check already proved our bridge the only MCP server. A bare `use_tool` is our directory's only
+  when the tool it runs passes the same check. Another server's name or `server`, a name in any other spelling, no
+  name, a built-in or `server_tool_use` still stops the turn, and the stop's reason (the name only) stays in the run's
+  error step. `find_tools` gives the exact call (`{"tool", "arguments"}`).
+- `plan_tools` is one turn, not the plan: its way out is "Tentar de novo", never an API key. The turn starts over only
+  if it did nothing that could happen twice: no message, no approval, no tool call but a look-up of our own
+  (`find_tools`, `web_fetch`, `read_…`, `list_…`, `search_…`). Otherwise it is "ask again". A consultation that ended
+  this way says that cause, not "no AI".
+- When another agent asks the right hand, its conversation says whom it worked for and whose AI it took (the
+  `thoughtWith` step), with names the viewer already sees.
+- Its profile says how it works in four lines: acts as you, your chat and memory stay yours, thinks with your AI or
+  the workspace's (left out where an AI picker already says it), acts for whoever asked in channels. Apps and databases an admin gave it work for everyone (behind an ⓘ).

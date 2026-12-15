@@ -2,6 +2,7 @@ import { type ReactNode, useRef } from "react";
 import { cx } from "../cx";
 import { useScrollSides } from "../hooks/useScrollSides";
 import { Icon } from "../icons/Icon";
+import { scrollMotion } from "../motion";
 
 export interface CarouselProps {
   /** Names the row for screen readers ("Olhos"). */
@@ -23,7 +24,7 @@ export function Carousel({ label, previousLabel, nextLabel, children, className 
   const more = useScrollSides(track);
   const go = (direction: 1 | -1) => {
     const el = track.current;
-    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
+    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: scrollMotion() });
   };
   return (
     <div className={cx("ac-carousel", className)} data-more={more}>

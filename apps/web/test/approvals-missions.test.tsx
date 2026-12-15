@@ -179,10 +179,13 @@ describe("A request's details: what it will publish", () => {
       title: "GitHub: add_issue_comment",
       detail: "add_issue_comment · acme/loja · issue 45",
       connector: "github",
-      params: { owner: "acme", repo: "loja", issue_number: 45, body: long },
+      params: { owner: "acme", repo: "loja", issue_number: 45, body: long, options: { body: "" } },
     });
     const pane = await details(state);
     expect(pane.textContent).toContain("O que vai ser publicado");
+    // Every other value under it, one sent empty too.
+    const rows = [...pane.querySelectorAll(".ap-exact__rows > div")].map((d) => d.textContent);
+    expect(rows).toEqual(["Owneracme", "Repoloja", "Issue number45", "Options › Body(vazio)"]);
     const text = pane.querySelector(".ap-review__text") as HTMLElement;
     expect(text.classList.contains("is-folded")).toBe(true);
     // On the request's one surface, no card around it: "Ver mais" goes under the words, as a message's.

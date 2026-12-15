@@ -206,7 +206,7 @@ export function AgentsAccessDialog({
       title={t("vault.agents.title")}
       description={scope === "personal" ? t("vault.agents.textPersonal") : t("vault.agents.textTeam")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={Boolean(saving)}>
         <DialogBody>
@@ -350,7 +350,6 @@ export function AccessBlock({
         editLabel={t("vault.access.editOf", { what: agentsLabel })}
         onEdit={editable ? () => setEditing("agents") : undefined}
       />
-      <p className="vlt-access__sentence">{accessSentence(t, i18n.language, dir, scope, access)}</p>
       {children}
       {editing === "people" && (
         <PeopleAccessDialog access={access} saving={saving} onSave={save} onClose={() => setEditing(null)} />

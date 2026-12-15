@@ -8,10 +8,12 @@ import {
 } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, inArray, isNotNull, isNull, schema } from "@agenteschat/db";
 import { compareInOrder } from "@agenteschat/providers/plans";
+import { getAgent } from "./agents";
 import { audienceAllowsSql } from "./ai-accounts/serves";
 import { recordPlanUsage, toolOff } from "./brains/claude-code";
 import { publishChannelEvent } from "./events";
-import type { MachineCaller } from "./machine-hub";
+import { type MachineCaller, MachineRequestError } from "./machine-hub";
+import { thinkingAgent } from "./right-hand";
 import { parseRouterJson, RouterSkip, type RouterStrategy, routerPrompt, scoresOf } from "./router";
 
 const { agents, instanceTelemetry, machineAccounts, machines } = schema;
@@ -165,13 +167,7 @@ export async function planSignInsOf(
     await Promise.all(ids.map(async (id) => [id, await hub.status(id).catch(() => null)] as const)),
   );
   return found
-    .filter((s) => {
-      const status = statuses.get(s.machineId);
-      if (!status?.online || status.protocol < ROUTE_PROTOCOL || status.paused) return false;
-      if (status.os === "windows" || toolOff(status, s.kind === "codex" ? "codex" : "claude")) return false;
-      // A sign-in made with a key is neither a plan nor free.
-      return s.accountId !== null || status.executors.claude?.authMethod === "claude.ai";
-    })
+    .filter((s) => routes(statuses.get(s.machineId) ?? null, s))
     .sort((a, b) =>
       a.kind === b.kind
         ? Number(a.accountId === null) - Number(b.accountId === null) || inOrder(a, b) || a.at - b.at
@@ -182,18 +178,54 @@ export async function planSignInsOf(
     .map(({ useOrder: _, at: _at, ...s }) => s);
 }
 
+/** Whether the sign-in's computer answers a `brain.route` on it now. */
+function routes(
+  status: Awaited<ReturnType<MachineCaller["status"]>> | null,
+  s: Pick<PlanSignIn, "kind" | "accountId">,
+) {
+  if (!status?.online || status.protocol < ROUTE_PROTOCOL || status.paused) return false;
+  if (status.os === "windows" || toolOff(status, s.kind === "codex" ? "codex" : "claude")) return false;
+  // A sign-in made with a key is neither a plan nor free.
+  return s.accountId !== null || (s.kind === "claude_code" && status.executors.claude?.authMethod === "claude.ai");
+}
+
+/**
+ * The plan sign-in an agent thinks with for `person` (`thinkingAgent`: the right hand's is theirs or one that serves
+ * them), whoever's it is: that plan is already answering this person in this very turn.
+ */
+async function thinkingSignIn(
+  deps: { db: Database; hub: Pick<MachineCaller, "status"> },
+  orgId: string,
+  agentId: string,
+  person: string,
+): Promise<PlanSignIn | null> {
+  const row = await getAgent(deps.db, orgId, agentId);
+  const a = row && (await thinkingAgent(deps.db, row, person));
+  if (!a?.machineId || (a.brain !== "claude_code" && a.brain !== "codex")) return null;
+  const signIn: PlanSignIn = {
+    machineId: a.machineId,
+    agent: { id: a.id, handle: a.handle },
+    accountId: a.brainAccountId,
+    kind: a.brain,
+    ownerId: a.ownerUserId ?? person,
+  };
+  return routes(await deps.hub.status(a.machineId).catch(() => null), signIn) ? signIn : null;
+}
+
 /**
  * One answer in `schema`'s shape from a plan (`brain.route`, every tool off), for a person's own ask where the
  * workspace has no key: their own sign-ins first, then the ones the agents in `agentIds` think with where that plan
- * answers them ("Atender todos"). Recorded on the plan as a summary. `none`: no such sign-in online; `busy`: each one
- * was busy or failed.
+ * answers them ("Atender todos"). Recorded on the plan as a summary. The person waits on it, so a process kept idle on a
+ * sign-in between turns gives way (`yieldIdle`); only a turn running there makes it busy. `none`: no such sign-in online;
+ * `busy`: one was busy and none answered (a wait); `failed`: each one failed (signed out, its CLI erred), never a wait.
  */
 export async function answerOnPlan(
   deps: { db: Database; hub: Pick<MachineCaller, "call" | "status"> },
   orgId: string,
-  who: { userId: string; agentIds: readonly string[] },
+  /** `thinkingAgentId`: the agent the person is talking to, whose own sign-in may answer too. */
+  who: { userId: string; agentIds: readonly string[]; thinkingAgentId?: string },
   ask: { system: string; prompt: string; schema: Record<string, unknown> },
-): Promise<{ json: Record<string, unknown> } | "none" | "busy"> {
+): Promise<{ json: Record<string, unknown> } | "none" | "busy" | "failed"> {
   const [own, all] = await Promise.all([
     planSignInsOf(deps.db, deps.hub, orgId, who.userId, { routing: false }),
     who.agentIds.length ? planSignInsOf(deps.db, deps.hub, orgId, undefined, { routing: false }) : [],
@@ -218,10 +250,14 @@ export async function answerOnPlan(
         ).map((r) => r.id)
       : [],
   );
-  const signIns = [...own, ...theirs.filter((s) => answers.has(s.accountId as string))].filter(
-    (s, i, list) => list.findIndex((o) => o.machineId === s.machineId && o.accountId === s.accountId) === i,
-  );
+  const thinking = who.thinkingAgentId ? await thinkingSignIn(deps, orgId, who.thinkingAgentId, who.userId) : null;
+  const signIns = [
+    ...own,
+    ...theirs.filter((s) => answers.has(s.accountId as string)),
+    ...(thinking ? [thinking] : []),
+  ].filter((s, i, list) => list.findIndex((o) => o.machineId === s.machineId && o.accountId === s.accountId) === i);
   if (signIns.length === 0) return "none";
+  let busy = false;
   for (const s of signIns) {
     const reply = await deps.hub
       .call(
@@ -234,11 +270,20 @@ export async function answerOnPlan(
           system: ask.system.slice(0, ROUTE_LIMITS.system),
           prompt: ask.prompt.slice(0, ROUTE_LIMITS.prompt),
           schema: ask.schema,
+          // The person waits on it: a process kept idle on the sign-in between turns gives way.
+          yieldIdle: true,
         },
         { timeoutMs: ROUTE_TIMEOUT_MS },
       )
-      .catch(() => ({ busy: true as const }));
-    if ("busy" in reply) continue;
+      // A route stopped by a turn starting on that sign-in (`no_slot`) is a wait like `busy`; anything else failed.
+      .catch((e: unknown) =>
+        e instanceof MachineRequestError && e.code === "no_slot" ? { busy: true as const } : null,
+      );
+    if (!reply) continue;
+    if ("busy" in reply) {
+      busy = true;
+      continue;
+    }
     await recordPlanUsage(deps.db, {
       orgId,
       agentId: s.agent.id,
@@ -255,7 +300,7 @@ export async function answerOnPlan(
     }).catch(() => null);
     return { json: reply.json };
   }
-  return "busy";
+  return busy ? "busy" : "failed";
 }
 
 const tokens = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0);

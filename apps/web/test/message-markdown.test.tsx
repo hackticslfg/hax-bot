@@ -305,12 +305,18 @@ describe("Markdown tables", () => {
     expect(head[0]?.style.textAlign).toBe("right");
     // An address shows as its site's name, a link with words of its own as those words; both open the whole address.
     const links = Array.from(card.querySelectorAll<HTMLAnchorElement>("a.table-card__link"));
-    expect(links.map((a) => a.textContent)).toEqual(["tecelagem.example", "loja da malharia"]);
+    expect(links.map((a) => a.querySelector(".table-card__site")?.textContent)).toEqual([
+      "tecelagem.example",
+      "loja da malharia",
+    ]);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "https://www.tecelagem.example/contato",
       "https://malharia.example/loja",
     ]);
     expect(links.map((a) => a.getAttribute("target"))).toEqual(["_blank", "_blank"]);
+    // Each led by its site's letter: a name under no public suffix has no icon.
+    expect(links.map((a) => a.querySelector(".brw-site-icon")?.textContent)).toEqual(["t", "m"]);
+    expect(card.querySelector("img")).toBeNull();
   });
 
   test("a long one in a message shows its first rows, then opens whole; Copy takes cells split by tabs", async () => {

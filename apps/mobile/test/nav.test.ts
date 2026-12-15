@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGAIN_MS, contrastRatio, needsHeaderBlur, pushOnce, TAB_BADGE, tabBadge } from "../src/lib/nav";
+import { androidTabLabels } from "../src/features/tabs/logic";
+import {
+  AGAIN_MS,
+  androidStackProps,
+  androidTabBadge,
+  contrastRatio,
+  needsHeaderBlur,
+  pushOnce,
+  TAB_BADGE,
+  tabBadge,
+} from "../src/lib/nav";
 import { coverTransform, PARALLAX, progress } from "../src/lib/parallax";
+import { ICONS } from "../src/ui/icons.data";
+import { appColors } from "../src/ui/palette";
 import { parseTabGlyphKey, TAB_GLYPHS, tabGlyphKey, tabGlyphSvg } from "../src/ui/tabGlyphs";
 
 describe("native navigation helpers", () => {
@@ -32,6 +44,52 @@ describe("native navigation helpers", () => {
   test("tab badge colors: white text is legible on the badge (iOS draws it white)", () => {
     expect(TAB_BADGE.text).toBe("#ffffff");
     expect(contrastRatio(TAB_BADGE.background, TAB_BADGE.text)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("Android's tab badge is Material's: the theme's error color, its text legible in both themes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const colors = appColors(scheme);
+      const badge = androidTabBadge(scheme, colors);
+      expect(badge.background).toBe(colors.danger);
+      expect(contrastRatio(badge.background, badge.text)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(androidTabBadge("light", appColors("light")).text).toBe("#ffffff");
+    expect(androidTabBadge("dark", appColors("dark")).text).toBe(appColors("dark").bg);
+    // The bar hands it to Material's navigation bar on Android; iOS keeps its fixed red.
+    const bar = readFileSync(join(import.meta.dir, "../src/features/tabs/SystemTabBar.tsx"), "utf8");
+    expect(bar).toContain("badge: androidTabBadge(scheme, colors),");
+    expect(bar).toContain("badge: TAB_BADGE,");
+    expect(bar).toContain("badgeBackgroundColor={look.badge.background}");
+    expect(bar).toContain("badgeTextColor={look.badge.text}");
+  });
+
+  test("Android's navigation bar: Android's bar tone, Medium labels from the system's medium face, the app's ripple", () => {
+    const bar = readFileSync(join(import.meta.dir, "../src/features/tabs/SystemTabBar.tsx"), "utf8");
+    // A weight of 500 draws the regular face in Material's bar there; the medium family draws Medium (Label Medium).
+    const colors = appColors("light", "android");
+    expect(androidTabLabels(colors, 72, 1)).toEqual({
+      default: { color: colors.muted, fontSize: 12, fontFamily: "sans-serif-medium" },
+      selected: { color: colors.ink, fontSize: 12 },
+    });
+    expect(bar).not.toContain('fontWeight: "500"');
+    expect(bar).toContain("surface: colors.chrome,");
+    expect(bar).toContain("ripple: colors.ripple,");
+    expect(bar).toContain("rippleColor={look.ripple}");
+  });
+
+  test("Android tab labels follow the user's size without running into the next tab", () => {
+    const colors = appColors("dark", "android");
+    for (const [width, scale, size] of [
+      [64, 0.9, 10.8],
+      [64, 2, 12],
+      [72, 1.1, 13.2],
+      [72, 2, 13.5],
+      [100, 2, 15.6],
+    ] as const) {
+      const labels = androidTabLabels(colors, width, scale);
+      expect(labels.default.fontSize * scale).toBeCloseTo(size);
+      expect(labels.selected.fontSize).toBe(labels.default.fontSize);
+    }
   });
 });
 
@@ -73,8 +131,8 @@ describe("cover parallax", () => {
 });
 
 describe("tab glyphs", () => {
-  test("five tabs: Conversas, Threads, Agentes, Atividade and Buscar", () => {
-    expect([...TAB_GLYPHS]).toEqual(["chats", "threads", "agents", "activity", "search"]);
+  test("five tabs: Conversas, Drive, Agentes, Caixa and Buscar", () => {
+    expect([...TAB_GLYPHS]).toEqual(["chats", "drive", "agents", "activity", "search"]);
   });
 
   test("every glyph in both states is a 24×24 SVG with finite numbers", () => {
@@ -108,13 +166,19 @@ describe("tab glyphs", () => {
     expect(svg.match(/Z/g)?.length).toBe(3);
   });
 
-  test("Threads: two bubbles (filled when selected) and the branch between them stays a line", () => {
-    const outline = tabGlyphSvg("threads", false, "#000");
-    const filled = tabGlyphSvg("threads", true, "#000");
-    expect(outline.match(/<path /g)?.length).toBe(3);
-    expect(outline.match(/fill="none"/g)?.length).toBe(3);
-    expect(filled.match(/fill="#000"/g)?.length).toBe(2);
-    expect(filled.match(/fill="none"/g)?.length).toBe(1);
+  test("Drive: the line icons' folder, a line when unselected and solid out to its edge when selected", () => {
+    const folder = ICONS.drive[0];
+    if (folder?.t !== "path") throw new Error("the drive icon is a path");
+    const outline = tabGlyphSvg("drive", false, "#000");
+    const filled = tabGlyphSvg("drive", true, "#000");
+    for (const svg of [outline, filled]) {
+      expect(svg.match(/<path /g)?.length).toBe(1);
+      expect(svg).toContain(`d="${folder.d}"`);
+      expect(svg).toContain('stroke="#000" stroke-width="1.7"');
+    }
+    expect(outline).toContain('fill="none"');
+    expect(filled).toContain('fill="#000"');
+    expect(filled).not.toContain('fill="none"');
   });
 
   test("Buscar: the magnifier, never filled, bolder when selected", () => {
@@ -172,5 +236,43 @@ describe("a quick double tap opens a screen once", () => {
     );
     expect(direct).toEqual([]);
     expect(readFileSync(own, "utf8")).toContain("export const router: typeof expoRouter = new Proxy(expoRouter");
+  });
+});
+
+describe("Android pushes from the native tabs", () => {
+  const tabs = { name: "(tabs)", key: "root" };
+  const chat = { name: "chat/[channelId]", key: "chat" };
+  const next = { name: "chat/[channelId]", key: "next" };
+  const held = { stackPresentation: "transparentModal" };
+
+  test("opening a cold link keeps the native toolbar above the page, even as it changes tone", () => {
+    expect(androidStackProps(false, [tabs], chat)).toEqual({});
+    expect(androidStackProps(false, [tabs, chat], chat)).toEqual({});
+    expect(androidStackProps(false, [tabs, chat], chat, "gray")).toEqual({ headerConfig: { backgroundColor: "gray" } });
+  });
+
+  test("the tab stays in view even when the first frame sees the previous state", () => {
+    expect(androidStackProps(true, [tabs], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat, next], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat, next], next)).toEqual({});
+    expect(androidStackProps(true, [tabs, chat], next)).toEqual({});
+  });
+
+  test("painting the header preserves the native presentation and clears only the tint at the top", () => {
+    const page = { name: "me/index", key: "me" };
+    const headerConfig = { backgroundColor: "gray" };
+    expect(androidStackProps(true, [tabs, page], page, "gray")).toEqual({ ...held, headerConfig });
+    expect(androidStackProps(true, [tabs, page], page)).toEqual(held);
+    expect(androidStackProps(true, [page, chat], chat, "gray")).toEqual({ headerConfig });
+  });
+
+  test("the root, restored pages, viewer and other navigators don't keep a backdrop", () => {
+    expect(androidStackProps(true, undefined, chat)).toEqual({});
+    expect(androidStackProps(true, [tabs], { name: chat.name })).toEqual({});
+    expect(androidStackProps(true, [tabs], tabs)).toEqual({});
+    expect(androidStackProps(true, [chat, next], next)).toEqual({});
+    expect(androidStackProps(true, [tabs], { ...chat, params: { still: "1" } })).toEqual({});
+    expect(androidStackProps(true, [tabs], { name: "images", key: "viewer" })).toEqual({});
   });
 });

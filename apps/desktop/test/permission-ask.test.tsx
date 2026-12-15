@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -8,9 +8,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { AppProvider } from "../src/app";
-import { allowSteps, PERMISSION_ASK_PREF } from "../src/control/permissions";
+import { allowSteps } from "../src/control/permissions";
 import { DesktopStore, pairedHomes } from "../src/control/store";
-import { readPref, writePref } from "../src/hooks";
 import { createFakeHost, type FakeHost } from "../src/host/fake";
 import { createDesktopI18n } from "../src/i18n";
 import { ToastProvider } from "../src/ui/Toast";
@@ -19,8 +18,6 @@ import { until } from "./until";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-afterEach(() => writePref(PERMISSION_ASK_PREF, false));
-
 const need = (permission: PermissionNeed["permission"], trigger: string): PermissionNeed => ({
   permission,
   trigger,
@@ -28,11 +25,15 @@ const need = (permission: PermissionNeed["permission"], trigger: string): Permis
   since: "2026-11-26T18:00:00.000Z",
 });
 
-async function welcome(
+/**
+ * The app layer on the permission sheet (ADR 0265), as the popover opens it for a new wait, or as the app opens it
+ * again at launch on a kept one (`prepare` sets the host up before it draws).
+ */
+async function sheet(
   check: (el: HTMLElement, host: FakeHost, store: DesktopStore) => Promise<void>,
   prepare?: (host: FakeHost) => void,
 ) {
-  const host = createFakeHost("welcome", "selfhost");
+  const host = createFakeHost("app", "selfhost", { route: { screen: "permissionAsk" } });
   prepare?.(host);
   const store = new DesktopStore(host, {});
   const stop = store.start();
@@ -44,7 +45,7 @@ async function welcome(
         <I18nextProvider i18n={createDesktopI18n("en", host.platform)}>
           <AppProvider host={host} store={store}>
             <ToastProvider>
-              <WindowView name="welcome" />
+              <WindowView name="app" />
             </ToastProvider>
           </AppProvider>
         </I18nextProvider>,
@@ -65,25 +66,30 @@ const button = (el: HTMLElement, text: string) =>
 const buttons = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) => b.textContent);
 const firstRunner = (host: FakeHost) => [...host.runners.values()][0];
 
-test("Full Disk Access an agent's command waits on: what, why, who asked, its Settings pane; on when back, the wait ends", () =>
-  welcome(async (el, host) => {
+test("Full Disk Access an agent's command waits on: what, why, who asked, one button; on when back, the wait ends", () =>
+  sheet(async (el, host) => {
     const runner = firstRunner(host);
     host.mac.disk = false;
     await act(async () => runner?.setPermissions([need("disk", "ls ~/Desktop")]));
-    writePref(PERMISSION_ASK_PREF, true);
-    await act(async () => host.showWindow("welcome"));
+    await act(async () => host.showLayer({ screen: "permissionAsk" }));
     await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Full Disk Access");
-    expect(readPref(PERMISSION_ASK_PREF, true)).toBe(false);
-    const sheet = el.querySelector(".dk-fr__sheet") as HTMLElement;
-    // Short: why, who asked for what, one button. The steps wait behind How to allow.
-    expect([...sheet.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+    // In the sheet frame, over the site there (a Mac).
+    const sheet = el.querySelector('.dk-shf[data-mode="sheet"] [role="dialog"] [data-screen="permissionAsk"]');
+    expect(sheet).toBeTruthy();
+    // Short: why, then who asked for what (the command as it ran, in the code face), one button. The steps wait
+    // behind How to allow it; the footer keeps only its buttons.
+    expect([...(sheet?.querySelectorAll("p") ?? [])].map((p) => p.textContent)).toEqual([
       "Agents need it to open your files without macOS asking for each folder.",
       "Asked by Devls ~/Desktop",
     ]);
-    expect(sheet.querySelector(".dk-ask-how summary")?.textContent).toBe("How to allow it");
-    expect(buttons(el)).toEqual(["Not now", "Open Settings"]);
-    // macOS says whether it is on: no "I allowed it" to press.
+    expect(sheet?.querySelector(".dk-sh__code")?.textContent).toBe("ls ~/Desktop");
+    expect(sheet?.querySelector(".dk-sh__help")).toBeNull();
+    expect(sheet?.querySelector(".dk-sh__how summary")?.textContent).toBe("How to allow it");
+    expect(buttons(sheet as HTMLElement)).toEqual(["Not now", "Open Settings"]);
+    // macOS says whether it is on: no "I allowed it" to press. Open Settings is the one primary.
     expect(button(el, "I allowed it")).toBeUndefined();
+    expect([...el.querySelectorAll(".dk-sh .ac-btn--primary")].map((b) => b.textContent)).toEqual(["Open Settings"]);
+    expect(button(el, "Not now")?.classList.contains("ac-btn--ghost")).toBe(false);
     await act(async () => button(el, "Open Settings")?.click());
     expect(host.mac.panes).toEqual(["disk"]);
     // macOS quits the app to apply it: the sheet is kept to come back.
@@ -96,14 +102,15 @@ test("Full Disk Access an agent's command waits on: what, why, who asked, its Se
   }));
 
 test("Automation, which macOS never tells: its pane, and I allowed it ends the wait", () =>
-  welcome(async (el, host) => {
+  sheet(async (el, host) => {
     const runner = firstRunner(host);
     await act(async () => runner?.setPermissions([need("automation", "osascript -e 'tell app \"Finder\" to quit'")]));
-    writePref(PERMISSION_ASK_PREF, true);
-    await act(async () => host.showWindow("welcome"));
+    await act(async () => host.showLayer({ screen: "permissionAsk" }));
     await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Automation");
-    expect(el.textContent).toContain("Agents need it to control other apps on this Mac.");
+    expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Agents need it to control other apps on this Mac.");
     expect(el.textContent).not.toContain("Quit & Reopen");
+    expect(el.querySelector(".dk-sh__help")).toBeNull();
+    expect(el.querySelector(".dk-sh__code")?.textContent).toBe("osascript -e 'tell app \"Finder\" to quit'");
     expect(button(el, "I allowed it")).toBeUndefined();
     await act(async () => button(el, "Open Settings")?.click());
     expect(host.mac.panes).toEqual(["automation"]);
@@ -115,16 +122,15 @@ test("Automation, which macOS never tells: its pane, and I allowed it ends the w
   }));
 
 test("Screen Recording: the app asks before macOS, and its one button raises macOS's prompt, with the steps for this macOS", () =>
-  welcome(async (el, host) => {
+  sheet(async (el, host) => {
     const runner = firstRunner(host);
     await act(async () => runner?.setPermissions([need("screen", "screencapture -x a.png")]));
-    writePref(PERMISSION_ASK_PREF, true);
-    await act(async () => host.showWindow("welcome"));
+    await act(async () => host.showLayer({ screen: "permissionAsk" }));
     await until(() => el.querySelector("h1")?.textContent === "agentes.chat needs Screen Recording");
     expect(el.textContent).toContain("Agents need it to take screenshots of this Mac.");
-    expect(buttons(el)).toEqual(["Not now", "Allow"]);
+    expect(buttons(el.querySelector(".dk-sh") as HTMLElement)).toEqual(["Not now", "Allow"]);
     // macOS 15: the pane's new name, + for an app not in the list, then Quit & Reopen.
-    expect([...el.querySelectorAll(".dk-steps li")].map((li) => li.textContent)).toEqual([
+    expect([...el.querySelectorAll(".dk-sh__how li")].map((li) => li.textContent)).toEqual([
       "Open System Settings\u00a0›\u00a0Privacy & Security\u00a0›\u00a0Screen & System Audio Recording.",
       "Turn on agentes.chat. Not in the list? Click +, then choose agentes.chat in Applications.",
       "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent goes on by itself.",
@@ -137,7 +143,7 @@ test("Screen Recording: the app asks before macOS, and its one button raises mac
   }));
 
 test("reopened by macOS with it on: the sheet says so and that the agent goes on, and closing forgets it", () =>
-  welcome(
+  sheet(
     async (el, host) => {
       await until(() => el.querySelector("h1")?.textContent === "Screen Recording is on");
       expect(el.textContent).toContain("Dev goes on with what it was doing.");
@@ -154,7 +160,7 @@ test("reopened by macOS with it on: the sheet says so and that the agent goes on
 test(
   "reopened with it still off and nothing waiting: the sheet goes, never left empty",
   () =>
-    welcome(
+    sheet(
       async (_el, host) => {
         await until(() => host.mac.setup === null, 8000);
       },

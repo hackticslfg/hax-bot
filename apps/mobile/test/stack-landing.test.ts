@@ -29,8 +29,8 @@ describe("the app's stack: every screen pushed with its bar and a way back, unle
       const file = name === "(tabs)" ? join(MAIN, "(tabs)", "_layout.tsx") : join(MAIN, `${name}.tsx`);
       expect({ name, exists: existsSync(file) }).toEqual({ name, exists: true });
     }
-    // A conversation keeps its opaque bar (its list lays out below it); the tabs keep none of their own.
-    expect(ownOptionsOf("chat/[channelId]")).toBe("solid,");
+    // Conversations set their own bar before the first layout. The tabs keep none of their own.
+    expect(ownOptionsOf("chat/[channelId]")).toBe("chat,");
     expect(ownOptionsOf("(tabs)")).toBe("base,");
   });
 });
@@ -39,16 +39,26 @@ describe("leaving for a tab never stacks a second copy of the tabs", () => {
   test("a tab's root or the sign-in is gone back down to; any other screen takes this one's place", () => {
     for (const href of [
       "/",
-      "/threads",
+      "/drive",
       "/agents",
       "/activity",
       "/search",
       "/sign-in",
       "/activity?x=1",
+      "/drive?artifact=a1",
       { pathname: "/" },
     ])
       expect({ href, root: landsOnRoot(href) }).toEqual({ href, root: true });
-    for (const href of ["/chat/c1", "/conversations/threads", "/link?org=o", "/agent/a1", { pathname: "/sign-up" }])
+    // Threads is a list pushed over the tabs since the Drive took its tab; a folder is pushed too.
+    for (const href of [
+      "/chat/c1",
+      "/conversations/threads",
+      "/threads",
+      "/folder/f1",
+      "/link?org=o",
+      "/agent/a1",
+      { pathname: "/sign-up" },
+    ])
       expect({ href, root: landsOnRoot(href) }).toEqual({ href, root: false });
     const nav = read("src/ui/navigation.tsx");
     expect(nav).toContain("if (landsOnRoot(href)) router.dismissTo(href);");
@@ -57,20 +67,24 @@ describe("leaving for a tab never stacks a second copy of the tabs", () => {
 
   test("the screens that leave for a tab go through it", () => {
     for (const file of [
-      "app/(app)/(main)/link.tsx",
-      "app/(app)/(main)/handoff/[id].tsx",
+      "app/(app)/(main,sheet)/link.tsx",
+      "app/(app)/(main,sheet)/handoff/[id].tsx",
       "app/+not-found.tsx",
       "app/connect.tsx",
     ])
       expect({ file, lands: read(file).includes("landOn(") }).toEqual({ file, lands: true });
     for (const file of [
-      "app/(app)/(main)/conversations/[kind].tsx",
-      "app/(app)/(main)/channel-sector.tsx",
+      "app/(app)/(main,sheet)/conversations/[kind].tsx",
+      "app/(app)/(main,sheet)/channel-sector.tsx",
+      "app/(app)/(main,sheet)/folder/[id].tsx",
+      "app/(app)/file-share.tsx",
       "app/signup.tsx",
     ])
       expect({ file, lands: read(file).includes("<LandOn href=") }).toEqual({ file, lands: true });
+    // The Drive is a tab: a live file that can't open goes back down to it.
+    expect(read("src/features/live-files/shared/LiveBar.tsx")).toContain('onPress={() => landOn("/drive")}');
     const stacking = files(join(ROOT, "app")).filter((f) =>
-      /router\.replace\("\/(threads|agents|activity|search|sign-in)?"\)|<Redirect href="\/(threads|agents|activity|search|sign-in)?"/.test(
+      /router\.replace\("\/(drive|agents|activity|search|sign-in)?"\)|<Redirect href="\/(drive|agents|activity|search|sign-in)?"/.test(
         readFileSync(f, "utf8"),
       ),
     );
@@ -87,7 +101,7 @@ describe("the start screen at launch", () => {
     expect(isStill(undefined)).toBe(false);
     expect(mainLayout()).toContain('if (isStill(route.params)) return { ...options, animation: "none" };');
     expect(read("src/features/me/useStart.ts")).toContain("router.push(stillHref(href) as never)");
-    expect(read("app/(app)/(main)/chat/[channelId].tsx")).toContain("useSettleStill(params);");
+    expect(read("app/(app)/(main,sheet)/chat/[channelId].tsx")).toContain("useSettleStill(params);");
     expect(read("src/ui/navigation.tsx")).toContain("router.setParams({ [STILL_PARAM]: undefined })");
   });
 });
@@ -112,7 +126,7 @@ describe("a web link", () => {
   });
 
   test("one that waits has the bar's back, and gives up after a while as one that failed", () => {
-    const link = read("app/(app)/(main)/link.tsx");
+    const link = read("app/(app)/(main,sheet)/link.tsx");
     expect(link).toContain("const LINK_WAIT_MS = 10_000;");
     expect(link).toContain("failedRef.current(new NetworkError(");
     expect(ownOptionsOf("link")).toBe('{ ...solid, animation: "none" },');
@@ -147,7 +161,7 @@ describe("a thread opened from anywhere else has its conversation under it", () 
   });
 
   test("the conversation screen puts it there for a channel's or a DM's thread only", () => {
-    const route = read("app/(app)/(main)/chat/[channelId].tsx");
+    const route = read("app/(app)/(main,sheet)/chat/[channelId].tsx");
     expect(route).toContain("useConversationUnder(channelId, listed ? threadId : null);");
     expect(read("src/ui/navigation.tsx")).toContain(
       'navigation.dispatch({ type: "RESET", payload: { index: state.index + 1, routes } });',

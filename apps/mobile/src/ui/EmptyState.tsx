@@ -1,6 +1,6 @@
 import { type StickerLook, type StickerMood, WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import type { AgentLookInput } from "@/agent/looks";
 import { StickerCanvas } from "@/agent/StickerCanvas";
@@ -35,8 +35,13 @@ export interface EmptyStateProps {
   mood?: StickerMood;
 }
 
+/** Centred words break into lines of about one length: no last word alone on a line of its own. */
+const EVEN_LINES = { textBreakStrategy: "balanced", lineBreakStrategyIOS: "standard" } as const;
+
 /** The agent's side: whole multiples of the sticker's 64-cell grid at the phones' densities. */
 const AGENT_SIDE = { page: 128, panel: 96 } as const;
+
+const ANDROID = Platform.OS === "android";
 
 /** The agents standing on the sky, the middle one awake. */
 const SOMEONE: readonly AgentLookInput[] = [
@@ -91,19 +96,26 @@ export function EmptyState({
           </View>
         </View>
       ) : icon && !inline ? (
-        <View style={[styles.tile, { backgroundColor: colors.sunken, borderColor: colors.line }]}>
+        // A bare icon over the words, as on the web: a plate under it was one more box.
+        <View style={styles.tile}>
           <Icon name={icon} size={24} color={colors.muted} />
         </View>
       ) : null}
       <Text
         variant={inline ? "subhead" : "title"}
         accessibilityRole="header"
-        style={[styles.title, start && styles.startTitle]}
+        {...(start ? null : EVEN_LINES)}
+        style={[styles.title, inline && !start && styles.measure, start && styles.startTitle]}
       >
         {title}
       </Text>
       {subtitle ? (
-        <Text variant="subhead" tone="muted" style={[styles.subtitle, start && styles.startSubtitle]}>
+        <Text
+          variant="subhead"
+          tone="muted"
+          {...(start ? null : EVEN_LINES)}
+          style={[styles.subtitle, start && styles.startSubtitle]}
+        >
           {subtitle}
         </Text>
       ) : null}
@@ -135,19 +147,20 @@ const styles = StyleSheet.create({
   tile: {
     width: 56,
     height: 56,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 24,
     marginBottom: 16,
   },
   title: { textAlign: "center" },
+  // An inline line (a list that didn't load) reads as one centred block with its button, never a line edge to edge.
+  measure: { maxWidth: 300 },
   subtitle: { textAlign: "center", marginTop: 6, maxWidth: 300 },
   action: { flexDirection: "row", alignSelf: "center", marginTop: 20 },
   actionInline: { marginTop: 12 },
   start: { alignItems: "flex-start" },
-  startTitle: { textAlign: "left", fontWeight: "600" },
+  // Semibold on iOS; Material's type stops at medium (Android).
+  startTitle: { textAlign: "left", fontWeight: ANDROID ? "500" : "600" },
   // The column's whole width: a capped measure only made sense centered.
   startSubtitle: { textAlign: "left", maxWidth: "100%" },
   startAction: { alignSelf: "flex-start" },

@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { resources } from "@agenteschat/i18n";
+import { resources, serverTranslator } from "@agenteschat/i18n";
 import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import i18next from "i18next";
 import { ApiError, type Approval, type ApprovalEmail, cacheApproval, keys } from "../src/index";
-import { aheadPhase, approveAlwaysOffered, emailTitleWords } from "../src/lib/approval-kind";
+import {
+  aheadPhase,
+  approvalEndedAt,
+  approvalRisk,
+  approvalTraits,
+  approveAlwaysOffered,
+  emailTitleWords,
+} from "../src/lib/approval-kind";
 import { approvalOriginShort } from "../src/lib/approval-origin";
 import {
   actionName,
@@ -16,9 +23,9 @@ import {
   approvalGroupWaitsFor,
   approvalLetter,
   approvalLetterTo,
+  approvalReadsOnly,
   approvalRuleServer,
   approvalRuleWords,
-  approvalSummary,
   approvalTitle,
   approvalValues,
   approvalWaitsFor,
@@ -141,21 +148,25 @@ describe("Aprovar sempre in words", () => {
 });
 
 describe("an approval's values", () => {
-  test("its summary tells two requests for one tool apart: labeled values, numbers in the locale's format", () => {
+  test("labeled in words, numbers in the locale's format, the first ones only where a list asks for a few", () => {
     const goal = (month: string) => ({
       params: { role: "seller", month, revenue_goal: 97000.5, year: 2026 },
       connector: "panel",
       email: null,
     });
-    expect(approvalSummary(goal("2026-10"), "pt-BR")).toBe(
-      "Role: seller · Month: 2026-10 · Revenue goal: 97.000,5 · Year: 2026",
-    );
-    expect(approvalSummary(goal("2026-11"), "en")).toBe(
-      "Role: seller · Month: 2026-11 · Revenue goal: 97,000.5 · Year: 2026",
-    );
-    expect(approvalSummary({ params: { a: 1, b: 2, c: 3, d: 4, e: 5 }, connector: "x" }, "en")).toBe(
-      "A: 1 · B: 2 · C: 3 · D: 4",
-    );
+    expect(approvalValues(goal("2026-10"), { locale: "pt-BR" })).toEqual([
+      ["Role", "seller"],
+      ["Month", "2026-10"],
+      ["Revenue goal", "97.000,5"],
+      ["Year", "2026"],
+    ]);
+    expect(approvalValues(goal("2026-11"), { locale: "en" })[2]).toEqual(["Revenue goal", "97,000.5"]);
+    expect(approvalValues({ params: { a: 1, b: 2, c: 3, d: 4, e: 5 }, connector: "x" }, { max: 4 })).toEqual([
+      ["A", "1"],
+      ["B", "2"],
+      ["C", "3"],
+      ["D", "4"],
+    ]);
   });
 
   test("on an engine whose Intl takes useGrouping as a boolean (Hermes), a year still reads as is", () => {
@@ -165,9 +176,10 @@ describe("an approval's values", () => {
     }
     Intl.NumberFormat = hermes as unknown as typeof Intl.NumberFormat;
     try {
-      expect(approvalSummary({ params: { year: 2026, revenue: 97000 }, connector: "x" }, "pt-BR")).toBe(
-        "Year: 2026 · Revenue: 97.000",
-      );
+      expect(approvalValues({ params: { year: 2026, revenue: 97000 }, connector: "x" }, { locale: "pt-BR" })).toEqual([
+        ["Year", "2026"],
+        ["Revenue", "97.000"],
+      ]);
     } finally {
       Intl.NumberFormat = Real;
     }
@@ -189,8 +201,32 @@ describe("an approval's values", () => {
       ["Repo", "acme/app"],
       ["Branches", "a, b"],
     ]);
-    // A list of objects still says nothing.
-    expect(approvalValues({ params: { tools: [{ slug: "X" }] }, connector: "x" })).toEqual([]);
+    // A list of objects says nothing on a card; the details show it as it is sent.
+    const listed = { params: { tools: [{ slug: "X" }] }, connector: "x" };
+    expect(approvalValues(listed)).toEqual([]);
+    expect(approvalValues(listed, { long: true })).toEqual([["Tools", '[{"slug":"X"}]']]);
+  });
+
+  test("the details leave nothing out: empty values, what is inside an object, direction characters", () => {
+    const params = {
+      name: "list_records",
+      body: "",
+      milestone: null,
+      labels: [],
+      to: "a",
+      filter: { to: "b", range: { from: 1 } },
+      file: "x\u202egpj.exe",
+    };
+    expect(approvalValues({ tool: "crm_update_record", params, connector: "crm" }, { long: true })).toEqual([
+      ["Name", "list_records"],
+      ["Body", ""],
+      ["Milestone", ""],
+      ["Labels", ""],
+      ["To", "a"],
+      ["Filter › To", "b"],
+      ["Filter › Range", '{"from":1}'],
+      ["File", "x\\u{202e}gpj.exe"],
+    ]);
   });
 });
 
@@ -217,9 +253,8 @@ describe("an approval's title", () => {
   test("a catalog action says what it touches in the person's words", () => {
     const merge = { tool: "github_merge_pull_request", connector: "github", email: null };
     const params = { pullNumber: 42, owner: "acme", repo: "app" };
-    expect(approvalTitle(pt, { ...merge, title: "Merge PR #42 in acme/app", params })).toBe(
-      "Fazer merge do PR #42 em acme/app",
-    );
+    // The repository is said where it acts, under the title (ADR 0273).
+    expect(approvalTitle(pt, { ...merge, title: "Merge PR #42 in acme/app", params })).toBe("Fazer merge do PR #42");
     expect(
       approvalTitle(pt, {
         tool: "github_actions_run_trigger",
@@ -238,10 +273,141 @@ describe("an approval's title", () => {
     expect(title("vault_make_password", "Make a password")).toBe("Criar uma senha");
     expect(title("pg_analytics_query", "Query Analytics · prod")).toBe("Consultar Analytics · prod");
     expect(title("slack_send_message", "Slack: Send message", {}, "custom")).toBe("Enviar uma mensagem para fora");
+    // The app's own message to a person of the workspace leaves nothing: never "para fora", nor a risky send.
+    expect(title("send_dm", "Message bea", { person: "bea", text: "oi" })).toBe("Enviar mensagem direta");
+    expect(approvalRisk({ tool: "send_dm", scope: "" })).toBe("normal");
+    expect(approvalRisk({ tool: "slack_send_dm", scope: "" })).toBe("high");
+    // A connection named for sending makes none of its tools a send: only the tool's own name counts.
+    const broadcast = { tool: "millionsend_create_broadcast", scope: "custom:c1:write", params: {} };
+    expect(approvalRisk({ ...broadcast, connector: "millionsend" })).toBe("normal");
+    expect(approvalTraits({ ...broadcast, connector: "millionsend" })).toEqual([]);
+    expect(approvalRisk({ ...broadcast, connector: "custom", title: "MillionSend: Create broadcast" })).toBe("normal");
+    expect(approvalRisk({ ...broadcast, tool: "millionsend_send_broadcast", connector: "millionsend" })).toBe("high");
+    // A connector id is matched as itself, never as a pattern.
+    expect(approvalRisk({ ...broadcast, tool: "mail.x_send_it", connector: "mail.x" })).toBe("high");
+    expect(approvalRisk({ ...broadcast, tool: "c++_create_it", connector: "c++" })).toBe("normal");
     expect(title("slack_2_list_channels", "Slack (Acme): List channels", {}, "custom")).toBe("Listar canais");
     expect(
       title("crm_COMPOSIO_MULTI_EXECUTE_TOOL", "CRM: GITHUB_CREATE_AN_ISSUE, SLACK_LIST_CHANNELS", {}, "custom"),
     ).toBe("Criar issue (GitHub), Listar canais (Slack)");
+  });
+
+  test("a deletion names what goes when the call carries it, and stays general when it doesn't", () => {
+    const title = (params: Record<string, unknown>) =>
+      approvalTitle(pt, { tool: "secrets_delete", title: "Secrets: Delete", params, email: null, connector: "custom" });
+    expect(title({ key: "OLD_KEY" })).toBe("Apagar OLD_KEY");
+    expect(title({ path: "docs/old.md" })).toBe("Apagar docs/old.md");
+    expect(title({ title: "Plano do trimestre" })).toBe("Apagar Plano do trimestre");
+    // A value called `name` may be another tool's: never the target, even next to one.
+    expect(title({ name: "get_report", key: "OLD_KEY" })).toBe("Apagar OLD_KEY");
+    expect(title({ id: "0192f0a0" })).toBe("Apagar dados");
+    expect(title({ path: "docs/\n  old.md" })).toBe("Apagar docs/ old.md");
+  });
+
+  test("a move to the Drive's trash says what goes, by count or folder, can be undone and needs no hold", () => {
+    const ids = ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"];
+    const trash = (params: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+      tool: "delete_files",
+      scope: "drive:write",
+      title: "Move 2 files to the Drive's trash",
+      detail: "Plano Q1, Logo antigo",
+      params,
+      email: null,
+      connector: null,
+      ...over,
+    });
+    expect(approvalTitle(pt, trash({ artifact_ids: ids }))).toBe("Mover 2 arquivos para a lixeira do Drive");
+    expect(approvalTitle(en, trash({ artifact_ids: ids.slice(0, 1) }))).toBe("Move 1 file to the Drive's trash");
+    expect(approvalTitle(pt, trash({ folders: ["Rascunhos"] }))).toBe(
+      "Mover a pasta Rascunhos para a lixeira do Drive",
+    );
+    expect(approvalTitle(pt, trash({ artifact_ids: ids, folders: ["Rascunhos"] }))).toBe(
+      "Mover 3 itens para a lixeira do Drive",
+    );
+    expect(approvalTitle(pt, trash({ artifact_ids: ids }, { tool: "restore_files" }))).toBe(
+      "Restaurar 2 arquivos da lixeira do Drive",
+    );
+    // A file in the trash comes back for 30 days: no "can't be undone", one click to approve.
+    expect(approvalRisk(trash({ artifact_ids: ids }))).toBe("normal");
+    expect(approvalTraits(trash({ artifact_ids: ids }))).toEqual(["reversible"]);
+    expect(approvalTraits(trash({ artifact_ids: ids }, { tool: "restore_files" }))).toEqual([]);
+    // The files by their titles, never their ids; the folders as the call names them.
+    expect(approvalValues(trash({ artifact_ids: ids, folders: ["Rascunhos"] }), { long: true })).toEqual([
+      ["Files", "Plano Q1, Logo antigo"],
+      ["Folders", "Rascunhos"],
+    ]);
+    // A connected server's own tool of the same name deletes for good.
+    const theirs = trash({ artifact_ids: ids }, { connector: "custom", scope: "custom:abc:write" });
+    expect(approvalRisk(theirs)).toBe("high");
+    expect(approvalTraits(theirs)).toEqual(["irreversible"]);
+  });
+
+  test("the server words a title as the apps do, in every language (a push, a line on an outside chat)", () => {
+    const requests = [
+      { tool: "send_dm", title: "Message bea", params: { person: "bea" }, email: null, connector: null },
+      {
+        tool: "post_message",
+        title: "Post in #general",
+        params: { channel: "#general" },
+        email: null,
+        connector: null,
+      },
+      {
+        tool: "github_merge_pull_request",
+        title: "Merge PR #42 in acme/app",
+        connector: "github",
+        email: null,
+        params: { pullNumber: 42, owner: "acme", repo: "app" },
+      },
+      {
+        tool: "delete_branches",
+        title: "Delete 2 branches",
+        params: { repo: "acme/app", branches: ["a", "b"] },
+        email: null,
+        connector: null,
+      },
+      {
+        tool: "request_approval",
+        title: "Approve",
+        params: { action: "deploy", target: "prod" },
+        email: null,
+        connector: null,
+      },
+      { tool: "add_issue_tags", title: "GitHub: add_issue_tags", params: {}, email: null, connector: "github" },
+      {
+        tool: "crm_COMPOSIO_MULTI_EXECUTE_TOOL",
+        title: "CRM: GITHUB_CREATE_AN_ISSUE, SLACK_LIST_CHANNELS",
+        params: {},
+        email: null,
+        connector: "custom",
+      },
+      {
+        tool: "mail_send",
+        scope: "mail:send",
+        title: "Send",
+        params: {},
+        connector: null,
+        email: email({ verb: "send", original: null, cc: ["bia@acme.com"] }),
+      },
+      {
+        tool: "quirky",
+        title: "Acme: Quirky thing",
+        params: {},
+        email: null,
+        connector: "custom",
+        why: "The invoice is ready. Send it.",
+      },
+    ];
+    for (const lng of LOCALE_CODES) {
+      const server = serverTranslator(lng) as unknown as TFunction;
+      for (const request of requests) {
+        expect([lng, request.tool, approvalTitle(server, request)]).toEqual([
+          lng,
+          request.tool,
+          approvalTitle(lang(lng), request),
+        ]);
+      }
+    }
   });
 
   test("a read that names an action reads as the read, never as doing it", () => {
@@ -265,6 +431,87 @@ describe("an approval's title", () => {
     expect(approvalTitle(pt, quirky)).toBe("Acme: Widgets");
     expect(approvalDoing(pt, quirky as never, "pt-BR")).toBe("acme widgets");
   });
+
+  test("never a bare verb: the agent's own request is titled by its summary, not by an empty 'Approve {{target}}'", () => {
+    // `request_approval` (ADR 0126): the summary is what to approve, in the approvers' language, and the server's title.
+    const summary = "Dar 15% de desconto na renovação anual da Loja Exemplo";
+    const asked = {
+      tool: "request_approval",
+      scope: "",
+      title: summary,
+      params: { summary, details: "Aplicar um cupom de 15% na fatura." },
+      email: null,
+      connector: null,
+    };
+    for (const t of [pt, en]) expect(approvalTitle(t, asked)).toBe(summary);
+    expect(approvalDoing(pt, asked, "pt-BR")).toBe("dar 15% de desconto na renovação anual da Loja Exemplo");
+    // A mission's names its action and target, in the person's words, as before.
+    const merge = { ...asked, title: "Merge PR #42", params: { action: "merge", target: "PR #42" } };
+    expect(approvalTitle(pt, merge)).toBe("Fazer merge de PR #42");
+  });
+
+  test("a title that says only the asking takes what the request carries: its details, the tool's words, its why", () => {
+    const bare = { tool: "request_approval", scope: "", params: {}, email: null, connector: null };
+    // Its details' first sentence, short: what will happen once approved.
+    const details = "Aplicar um cupom de 15% na fatura da renovação anual: de R$ 4.800 para R$ 4.080.";
+    expect(approvalTitle(pt, { ...bare, title: "Aprovar", params: { summary: "Aprovar", details } })).toBe(
+      "Aplicar um cupom de 15% na fatura da renovação anual",
+    );
+    // A mission's request with nothing to approve named: its detail, else the agent's why; never "Approve" alone.
+    expect(approvalTitle(en, { ...bare, title: "Approve ", params: { action: "x", detail: "Ship the fix." } })).toBe(
+      "Ship the fix",
+    );
+    const why = "The client asked for it twice. It renews tomorrow.";
+    for (const title of ["Aprovar", "Approve ", "aprovar.", ""])
+      expect([title, approvalTitle(pt, { ...bare, title, why })]).toEqual([title, "The client asked for it twice"]);
+    // A long one is cut on a word, on one line.
+    const long = "Trocar a página de preços do site pela versão revisada ontem pelo time de marketing e avisar";
+    const cut = approvalTitle(pt, { ...bare, title: "", params: { details: long } });
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(80);
+    expect(long.startsWith(cut.slice(0, -1))).toBe(true);
+    // "Publish" alone names no thing: the tool's own words do. A reason never follows "wants to".
+    const publish = { tool: "blog_publish_post", scope: "blog:write", title: "Blog: publish_post", params: {} };
+    expect(approvalTitle(pt, { ...publish, email: null, connector: "custom" })).not.toBe("Publicar");
+    expect(approvalDoing(pt, { ...bare, title: "Aprovar", why } as never, "pt-BR")).not.toContain("client");
+  });
+
+  test("another tool's own `details` is one of its inputs: what it does stays its name, never that text", () => {
+    // A connector's tool with no verb in its name, whose input is called `detail`: its name in words, as ever.
+    const ticket = {
+      tool: "acme_ticket",
+      scope: "acme:write",
+      title: "Acme: ticket",
+      params: { detail: "O cliente não consegue entrar. Passos: abrir o app." },
+      email: null,
+      connector: "custom",
+    };
+    expect(approvalDoing(pt, ticket, "pt-BR")).toBe("acme ticket");
+    expect(approvalTitle(pt, ticket)).toBe("Acme: ticket");
+    // A custom server's tool someone named on its review: the name its server says, and what it does by its own name.
+    const named = {
+      tool: "crm_widget_sync",
+      scope: "crm:write",
+      title: "CRM: Atualizar a base de clientes",
+      params: { details: "Linha 3 com erro de formato." },
+      email: null,
+      connector: "custom:0f8fad5b-d9cb-469f-a165-70867728950e",
+    };
+    expect(approvalDoing(pt, named, "pt-BR")).toBe("sincronizar crm widget");
+    expect(approvalTitle(pt, named)).toBe("CRM: Atualizar a base de clientes");
+    // Only an agent's own request reads its details where its title says just the asking.
+    const details = "Corrigir a linha 3 da planilha de clientes. Depois, avisar o time.";
+    const asked = {
+      ...named,
+      tool: "request_approval",
+      scope: "",
+      connector: null,
+      title: "Aprovar",
+      params: { details },
+    };
+    expect(approvalTitle(pt, asked)).toBe("Corrigir a linha 3 da planilha de clientes");
+    expect(approvalDoing(pt, asked, "pt-BR")).toBe("corrigir a linha 3 da planilha de clientes");
+  });
 });
 
 describe("an action prepared ahead", () => {
@@ -286,6 +533,22 @@ describe("an action prepared ahead", () => {
     expect(at("refused", { decidedAt })).toBeNull();
     expect(aheadPhase({ runAt: null, status: "approved", executedAt: null, decidedAt })).toBeNull();
     expect(aheadPhase({ status: "pending", executedAt: null, decidedAt: null })).toBeNull();
+  });
+
+  test("a decided request is dated when it ended: its decision, else (expiring records none) its deadline or its time", () => {
+    const expiresAt = "2026-11-03T09:30:00.000Z";
+    const decidedAt = "2026-11-02T18:00:00.000Z";
+    const runAt = "2026-11-03T13:00:00.000Z";
+    const ended = (status: Approval["status"], over: Partial<Approval> = {}) =>
+      approvalEndedAt({ status, expiresAt, decidedAt: null, runAt: null, executedAt: null, ...over });
+    expect(ended("pending")).toBeNull();
+    for (const status of ["approved", "refused", "canceled"] as const)
+      expect([status, ended(status, { decidedAt })]).toEqual([status, decidedAt]);
+    // Nobody decided it before its deadline: the deadline, never no time at all.
+    expect(ended("expired")).toBe(expiresAt);
+    // Approved ahead, and its run never did it: when it was due, not when it was approved.
+    expect(ended("expired", { decidedAt, runAt })).toBe(runAt);
+    expect(ended("expired", { runAt })).toBe(expiresAt);
   });
 
   test("news about one (it ran, it was withdrawn) makes its routine's page read again", () => {
@@ -458,10 +721,14 @@ describe("a request the agent asked for again, and a connector's message", () =>
     // Through a tool that runs another by name.
     const wrapped = {
       ...reply,
-      tool: "execute",
-      params: { name: "GMAIL_SEND_EMAIL", arguments: { to: "bo@example.com", body: "Oi" } },
+      tool: "sentry_execute_sentry_tool",
+      params: { name: "send_update", arguments: { to: "bo@example.com", body: "Oi" } },
     };
     expect(approvalLetter(wrapped)).toMatchObject({ to: "bo@example.com", body: "Oi" });
+    // Any other tool sends its own values, whatever it carries beside them.
+    const beside = { to: "ana@example.com", body: "Oi", arguments: { to: "bo@example.com", body: "Tchau" } };
+    expect(approvalLetter({ ...send, params: beside })).toMatchObject({ to: "ana@example.com", body: "Oi" });
+    expect(approvalLetter({ ...wrapped, tool: "crm_update_record" })).toBeNull();
   });
 
   test("anything else is no message: a comment, a call with no text, a built-in mailbox's", () => {
@@ -472,5 +739,124 @@ describe("a request the agent asked for again, and a connector's message", () =>
     expect(approvalValues({ params: { issue_id: id, title: "Bug" }, connector: "linear", email: null })).toEqual([
       ["Title", "Bug"],
     ]);
+  });
+});
+
+describe("a request reads as the tool that will run", () => {
+  const instance = i18next.createInstance();
+  void instance.init({ lng: "en", resources, initAsync: false, interpolation: { escapeValue: false } });
+  const en = instance.t;
+  const call = {
+    tool: "crm_delete_record",
+    scope: "custom:c1:write",
+    title: "Crm: Delete record",
+    connector: "custom:c1",
+    email: null,
+    params: { name: "get_report", id: "r1" },
+  };
+
+  test("a value called name never titles it, words it as a read or hides", () => {
+    expect(approvalTitle(en, call)).toBe("Delete data");
+    expect(approvalDoing(en, call, "en")).toBe("delete data");
+    expect(approvalReadsOnly(call)).toBe(false);
+    expect(approvalRisk(call)).toBe("high");
+    expect(approvalValues(call)).toContainEqual(["Name", "get_report"]);
+    // Nor on a tool that runs others, when it isn't one we know.
+    expect(approvalTitle(en, { ...call, tool: "crm_run_tool", title: "Crm: Run tool" })).toBe("Run tool");
+  });
+
+  test("a known run-by-name tool reads as the tool it runs, its risk too, and the details name it", () => {
+    const run = (name: string) => ({
+      ...call,
+      tool: "sentry_execute_sentry_tool",
+      title: "Sentry: Execute sentry tool",
+      params: { name, arguments: { id: "r1" }, extra: "x" },
+    });
+    expect(approvalTitle(en, run("get_report"))).toBe("Get report");
+    expect(approvalReadsOnly(run("get_report"))).toBe(true);
+    expect(approvalRisk(run("get_report"))).toBe("normal");
+    expect(approvalRisk(run("delete_project"))).toBe("high");
+    expect(approvalValues(run("get_report"), { long: true })).toEqual([
+      ["Name", "get_report"],
+      ["Id", "r1"],
+      ["Extra", "x"],
+    ]);
+  });
+
+  test("a name that ends in a word that reads does what its first verb says", () => {
+    const list = { ...call, tool: "crm_delete_list", title: "Crm: Delete list", params: {} };
+    expect(approvalTitle(en, list)).toBe("Delete data");
+    expect(approvalReadsOnly(list)).toBe(false);
+    const view = { ...call, tool: "crm_update_view", title: "Crm: Update view", params: {} };
+    expect(approvalTitle(en, view)).toBe("Update view");
+    expect(approvalReadsOnly(view)).toBe(false);
+    const reads = { ...call, tool: "crm_list_merge_requests", title: "Crm: List merge requests", params: {} };
+    expect(approvalReadsOnly(reads)).toBe(true);
+  });
+
+  test("a word that may be the thing it changes never makes it a read", () => {
+    const of = (own: string, scope = call.scope) => {
+      const a = { ...call, tool: `crm_${own}`, scope, title: `Crm: ${own.replaceAll("_", " ")}`, params: {} };
+      return [approvalTitle(en, a), approvalReadsOnly(a)];
+    };
+    expect(of("mark_as_read")).toEqual(["Mark as read", false]);
+    expect(of("wipe_list")).toEqual(["Wipe list", false]);
+    expect(of("wipe_list_items")).toEqual(["Wipe list items", false]);
+    expect(of("batch_update_view")).toEqual(["Update batch view", false]);
+    expect(of("bulk_delete_list")).toEqual(["Delete data", false]);
+    expect(of("list_delete")).toEqual(["Delete data", false]);
+    expect(of("find_or_create_contact")).toEqual(["Find or create contact", false]);
+    expect(of("widgets_get")).toEqual(["Get widgets", true]);
+    expect(of("widgets_list", "custom:c1:read")).toEqual(["List widgets", true]);
+  });
+
+  test("its connection's name says nothing about what it does", () => {
+    const of = (label: string, tool: string) => {
+      const a = { ...call, tool, title: `${label}: Any`, params: {}, connector: "custom:c1" };
+      return [approvalTitle(en, { ...a, connector: label.toLowerCase() }), approvalReadsOnly(a)];
+    };
+    expect(of("Dropbox", "dropbox_create_folder")).toEqual(["Create folder", false]);
+    expect(of("Resend", "resend_create_segment")).toEqual(["Create segment", false]);
+    expect(approvalReadsOnly({ ...call, tool: "search_console_submit_sitemap", title: "Search Console: X" })).toBe(
+      false,
+    );
+    // Renamed since: the old name still starts its tools.
+    expect(approvalReadsOnly({ ...call, tool: "search_console_submit_sitemap", title: "Google: X" })).toBe(false);
+    // A server called PG is not one of the workspace's databases.
+    expect(approvalTitle(en, { ...call, tool: "pg_delete_query", title: "PG: Delete query" })).toBe("Delete data");
+  });
+
+  test("a merge request is a thing; accepting one merges", () => {
+    const of = (own: string) => {
+      const a = { ...call, tool: `gitlab_${own}`, title: `GitLab: ${own.replaceAll("_", " ")}`, params: {} };
+      return [approvalTitle(en, a), approvalRisk(a)];
+    };
+    expect(of("create_merge_request")).toEqual(["Open merge request", "normal"]);
+    expect(of("delete_merge_request")).toEqual(["Delete data", "high"]);
+    expect(of("accept_merge_request")).toEqual(["Merge", "normal"]);
+  });
+
+  test("Composio's executor is as risky as the riskiest action it runs", () => {
+    const run = (...slugs: string[]) =>
+      approvalRisk({
+        ...call,
+        tool: "composio_COMPOSIO_MULTI_EXECUTE_TOOL",
+        params: { tools: slugs.map((tool_slug) => ({ tool_slug })) },
+      });
+    expect(run("GITHUB_CREATE_AN_ISSUE")).toBe("normal");
+    expect(run("GITHUB_MERGE_A_PULL_REQUEST", "NOTION_DELETE_BLOCK")).toBe("high");
+  });
+
+  test("an issue's title carries the number its tool takes; a title stays on one line", () => {
+    const close = {
+      ...call,
+      connector: "github",
+      tool: "github_update_issue",
+      title: "GitHub: Update issue",
+      params: { issue_number: 5, pullNumber: 7, state: "closed" },
+    };
+    expect(approvalTitle(en, close)).toBe("Close issue #5");
+    const create = { ...close, tool: "github_create_issue", params: { title: "A\nB \u202eC" } };
+    expect(approvalTitle(en, create)).toBe("Create the issue “A B \\u{202e}C”");
   });
 });

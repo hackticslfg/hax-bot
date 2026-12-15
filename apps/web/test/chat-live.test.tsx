@@ -151,6 +151,10 @@ const typingBar = () => document.querySelector(".ac-typing") as HTMLElement;
 const bar = () => ({ textContent: typingBar().querySelector(".ac-typing__text")?.textContent ?? "" });
 const lastPerson = (state: ReturnType<typeof seedState>) => state.messages[state.messages.length - 1];
 
+/** The line above the composer: people typing or recording. */
+const typers = () => document.querySelector(".channel__composer > .ac-typing") as HTMLElement;
+const typersText = () => typers().querySelector(".ac-typing__text")?.textContent ?? "";
+
 /** The face's column of the conversation's last row while someone works here. */
 const tailFace = () => document.querySelector(".working-tail__face");
 
@@ -159,10 +163,10 @@ describe("the working row at the conversation's end (the bar above the composer 
     const { socket } = await open();
     await sendText("@atlas olha o deploy");
     expect(bar().textContent).toBe("Atlas pensando…");
-    // An agent at work: its face leads the row with its rings, no pixel orbit and no dots (those are for people typing).
+    // An agent at work: its face leads the row in its aura, no pixel orbit and no dots (those are for people typing).
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     expect(document.querySelector(".working-tail .ac-typing__dots")).toBeNull();
-    expect(tailFace()?.querySelector(".ac-orbit .ac-avatar--agent")).not.toBeNull();
+    expect(tailFace()?.querySelector(".ac-avatar--agent > .ac-aura")).not.toBeNull();
     // The words are the bar's.
     expect(rowsWith("Atlas está")).toHaveLength(0);
     await settle(4);
@@ -176,26 +180,26 @@ describe("the working row at the conversation's end (the bar above the composer 
     expect(document.querySelector(".ac-msg--streaming")).toBeNull();
     expect(rowsWith("Deploy ok")).toHaveLength(0);
     expect(bar().textContent).toBe("Atlas escrevendo…");
-    expect(tailFace()?.querySelector(".ac-orbit .ac-avatar--agent")).not.toBeNull();
+    expect(tailFace()?.querySelector(".ac-avatar--agent > .ac-aura")).not.toBeNull();
     await push(socket, { type: "agent.idle", ...run });
     await settle();
     expect(bar().textContent).toBe("");
   });
 
-  test("an agent out of view and people: 'Atlas pensando… · João digitando…'; our typing frames are throttled", async () => {
+  test("an agent at work and someone typing: the agent's row stays its own, who types is above the composer; our typing frames are throttled", async () => {
     const { socket } = await open();
     await sendText("@atlas tudo certo?");
     await settle(2);
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
     expect(bar().textContent).toBe("Atlas pensando…");
-    // Who is typing comes after the agent's own words and time, on the pill as wide as the composer.
-    expect(typingBar().querySelector(".ac-typing__also")?.textContent).toBe("João digitando…");
+    expect(document.querySelector(".working-tail")?.textContent).not.toContain("João");
+    expect(typersText()).toBe("João está digitando…");
     await push(socket, { type: "agent.typing", threadId: null, runId: "r-g", agentId: ATLAS_ID });
     await settle();
-    // Atlas writes now; it stays on the card while it works.
+    // Atlas writes now; it stays on its row while it works, and who types stays above the composer.
     expect(bar().textContent).toBe("Atlas escrevendo…");
-    expect(typingBar().querySelector(".ac-typing__also")?.textContent).toBe("João digitando…");
+    expect(typersText()).toBe("João está digitando…");
     for (const v of ["o", "oi", "oi ", "oi j"])
       await act(async () => fireEvent.change(composer(), { target: { value: v } }));
     // One frame per new message (the first one's, then this one's first keystroke), its next keystrokes throttled.
@@ -205,20 +209,19 @@ describe("the working row at the conversation's end (the bar above the composer 
     ]);
   });
 
-  test("someone typing alone: the dots, their face and 'João está digitando…', gone once their message comes", async () => {
+  test("someone typing alone: the dots and 'João está digitando…' above the composer, no face, gone once their message comes", async () => {
     const { socket } = await open();
-    expect(typingBar().dataset.active).toBe("false");
+    expect(typers().dataset.typing).toBeUndefined();
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect(typingBar().dataset.active).toBe("true");
-    expect(bar().textContent).toBe("João está digitando…");
-    // People only: the typing dots lead in the face's column (the rings are for agents), their face in the stack, no
-    // clock and no stop.
-    expect(tailFace()?.querySelector(".ac-typing__dots")).not.toBeNull();
-    expect(tailFace()?.querySelector(".ac-orbit")).toBeNull();
-    expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
-    expect(typingBar().querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
-    expect(typingBar().querySelector(".ac-typing__elapsed, .stop-run")).toBeNull();
+    expect(typers().dataset.typing).toBe("true");
+    expect(typersText()).toBe("João está digitando…");
+    // People only: no working row in the conversation (that is the agents'), the dots lead the line, no face, no clock
+    // and no stop.
+    expect(document.querySelector(".working-tail")).toBeNull();
+    expect(typers().querySelector(":scope > .ac-typing__dots")).not.toBeNull();
+    expect(typers().querySelector(".ac-typing__tok, .ac-avatar")).toBeNull();
+    expect(typers().querySelector(".ac-typing__elapsed, .stop-run")).toBeNull();
     await push(socket, {
       type: "message.created",
       messageId: "m-joao",
@@ -234,7 +237,21 @@ describe("the working row at the conversation's end (the bar above the composer 
       },
     });
     await settle();
-    expect(typingBar().dataset.active).toBe("false");
+    // Their message ends it at once: the linger is only for a frame running out.
+    expect(typers().dataset.typing).toBeUndefined();
+  });
+
+  test("a frame running out lingers a moment before the line goes, so a pause doesn't make it blink", async () => {
+    const { socket } = await open();
+    await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 300 });
+    await settle();
+    expect(typersText()).toBe("João está digitando…");
+    await act(() => new Promise((r) => setTimeout(r, 1100)));
+    await settle();
+    expect(typersText()).toBe("João está digitando…");
+    await act(() => new Promise((r) => setTimeout(r, 1900)));
+    await settle();
+    expect(typers().dataset.typing).toBeUndefined();
   });
 
   test("my own typing never shows, and someone typing in a thread shows in that thread, not here", async () => {
@@ -242,7 +259,8 @@ describe("the working row at the conversation's end (the bar above the composer 
     await push(socket, { type: "user.typing", userId: "u-walter", threadId: null, ttlMs: 6000 });
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: "m-1", ttlMs: 6000 });
     await settle();
-    expect(typingBar().dataset.active).toBe("false");
+    expect(typers().dataset.typing).toBeUndefined();
+    expect(document.querySelector(".working-tail")).toBeNull();
   });
 
   test("in a thread: who types there shows (not who types in the channel), and my typing frames name the thread", async () => {
@@ -263,7 +281,7 @@ describe("the working row at the conversation's end (the bar above the composer 
     await settle(2);
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect((panel.querySelector(".ac-typing") as HTMLElement).dataset.active).toBe("false");
+    expect((panel.querySelector(".ac-typing") as HTMLElement).dataset.typing).toBeUndefined();
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: "m-1", ttlMs: 6000 });
     await settle();
     expect(panel.querySelector(".ac-typing .ac-typing__text")?.textContent).toBe("João está digitando…");
@@ -274,7 +292,7 @@ describe("the working row at the conversation's end (the bar above the composer 
     ]);
   });
 
-  test("several agents and people: one short line, three small faces at most, no clock or stop", async () => {
+  test("several agents and people: the agents' row, one short line, faces of agents only; who types above the composer", async () => {
     const { socket } = await open();
     const a = { threadId: null, runId: "r-a", agentId: ADA_ID };
     await push(socket, {
@@ -287,32 +305,30 @@ describe("the working row at the conversation's end (the bar above the composer 
     await push(socket, { type: "agent.run", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "running" });
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect(bar().textContent).toBe("Ada e Atlas estão trabalhando · João está digitando…");
-    // Who is typing is a piece of its own, after the agents' words and their " · " (which give way first on a short
-    // bar), then the names, never what they do.
-    expect(typingBar().querySelector(".ac-typing__agents")?.textContent).toBe("Ada e Atlas estão trabalhando · ");
-    const people = typingBar().querySelector(".ac-typing__people");
+    expect(bar().textContent).toBe("Ada e Atlas estão trabalhando…");
+    expect(typingBar().querySelector(".ac-typing__people")).toBeNull();
+    // Who is typing is the line above the composer, its names giving way first, never what they do.
+    const people = typers().querySelector(".ac-typing__people");
     expect(people?.textContent).toBe("João está digitando…");
     expect(people?.querySelector(".ac-typing__typers")?.textContent).toBe("João");
-    // Three faces: the first agent's with its rings, leading the row, and two small ones on the line.
-    expect(tailFace()?.querySelector(".ac-orbit")).not.toBeNull();
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(2);
+    // Two agents, two faces: the first's in its aura leading the row, the other small on the line; never a person's.
+    expect(tailFace()?.querySelector(".ac-aura")).not.toBeNull();
+    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
+    expect(typingBar().querySelector(".ac-avatar--person")).toBeNull();
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     // The time, "Ver" and the stop are one agent's: with two at work the line shows none (the composer still stops).
     expect(typingBar().querySelector(".run-tail")).toBeNull();
     expect(within(typingBar()).queryByRole("button", { name: "Ver" })).toBeNull();
     expect(within(typingBar()).queryByRole("button", { name: "Parar" })).toBeNull();
-    // One leaves: the other gets its own line back, with its time.
+    // One leaves: the other gets its own line back, with its time, and nobody else's words.
     await push(socket, { type: "agent.idle", threadId: null, runId: "r-b", agentId: ATLAS_ID });
     await push(socket, { type: "run.finished", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "done" });
     await settle();
     expect(bar().textContent).toStartWith("Ada consultando o GitHub");
     const took = typingBar().querySelector(".run-tail__clock") as HTMLElement;
     expect(took.textContent).toBe("1 min");
-    // Who is typing on a row of its own under the line, so the agent's step keeps the line; the time and the stop stay
-    // the agent's.
-    expect(took.closest(".run-tail")?.nextElementSibling).toBeNull();
-    expect(typingBar().querySelector(".working-tail__also")?.textContent).toBe("João digitando…");
+    expect(typingBar().textContent).not.toContain("João");
+    expect(typersText()).toBe("João está digitando…");
     // Tabular figures: the minutes turn without nudging what is beside them.
     expect(took.classList.contains("ac-num")).toBe(true);
   });
@@ -386,10 +402,13 @@ describe("bottom anchoring", () => {
     const button = latest() as HTMLElement;
     expect(button.getAttribute("aria-label")).toBe("Ir para as mensagens mais recentes");
     expect(button.tabIndex).toBe(0);
-    // At the list's bottom edge: right after the messages, right before the composer and its working bar.
+    // At the list's bottom edge: in the floor over the composer's top edge (which takes no room), the composer right
+    // after the messages.
     const dock = button.closest(".channel__latest") as HTMLElement;
-    expect(dock.previousElementSibling).toBe(log);
-    expect(dock.nextElementSibling?.className).toBe("channel__composer");
+    const floor = dock.parentElement as HTMLElement;
+    expect(floor.className).toBe("channel__floor");
+    expect(floor.parentElement?.className).toBe("channel__composer");
+    expect(floor.parentElement?.previousElementSibling === log).toBe(true);
     const at = button.parentElement as HTMLElement;
     expect(at.querySelector(".channel__latest-count")).toBeNull();
     await push(socket, {
@@ -660,7 +679,7 @@ describe("receipts: a check with a popover", () => {
     expect(screen().queryByRole("dialog", { name: "Agentes" })).toBeNull();
   });
 
-  test("failure: alert icon + 'Não conseguiu responder · Tentar de novo'; nobody: two checks, its popover says it with 'Chamar um agente', each by its face", async () => {
+  test("failure: who couldn't answer, in the failure's color with no mark, then Try again; nobody: two checks, its popover says it with Call an agent, each by its face", async () => {
     const seeded = seedState();
     const [ada, atlas] = seeded.agents;
     if (ada) ada.appearance = { color: "green", eyes: "happy", accessory: "headphones" };
@@ -705,8 +724,10 @@ describe("receipts: a check with a popover", () => {
 
     await push(socket, { type: "message.claimed", messageId: root?.id, agentId: ATLAS_ID });
     await push(socket, { type: "message.handled", messageId: root?.id, agentId: ATLAS_ID, status: "failed" });
-    expect(icon(checkOf("alguém viu o erro?"))).toBe("M10 6.5v4M10 13.5v.01");
-    expect(receipt().textContent).toContain("Não conseguiu responder·Tentar de novo");
+    // The line says it in words alone: no alert mark before them, none by the time either.
+    expect(checkOf("alguém viu o erro?")).toBeNull();
+    expect(receipt().querySelector(".ac-receipt__failed")?.textContent).toBe("Atlas não conseguiu responder");
+    expect(receipt().textContent).toBe("Atlas não conseguiu responder·Tentar de novo");
     await act(async () => fireEvent.click(within(receipt()).getByRole("button", { name: "Tentar de novo" })));
     await settle(4);
     expect(
@@ -932,8 +953,6 @@ describe("receipts: who picked the agents for a message nobody mentioned", () =>
       [{ step: "rule", rule: "follow_up" }, "Segue a conversa com a Ada"],
       // Alone with the team: no line, the decision stays stored.
       [{ step: "rule", rule: "alone" }, null],
-      // Stored before the team's coordinator was retired (ADR 0137): the default rule's line.
-      [{ step: "rule", rule: "coordinator" }, "Ninguém foi chamado, então a Ada respondeu"],
     ];
     for (const [i, [decidedBy, words]] of cases.entries()) {
       const text = `pergunta ${i + 1}`;
@@ -1247,10 +1266,10 @@ describe("memory changes and proposals in the chat", () => {
       },
     });
     await settle();
-    expect(screen().getByRole("group", { name: "Proposta de mudança de Ada" })).toBeTruthy();
+    expect(screen().getByRole("group", { name: "Propus mudar as instruções de Ada" })).toBeTruthy();
   });
 
-  test("a proposal in the chat: Ver a mudança opens the diff, nothing to edit or decide; its review's end lands live", async () => {
+  test("a proposal in the chat: See the change opens the diff, nothing to edit or decide; its review's end lands live in the same bubble", async () => {
     const state = seedState();
     state.messages.push({
       id: "msg-prop",
@@ -1264,10 +1283,9 @@ describe("memory changes and proposals in the chat", () => {
       createdAt: new Date().toISOString(),
     });
     const { socket } = await open(state);
-    const card = screen().getByRole("group", { name: "Proposta de mudança de Ada" });
-    expect(card.getAttribute("data-ask-kind")).toBe("proposal");
-    // While the agent's review weighs it (ADR 0219), its head says so.
-    expect(card.querySelector(".rq__state--other")?.textContent).toBe("Avaliando…");
+    const card = screen().getByRole("group", { name: "Propus mudar as instruções de Ada" });
+    // While the agent's review weighs it (ADR 0219), its quiet line says so.
+    expect(card.querySelector(".ag-chg__state")?.textContent).toBe("Avaliando…");
     // The change is behind "See the change", drawn as its Markdown in green and red blocks.
     expect(card.querySelector(".ac-diff__block--add")).toBeNull();
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Ver a mudança" })));
@@ -1275,7 +1293,7 @@ describe("memory changes and proposals in the chat", () => {
     for (const name of ["Editar", /^Aceitar/, /^Recusar/])
       expect(within(card).queryByRole("button", { name })).toBeNull();
     expect(within(card).queryByRole("textbox")).toBeNull();
-    // Its review applied it: the server says so to whoever looks after Ada, and the same card ends.
+    // Its review applied it: the server says so to whoever looks after Ada, and the bubble says it was made.
     const prop = state.proposals.find((p) => p.id === "prop-1");
     if (!prop) throw new Error("no prop-1");
     Object.assign(prop, {
@@ -1283,6 +1301,7 @@ describe("memory changes and proposals in the chat", () => {
       reviewed: true,
       decidedByAgent: { agentId: ADA_ID, name: "Ada" },
       review: "O João pediu isso três vezes.",
+      reviewLocale: "pt-BR",
       undoable: true,
       decidedAt: new Date().toISOString(),
     });
@@ -1294,12 +1313,11 @@ describe("memory changes and proposals in the chat", () => {
       }),
     );
     await settle(4);
-    const done = screen().getByRole("group", { name: "Proposta de mudança de Ada" });
-    expect(done.classList.contains("rq--ended")).toBe(true);
-    expect(done.querySelector(".rq-done__mark[data-done]")).not.toBeNull();
-    expect(done.querySelector(".rq__answer-text")?.firstChild?.textContent).toBe("Aplicado pela Ada");
-    expect(done.querySelector(".rq__answer-note")?.textContent).toBe("O João pediu isso três vezes.");
-    expect(within(done).getByRole("button", { name: "Desfazer" })).toBeTruthy();
+    // Made: the agent's sentence, with the change behind a button and Undo.
+    expect(screen().queryByRole("group", { name: "Propus mudar as instruções de Ada" })).toBeNull();
+    const line = screen().getByRole("group", { name: "Mudei as instruções de Ada" });
+    expect(within(line).getByRole("button", { name: "Ver a mudança" })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: "Desfazer" })).toBeTruthy();
     expect(state.calls.some((c) => c.method === "proposals.accept")).toBe(false);
   });
 });

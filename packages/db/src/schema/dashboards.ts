@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -18,12 +19,15 @@ import { users } from "./auth";
 import { organizations } from "./tenancy";
 import { routines } from "./work";
 
-/** A fixed tile of a person's home board, placed among its widgets (ADR 0135 §9). */
+/**
+ * A fixed tile of a person's home board, placed among its widgets (ADR 0135 §9), sized in the board's cells as a widget
+ * is (§23): 2, 4 or 8 wide, 2 to 4 rows tall.
+ */
 export interface DashboardHomeTile {
   key: "waiting" | "working";
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: 2 | 4 | 8;
+  h: 2 | 3 | 4;
 }
 
 /**
@@ -79,6 +83,8 @@ export const dashboards = pgTable(
     editRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** Shown first in the list (its owner or an admin sets it). */
     pinned: boolean().notNull().default(false),
+    /** The board Home shows to members without a personal choice (ADR 0135 §24). Only for the whole workspace. */
+    workspaceDefault: boolean().notNull().default(false),
     /** Order in the list among the pinned or the rest, lowest first. */
     position: doublePrecision().notNull().default(0),
     /** A home board's fixed tiles ("Waiting on you", "Working now") and where they sit; empty for a board. */
@@ -93,6 +99,7 @@ export const dashboards = pgTable(
   (t) => [
     index("dashboards_org_audience").on(t.orgId, t.audience).where(sql`${t.deletedAt} is null`),
     index("dashboards_org_owner").on(t.orgId, t.ownerUserId).where(sql`${t.deletedAt} is null`),
+    uniqueIndex("dashboards_one_default").on(t.orgId).where(sql`${t.workspaceDefault}`),
     // One home board per person and workspace.
     uniqueIndex("dashboards_one_home")
       .on(t.orgId, t.ownerUserId)
@@ -130,8 +137,9 @@ export const dashboardWidgets = pgTable(
     sources: text().array().notNull().default(sql`'{}'::text[]`),
     /** Order on its board, lowest first. */
     position: doublePrecision().notNull().default(0),
-    w: integer().notNull().default(1),
-    h: integer().notNull().default(1),
+    /** Its size in the board's cells (ADR 0135 §23): 2, 4 or 8 wide (of 8), 2 to 4 rows tall. */
+    w: integer().notNull().default(2),
+    h: integer().notNull().default(2),
     /** `half` | `hour` | `day` | `week` | `manual`. */
     schedule: text().notNull().default("manual"),
     alertEnabled: boolean().notNull().default(false),
@@ -204,4 +212,82 @@ export const dashboardWidgetUpdates = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("dashboard_widget_updates_widget").on(t.widgetId, t.createdAt)],
+);
+
+/** A field of a successful read (ADR 0308). A text template has one literal {value} slot. */
+export type WidgetReadField =
+  | { kind: "column"; name: string }
+  | { kind: "json"; path: string[] }
+  | { kind: "text"; line: string; decimal: "." | "," };
+
+/**
+ * Private to the engine. Reference the original tool_call instead of copying its arguments. An erased run leaves
+ * no usable read: the next scheduled refresh goes back to the agent. The fingerprint binds the call, its field
+ * and the widget's instructions, so changing sources also starts a fresh series.
+ */
+export const dashboardWidgetRecipes = pgTable("dashboard_widget_recipes", {
+  widgetId: uuid()
+    .primaryKey()
+    .references(() => dashboardWidgets.id, { onDelete: "cascade" }),
+  orgId: uuid()
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  stepId: uuid().notNull(),
+  field: jsonb().$type<WidgetReadField>().notNull(),
+  fingerprint: text().notNull(),
+  reviewedAt: timestamp({ withTimezone: true }).notNull(),
+  /** The alert condition and recipient that already heard about the current incident, hashed. */
+  activeAlert: text(),
+});
+
+/** One good reading per half-hour slot, for comparing like periods beyond the short history on the card. */
+export const dashboardWidgetSamples = pgTable(
+  "dashboard_widget_samples",
+  {
+    widgetId: uuid()
+      .notNull()
+      .references(() => dashboardWidgetRecipes.widgetId, { onDelete: "cascade" }),
+    orgId: uuid().notNull(),
+    at: timestamp({ withTimezone: true }).notNull(),
+    value: doublePrecision().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.widgetId, t.at] })],
+);
+
+/**
+ * The two or three numbers that tell one person their week went well: each points at a number the workspace already
+ * has, and the right hand reads it at the slot of that person's card and compares it with the week before. Their
+ * weekly card (and the daily one, on a sharp move) leads with them. `source_kind`: `widget` (`source_id` a widget: its
+ * one number, or its item named `label`), `routine` (`source_id` a routine: the number after `label` in its latest
+ * report) or `database` (`source_id` a database connection: the first cell of `query`, read-only under `agent_id`'s
+ * rules there, ADR 0039; `database` names one database of a whole server). A database keeps no history, so each slot's
+ * reading is kept in `readings`, oldest first.
+ */
+export const workspaceKpis = pgTable(
+  "workspace_kpis",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Who named it: the only one whose cards show it. */
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** `widget` | `routine` | `database`. */
+    sourceKind: text().notNull(),
+    sourceId: uuid().notNull(),
+    label: text().notNull().default(""),
+    agentId: uuid(),
+    database: text(),
+    query: text(),
+    higherIsBetter: boolean().notNull().default(true),
+    position: integer().notNull().default(0),
+    readings: jsonb().$type<{ at: string; value: number }[]>().notNull().default([]),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("workspace_kpis_person").on(t.orgId, t.userId)],
 );

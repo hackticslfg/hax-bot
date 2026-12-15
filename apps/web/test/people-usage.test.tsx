@@ -147,7 +147,10 @@ describe("IA e uso › Pessoas", () => {
     expect(text(joao)).toContain("US$ 30,00");
     expect(text(joao)).toContain("No limite");
     expect(text(joao)).toContain("Em conversa privada com Atlas");
-    expect(text(document.body)).toContain("0 perto do limite · 1 no limite · 1 sem uso no período");
+    // The counts are the filters' own, never a line repeating them.
+    expect(text(screen().getByRole("button", { name: /^No limite/ }))).toContain("1");
+    expect(text(screen().getByRole("button", { name: /^Sem uso/ }))).toContain("1");
+    expect(text(document.body)).not.toContain("no limite ·");
     expect(text(document.body)).toContain("Agora");
 
     await click(joao);
@@ -228,14 +231,14 @@ describe("IA e uso › Pessoas", () => {
     );
     // One list of settings rows. With no default, the default's select says Sem limite, never an empty box.
     const limits = document.querySelector(".pu-limits") as HTMLElement;
-    expect(limits.querySelector(":scope .settings-rows > .settings-row")).toBeTruthy();
+    expect(limits.querySelector(":scope .ac-setrows > .ac-setrow")).toBeTruthy();
     expect(limits.querySelector("#pu-default")?.textContent).toContain("Sem limite");
     // What happens at the limit is a short choice, its two sentences behind the row's ⓘ, and the 80% notice a switch.
     expect(limits.querySelector("#pu-when")?.textContent).toContain("Parar trabalho novo");
     expect(within(limits).getByRole("button", { name: "Sobre Quando alguém chega no limite" })).toBeTruthy();
     expect(within(limits).getByRole("switch", { name: "Avisar em 80%" }).getAttribute("aria-checked")).toBe("true");
     // The exceptions are a group of the list, its heading on the rows' words, "Adicionar pessoa" at its end.
-    const exceptions = [...limits.querySelectorAll(".settings-rows > .ac-grouphead")].find((h) =>
+    const exceptions = [...limits.querySelectorAll(".ac-setrows > .ac-grouphead")].find((h) =>
       h.textContent?.startsWith("Exceções"),
     );
     expect(exceptions?.querySelector(".ac-grouphead__aside")).toBeTruthy();
@@ -284,7 +287,7 @@ describe("IA e uso › Pessoas", () => {
       ["ja", "ロール別"],
     ] as const) {
       await showIn(services, lang);
-      expect(limits.querySelectorAll(".settings-rows > .ac-grouphead")).toHaveLength(2);
+      expect(limits.querySelectorAll(".ac-setrows > .ac-grouphead")).toHaveLength(2);
       expect(text(limits)).toContain(byRole);
       expect(text(limits)).toContain("Kundenbetreuung und Qualitätssicherung");
     }

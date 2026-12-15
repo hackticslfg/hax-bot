@@ -69,7 +69,9 @@ import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useIsThisMac } from "@/components/ThisMac";
-import { thisMac } from "@/lib/desktop";
+import { desktopHasSettingsLayer, thisMac } from "@/lib/desktop";
+import { publicOrigin } from "@/lib/public-origin";
+import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { FlowFooter, type FlowProps } from "./flow";
 import { DevicePortrait } from "./parts";
@@ -116,7 +118,7 @@ export function WifiIphoneOffer({ host, card = false }: { host: ComputerDevice; 
   );
   return card ? (
     <Card aria-labelledby="dv-pc-wifi">
-      <CardHeader id="dv-pc-wifi" icon="phone" title={t("devices.phonesHere")} />
+      <CardHeader id="dv-pc-wifi" title={t("devices.phonesHere")} />
       {list}
     </Card>
   ) : (
@@ -322,8 +324,15 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
   const { t } = useTranslation();
   const { org } = useOrg();
   const computer = host.name;
-  // In the app on that very Mac, System Settings opens on the Local Network list from here.
+  // In the app on that very Mac, the Local Network permission is asked here, just in time (ADR 0265 §7): as the first
+  // pairing starts (once: after that the app opens System Settings, which a pairing shouldn't do by itself), and again
+  // from the failure it causes.
   const here = useIsThisMac(org.id, host.id);
+  useEffect(() => {
+    if (!mac || !here || !desktopHasSettingsLayer() || storage.get(STORAGE_KEYS.localNetworkAsked) === "1") return;
+    storage.set(STORAGE_KEYS.localNetworkAsked, "1");
+    void thisMac.localNetwork().catch(() => {});
+  }, [mac, here]);
   const p = pair.pairing;
   const localNetwork = mac && here && failedOnLocalNetwork(p);
   const found = p !== undefined && (p.state === "pairing" || p.state === "connecting" || p.state === "connected");
@@ -338,10 +347,11 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
   const code = pair.way === "code";
   return (
     <ol className="dv-steps">
+      {/* Done, a step's how-to goes, as a USB setup's folded steps do: its title says what was done. */}
       <Step
         state={found ? "done" : "waiting"}
         title={t("devices.android.devOptions")}
-        text={t("devices.android.devOptionsText")}
+        text={found ? undefined : t("devices.android.devOptionsText")}
       >
         <SettingRowDrawing
           title={t("devices.android.buildNumber")}
@@ -352,7 +362,7 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
       <Step
         state={found ? "done" : "waiting"}
         title={t("devices.wifiPair.wireless")}
-        text={t("devices.wifiPair.wirelessText")}
+        text={found ? undefined : t("devices.wifiPair.wirelessText")}
       >
         <UsbPrompt wifi />
       </Step>
@@ -377,7 +387,7 @@ function WifiSteps({ pair, host, mac }: { pair: WifiPair; host: ComputerDevice; 
         {failed && (!code || localNetwork) && (
           <span className="dv-step__acts">
             {localNetwork && (
-              <Button size="sm" onClick={() => void thisMac.openLocalNetworkSettings().catch(() => {})}>
+              <Button size="sm" onClick={() => void thisMac.localNetwork().catch(() => {})}>
                 {t("devices.wifiPair.openLocalNetwork")}
               </Button>
             )}
@@ -563,7 +573,9 @@ export function AndroidFlow({
   );
   if (paired && host) return <PhoneConnected phone={paired} host={host} onClose={onClose} />;
   if (stage.kind === "ready" && host) return <PhoneConnected phone={stage.phone} host={host} onClose={onClose} />;
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  // The address the phone opens: this server's public one, never the loopback address of the computer that runs it
+  // (ADR 0265 §5).
+  const origin = typeof window === "undefined" ? "" : publicOrigin();
   const guide =
     host && PHONE_APP_IN_STORE.android
       ? `${origin}/org/${org.id}/settings/devices/android-setup?computer=${encodeURIComponent(host.id)}`
@@ -798,7 +810,7 @@ function XcodeFixActs({
   return (
     <span className="dv-step__acts">
       {fixButton(t(stage === "offer" ? "devices.iphone.xcodeFix.fix" : "common.retry"))}
-      <Button size="sm" onClick={onTerminal}>
+      <Button size="sm" variant="link" onClick={onTerminal}>
         {t("devices.iphone.xcodeFix.terminal")}
       </Button>
     </span>

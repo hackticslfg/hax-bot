@@ -43,6 +43,10 @@ describe("what the agent did on its desktop, on its message", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(8);
 
+    // A site its browser isn't known to have opened: its letter, nothing asked of it.
+    expect(document.querySelector(".brw-trail .brw-site-icon--letter")).toBeTruthy();
+    expect(document.querySelector('.brw-trail img[src^="https://"]')).toBeNull();
+
     const desk = screen().getByRole("group", { name: "Tela da Ada" });
     // Closed into one band that opens to the steps: the app, its steps, how long.
     const band = within(desk).getByRole("button", { expanded: false });

@@ -411,6 +411,8 @@ test("org detail: owners and admins, and counts of what is in it", async () => {
       uploadBytesPerDay: null,
       platformUsdPerMonth: null,
       connectorUsdPerMonth: null,
+      biggerComputer: null,
+      biggerDisk: null,
       updatedAt: null,
     },
     meters: {
@@ -681,7 +683,6 @@ test("external provisioning: requests, progress, the workspace's computer and it
     { state: "ready" },
     { state: "preparing", step: "flying" },
     { state: "waiting", reason: "bored" },
-    { state: "problem", etaSeconds: -1 },
     { state: "preparing", specs: { cpus: 0, memoryGb: 8, diskGb: 75 } },
     { state: "preparing", expectedReadyAt: "in ten minutes" },
     { state: "preparing", expectedReadyAt: new Date(Date.now() + 8 * 86_400_000).toISOString() },
@@ -725,9 +726,6 @@ test("external provisioning: requests, progress, the workspace's computer and it
     expectedReadyAt: readyAt,
     specs,
   });
-  // An older client's words still go through.
-  expect((await put(`/orgs/${orgId}/provisioning`, { state: "waiting", reason: "approval" })).status).toBe(204);
-  expect((await put(`/orgs/${orgId}/provisioning`, { state: "preparing", etaSeconds: 600 })).status).toBe(204);
   expect((await put(`/orgs/${orgId}/provisioning`, { state: "preparing", step: "connecting", specs })).status).toBe(
     204,
   );
@@ -997,6 +995,8 @@ test("limits: set them all, read back with what the workspace uses; any standing
     uploadBytesPerDay: 10 * 1024 ** 3,
     platformUsdPerMonth: 10,
     connectorUsdPerMonth: 4.35,
+    biggerComputer: { cpus: 16, memoryGb: 32 },
+    biggerDisk: { gb: 1000 },
   };
   for (const bad of [
     {},
@@ -1009,6 +1009,8 @@ test("limits: set them all, read back with what the workspace uses; any standing
     { ...limits, platformUsdPerMonth: 100_001 },
     { ...limits, platformUsdPerMonth: "10" },
     { ...limits, connectorUsdPerMonth: -1 },
+    { ...limits, biggerComputer: { cpus: 0, memoryGb: 32 } },
+    { ...limits, biggerDisk: { gb: 0 } },
   ]) {
     expect({ bad, status: (await put(`/orgs/${orgId}/limits`, bad)).status }).toEqual({ bad, status: 400 });
   }
@@ -1045,6 +1047,8 @@ test("limits: set them all, read back with what the workspace uses; any standing
     membersMax: null,
     payerUserId: null,
     connectorUsdPerMonth: null,
+    biggerComputer: null,
+    biggerDisk: null,
     updatedAt: expect.any(String),
   });
   expect(heard).toEqual([{ type: "org.limits", orgId }]);

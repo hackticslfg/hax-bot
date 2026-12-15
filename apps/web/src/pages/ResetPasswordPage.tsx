@@ -65,6 +65,7 @@ export function ResetPasswordPage({ token }: { token?: string }) {
                       className="auth__big"
                       type={show ? "text" : "password"}
                       aria-label={t("auth.reset.title")}
+                      placeholder={t("auth.password")}
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

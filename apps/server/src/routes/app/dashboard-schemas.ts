@@ -22,7 +22,10 @@ export const WidgetSchedule = z.enum(WIDGET_SCHEDULES).openapi("WidgetSchedule",
   description:
     "`half` every 30 minutes (the floor), `hour` on the hour, `day` at 08:00, `week` Mondays at 08:00 (in the time zone of who set it up), `manual` only when asked.",
 });
-export const WidgetSize = z.enum(WIDGET_SIZES).openapi("WidgetSize", { description: "S = 1×1, M = 2×1, L = 2×2." });
+export const WidgetSize = z.enum(WIDGET_SIZES).openapi("WidgetSize", {
+  description:
+    "Width × height in the board's cells (ADR 0135 §23): 2, 4 or 8 wide (a quarter, half or all of the 8-column board), 2, 3 or 4 rows tall.",
+});
 export const WidgetStatus = z.enum(WIDGET_STATUSES).openapi("WidgetStatus");
 export const DashboardAudience = z.enum(["workspace", "roles", "private"]).openapi("DashboardAudience", {
   description: "Every member, whoever holds one of `roleIds` at the time, or only its owner.",
@@ -32,7 +35,10 @@ export const DashboardEditPolicy = z.enum(["viewers", "owner", "roles"]).openapi
     "Whoever sees it; only its owner and admins; or, besides them, whoever sees it and holds one of `editRoleIds`.",
 });
 
-const Span = z.union([z.literal(1), z.literal(2)]);
+/** A widget's or tile's width in the board's cells and its height in rows (ADR 0135 §23). */
+const Width = z.union([z.literal(2), z.literal(4), z.literal(8)]);
+const Height = z.union([z.literal(2), z.literal(3), z.literal(4)]);
+const Delta = z.object({ text: z.string(), up: z.boolean().openapi({ description: "The good direction, any sign." }) });
 
 export const WidgetSpec = z
   .discriminatedUnion("kind", [
@@ -76,11 +82,91 @@ export const WidgetSpec = z
         .max(WIDGET_LIMITS.rows),
     }),
     z.object({ kind: z.literal("text"), items: z.array(z.string()).max(WIDGET_LIMITS.items) }),
+    z.object({
+      kind: z.literal("stats"),
+      items: z
+        .array(
+          z.object({
+            label: z.string(),
+            value: z.number(),
+            prefix: z.string().optional(),
+            suffix: z.string().optional(),
+            delta: Delta.optional(),
+            spark: z.array(z.number()).optional(),
+          }),
+        )
+        .min(WIDGET_LIMITS.statsMin)
+        .max(WIDGET_LIMITS.statsMax),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("rank"),
+      rows: z
+        .array(z.object({ label: z.string(), value: z.number(), delta: Delta.optional() }))
+        .max(WIDGET_LIMITS.rows),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("days"),
+      end: z.string().openapi({ description: "The last day, YYYY-MM-DD." }),
+      values: z.array(z.number()).max(WIDGET_LIMITS.days).openapi({ description: "One per day, oldest first." }),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("status"),
+      rows: z
+        .array(
+          z.object({
+            label: z.string(),
+            state: z.enum(["ok", "warn", "down"]),
+            value: z.string(),
+            checks: z
+              .array(z.number())
+              .max(WIDGET_LIMITS.checks)
+              .openapi({ description: "The last checks, oldest first: 1 fine, 0 down, between slow." }),
+          }),
+        )
+        .max(WIDGET_LIMITS.statusRows),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("funnel"),
+      steps: z
+        .array(z.object({ label: z.string(), value: z.number() }))
+        .min(WIDGET_LIMITS.stepsMin)
+        .max(WIDGET_LIMITS.stepsMax),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("share"),
+      parts: z
+        .array(z.object({ label: z.string(), value: z.number() }))
+        .min(WIDGET_LIMITS.partsMin)
+        .max(WIDGET_LIMITS.partsMax),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
   ])
   .openapi("WidgetSpec", { description: "What a widget draws (`@agenteschat/ui/widgets/spec`)." });
 
+/** The tool call a widget's run is in while it builds or updates (the card's foot says it in words). */
+const WidgetStep = z
+  .object({
+    tool: z.string(),
+    connector: z.string().nullable(),
+    service: z.string().nullable(),
+    at: z.string(),
+  })
+  .nullable()
+  .openapi({
+    description:
+      "While it is building or updating: the tool call its run is in (the app says it in words). Null between calls and otherwise.",
+  });
+
 export const HomeTile = z
-  .object({ key: z.enum(["waiting", "working"]), position: z.number(), w: Span, h: Span })
+  .object({ key: z.enum(["waiting", "working"]), position: z.number(), w: Width, h: Height })
   .openapi("HomeTile", { description: "A home board's fixed tile (Waiting on you, Working now) among its widgets." });
 
 const DashboardOwner = z.object({ kind: z.enum(["person", "agent"]), id: z.string(), name: z.string() });
@@ -114,7 +200,7 @@ export const DashboardSummary = z
     ownerUserId: z.string().nullable(),
     mine: z.boolean(),
     widgetCount: z.number().int(),
-    thumbs: z.array(z.object({ agentId: z.uuid(), w: Span })),
+    thumbs: z.array(z.object({ agentId: z.uuid(), w: Width })),
     viewerCount: z.number().int(),
     canEdit: z.boolean(),
     canManage: z.boolean().openapi({ description: "Share, delete and pin: its owner and admins." }),
@@ -132,6 +218,8 @@ export const DashboardList = z
       .string()
       .nullable()
       .openapi({ description: "The board Início shows instead of the caller's own home; null = their own." }),
+    defaultDashboardId: z.uuid().nullable(),
+    followsDefault: z.boolean().openapi({ description: "Home follows the workspace's choice, if any." }),
   })
   .openapi("DashboardList");
 
@@ -144,6 +232,20 @@ export const HomeChoice = z
   })
   .openapi("HomeChoice");
 
+export const HomeChoiceBody = z.object({
+  homeDashboardId: z.union([z.uuid(), z.null(), z.literal("default")]).openapi({
+    description: "A visible board, null for My Home, or 'default' to follow the workspace.",
+  }),
+});
+
+export const DashboardDefault = z
+  .object({
+    defaultDashboardId: z.uuid().nullable().openapi({
+      description: "A board already shared with the whole workspace, or null to remove the default.",
+    }),
+  })
+  .openapi("DashboardDefault");
+
 export const Widget = z
   .object({
     id: z.uuid(),
@@ -155,7 +257,7 @@ export const Widget = z
     kind: WidgetKind.nullable(),
     spec: WidgetSpec.nullable().openapi({ description: "Null while it is first built." }),
     sources: z.array(z.string()),
-    layout: z.object({ position: z.number(), w: Span, h: Span }),
+    layout: z.object({ position: z.number(), w: Width, h: Height }),
     schedule: WidgetSchedule,
     alert: z.object({ enabled: z.boolean(), condition: z.string() }),
     status: WidgetStatus,
@@ -208,6 +310,7 @@ export const Widget = z
     lastCostUsd: z.number().nullable().openapi({
       description: "What its latest update cost (“This test cost $0.01”); null on a plan or before it is known.",
     }),
+    step: WidgetStep,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -235,18 +338,6 @@ export const WidgetDetail = Widget.extend({
   dashboard: z.object({ id: z.uuid(), kind: z.enum(["board", "home"]), title: z.string() }),
   canEdit: z.boolean(),
   history: z.array(WidgetUpdate).openapi({ description: "The latest updates, newest first." }),
-  step: z
-    .object({
-      tool: z.string(),
-      connector: z.string().nullable(),
-      service: z.string().nullable(),
-      at: z.string(),
-    })
-    .nullable()
-    .openapi({
-      description:
-        "While it is building or updating: the tool call its run is in (the app says it in words). Null between calls and otherwise.",
-    }),
 }).openapi("WidgetDetail");
 
 export const WidgetCostEstimate = z
@@ -318,7 +409,7 @@ export const ShareDashboardBody = z
 
 export const DashboardLayoutBody = z
   .object({
-    widgets: z.array(z.object({ id: z.uuid(), position: z.number(), w: Span, h: Span })).max(100),
+    widgets: z.array(z.object({ id: z.uuid(), position: z.number(), w: Width, h: Height })).max(100),
     tiles: z.array(HomeTile).max(2).optional(),
   })
   .openapi("DashboardLayout");
@@ -355,6 +446,10 @@ export const UpdateWidgetBody = z
     alert: AlertInput.optional(),
     size: WidgetSize.optional(),
     dashboardId: z.uuid().optional().openapi({ description: "Move it to another board the caller edits." }),
+    agentId: z
+      .uuid()
+      .optional()
+      .openapi({ description: "Hand it to another agent the caller can talk to: its updates are that agent's." }),
   })
   .openapi("UpdateWidget");
 

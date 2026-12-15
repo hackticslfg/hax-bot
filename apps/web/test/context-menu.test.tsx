@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { messageLink } from "@/components/MessageMore";
-import { type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
+import { copyText, type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -49,6 +49,45 @@ beforeAll(() => {
     configurable: true,
     value: { writeText: async (s: string) => void copied.push(s) },
   });
+});
+
+test("an HTTP page copies the requested text during the click and never confirms an unavailable clipboard", async () => {
+  const clipboard = navigator.clipboard;
+  const exec = document.execCommand;
+  const results: string[] = [];
+  const done = () => results.push("copied");
+  const failed = () => results.push("failed");
+  const dispatch = () => {
+    const event = new Event("copy", { cancelable: true });
+    Object.assign(event, { clipboardData: { setData: (type: string, value: string) => results.push(type, value) } });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.execCommand = (name) => name === "copy" && dispatch();
+    await copyText("public address", done, failed);
+    expect(dispatch()).toBe(false);
+    expect(results).toEqual(["text/plain", "public address", "copied"]);
+    document.execCommand = () => false;
+    await copyText("blocked", done, failed);
+    expect(dispatch()).toBe(false);
+    document.execCommand = () => true; // The command ran without a writable copy event.
+    await copyText("missing", done, failed);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    await copyText("denied", done, failed);
+    expect(results.slice(3)).toEqual(["failed", "failed", "failed"]);
+  } finally {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    document.execCommand = exec;
+  }
 });
 
 const messageOf = (text: string) => {

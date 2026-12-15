@@ -119,12 +119,12 @@ describe("a conversation's background on the phone", () => {
     const row = await read("chat/MessageRow.tsx");
     // Someone else's bubble is lifted off a background, and every bubble takes the ring of the cards' shadow as an
     // outline (no masked shadow layers to draw on every frame of a scroll).
-    expect(row).toContain("const otherFill = lifted ? lift : c.bubble;");
     expect(row).toContain("const bubbleEdge = lifted ? liftedEdge(scheme) : null;");
     expect(row).not.toContain("boxShadow");
-    // The edge is the cards' own (`cardEdge`), the one the grouped lists carry too.
+    // The edge is the cards' own (`cardEdge`), the one the grouped lists carry too: on iOS. Android's bubbles have no
+    // ring, as its cards have none.
     const look = await read("chat/look.ts");
-    expect(look).toContain("return cardEdge(scheme);");
+    expect(look).toContain("return cardEdge(scheme, os);");
     const palette = await Bun.file(new URL("../../src/ui/palette.ts", import.meta.url).pathname).text();
     expect(palette).toContain("appShadows(scheme).e1.find((l) => l.blur === 0 && l.spread > 0)");
     expect(palette).toContain('{ outlineWidth: ring.spread, outlineColor: ring.color, outlineStyle: "solid" }');

@@ -93,8 +93,8 @@ describe("Lodi's page: what it does for me without asking (ADR 0139 §2)", () =>
     expect(last(state, "approvals.setRightHand")).toEqual([ORG_ID, { budgetCapNanoUsd: 30_000_000_000 }]);
 
     const guidance = within(card).getByRole("textbox", { name: "Como Lodi decide por você" });
-    const guidanceRow = guidance.closest(".settings-row") as HTMLElement;
-    expect(guidanceRow).not.toBe(budget.closest(".settings-row"));
+    const guidanceRow = guidance.closest(".ac-setrow") as HTMLElement;
+    expect(guidanceRow).not.toBe(budget.closest(".ac-setrow"));
     expect(within(guidanceRow).queryByRole("textbox", { name: "Orçamento a mais, por agente" })).toBeNull();
     expect(guidance.getAttribute("aria-describedby")).toBe("rh-guidance-help");
     // The last row, right over the card's foot: the rule that gives it its own depth below (stacked-ask-css).
@@ -160,8 +160,8 @@ describe("a card the right hand looked at", () => {
     expect(line.classList.contains("rq--ended")).toBe(true);
     expect(line.querySelector(".rq__wt b")?.textContent).toBe("Nina");
     expect(line.querySelector(".rq__lead")?.textContent).toBe("Veio do seu pedido e não há outro igual.");
-    expect(line.querySelector(".rq__answer-text")?.textContent).toContain("Aprovado por Lodi em seu nome");
-    expect(line.querySelector(".rq__answer-note")?.textContent).toContain("Desfazer arquiva Nina. Vale até");
+    expect(line.querySelector(".rq__result-text")?.textContent).toContain("Aprovado por Lodi em seu nome");
+    expect(line.querySelector(".rq__result-note")?.textContent).toContain("Desfazer arquiva Nina. Vale até");
     await click(within(line).getByRole("button", { name: "Desfazer" }));
     expect(last(state, "approvals.undoRightHand")).toEqual([ORG_ID, "d-1"]);
   });

@@ -11,7 +11,6 @@ import {
   desktopSocketUrl,
   desktopStatusState,
   desktopSwitch,
-  handoffWantsWords,
   useBrowserHandoffMutations,
   useDesktopStatus,
 } from "@agenteschat/client";
@@ -31,10 +30,10 @@ import { SocketFactoryContext, useDesktopPointer } from "@/realtime/context";
 import { withAgentFace } from "../AgentAvatar";
 import { AgentCursor } from "../browser/AgentCursor";
 import { Cover } from "../browser/Cover";
-import { AskActions, HandBackFoot, useAskControl } from "../computer/control";
+import { AskActions, HandBackFoot, TakeOnPicture, useAskControl } from "../computer/control";
 import { CantShowCover, ScreenNotice } from "../computer/covers";
 import { Egress } from "../computer/Egress";
-import { DialogHead, FullButton, useDialogHead, useSayFailed } from "../computer/head";
+import { DialogFoot, DialogHead, FullButton, useDialogHead, useSayFailed } from "../computer/head";
 import { useOrg } from "../org-context";
 import { colorOf } from "../Sky";
 import { DesktopLink } from "./link";
@@ -145,7 +144,7 @@ export function DesktopView({
   const [poll, setPoll] = useState(5_000);
   // The right hand's shared place when the view is inside one of it (the dialog opened for it).
   const seat = useSeat(agentId);
-  const status = useDesktopStatus(org.id, agentId, { poll: preview ? 30_000 : poll });
+  const status = useDesktopStatus(org.id, agentId, { poll: preview ? 30_000 : poll, wake: !preview });
   // Access lost: React Query keeps the last good status, which would still say who may watch.
   const lost = status.error instanceof ApiError && status.error.status === 403;
   const s = lost ? undefined : status.data;
@@ -457,7 +456,10 @@ export function DesktopView({
     mode,
     session: screenMode,
   });
-  const ask = useAskControl(offer);
+  // Idle: Take control is on the picture, and a click there takes it.
+  const take = () => (s?.canControl ? takeover() : onTakeBrowser?.());
+  const onPicture = offer && mayTake && !working;
+  const ask = useAskControl(offer, onPicture && take);
   const settled = SETTLED.includes(shown);
   // A cover only a person's own step changes (`SETTLED`): the window's foot keeps no line under it.
   const final = settled && !live;
@@ -594,13 +596,13 @@ export function DesktopView({
 
   const watchActs = (
     <>
-      {live && !s?.controllerUserId && canTakeOver && (s?.canControl || onTakeBrowser) && (
+      {live && !s?.controllerUserId && canTakeOver && (s?.canControl || onTakeBrowser) && !onPicture && (
         <Button
           size="sm"
           icon="person"
           className="cmp-take"
           loading={actions.takeover.isPending}
-          onClick={s?.canControl ? takeover : onTakeBrowser}
+          onClick={take}
           title={whyBrowser}
         >
           <span className="cmp-act-label">{takeLabel}</span>
@@ -617,7 +619,8 @@ export function DesktopView({
     >
       {!preview && (
         <DialogHead
-          sub={withAgentFace(sub, name, agentId)}
+          // The dock's line is the dialog's, without a second face beside the one it shows (ADR 0058 §19).
+          sub={head?.full ? head.watching : withAgentFace(sub, name, agentId)}
           actions={
             <>
               {!inControl && watchActs}
@@ -673,37 +676,36 @@ export function DesktopView({
             spinner
             text={t(switchingTo === "taking" ? "desktop.taking" : "desktop.returning", g)}
           />
+        ) : ask.asking ? (
+          <Cover
+            className="dsk-ask"
+            clear
+            color={color}
+            icon={mayTake ? "person" : "eye"}
+            text={t(words.title)}
+            help={words.help ? t(words.help, g) : undefined}
+            action={
+              <AskActions
+                onCancel={ask.cancel}
+                take={
+                  mayTake && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="person"
+                      loading={actions.takeover.isPending}
+                      onClick={take}
+                    >
+                      {takeLabel}
+                    </Button>
+                  )
+                }
+              />
+            }
+          />
         ) : (
-          ask.asking && (
-            <Cover
-              className="dsk-ask"
-              clear
-              color={color}
-              icon={mayTake ? "person" : "eye"}
-              text={t(words.title)}
-              help={words.help ? t(words.help, g) : undefined}
-              action={
-                <AskActions
-                  onCancel={ask.cancel}
-                  take={
-                    mayTake && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon="person"
-                        loading={actions.takeover.isPending}
-                        onClick={() => {
-                          if (s?.canControl) takeover();
-                          else onTakeBrowser?.();
-                        }}
-                      >
-                        {takeLabel}
-                      </Button>
-                    )
-                  }
-                />
-              }
-            />
+          onPicture && (
+            <TakeOnPicture label={takeLabel} title={whyBrowser} pending={actions.takeover.isPending} onTake={take} />
           )
         )}
       </div>
@@ -749,24 +751,23 @@ export function DesktopView({
         </div>
       )}
       {inControl && (
-        <HandBackFoot
-          title={t("browser.inCard.backTitle", g)}
-          label={handBackLabel}
-          grammar={g}
-          note={backNote}
-          onNote={setBackNote}
-          noteFirst={handoffWantsWords(handoff)}
-          pending={actions.done.isPending}
-          locked={actions.failed.isPending}
-          onBack={finish}
-          other={
-            asked && (
-              <Button size="sm" variant="ghost" loading={actions.failed.isPending} onClick={giveUp}>
-                {t("browser.inCard.couldnt")}
-              </Button>
-            )
-          }
-        />
+        <DialogFoot>
+          <HandBackFoot
+            title={t("browser.inCard.backTitle", g)}
+            label={handBackLabel}
+            grammar={g}
+            note={backNote}
+            onNote={setBackNote}
+            pending={actions.done.isPending}
+            locked={actions.failed.isPending}
+            onBack={finish}
+            other={
+              asked
+                ? { label: t("browser.inCard.couldnt"), loading: actions.failed.isPending, onClick: giveUp }
+                : undefined
+            }
+          />
+        </DialogFoot>
       )}
       {/* Watching, under the screen and the covers it opens from by itself, so the window's foot is as deep as its
           sides and the screen opens in place. The ⓘ (what may be checked in control) comes with control;

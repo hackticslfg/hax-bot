@@ -9,10 +9,8 @@ import {
   parsePlanUsage,
   parseRunnerFrame,
 } from "@agenteschat/adapters/machine-protocol";
-import { planState } from "@agenteschat/ui/plan-state";
 import { AccountManager, type AccountManagerOptions } from "../../runner/accounts";
 import {
-  antigravityUsage,
   CLAUDE_PROBE_ARGS,
   CLAUDE_TOKEN_CHECK_ARGS,
   checkClaudeToken,
@@ -258,77 +256,62 @@ test("Codex's rate limits: windows told apart by their length, else primary is t
   expect(codexUsage({ primary: null, secondary: null }, "turn", NOW)).toBeNull();
 });
 
-/** Google's usage panel for an Antigravity sign-in, line by line: every percentage is what is left. */
-const agyPanel = (gemini: { week: number; five: number }, argon = 100, info = "", color = (s: string) => s) =>
-  [
-    color("Gemini Models"),
-    `Weekly Limit Remaining${info}`,
-    color(`${gemini.week}%`),
-    `Five Hour Limit Remaining${info}`,
-    color(`${gemini.five}%`),
-    "",
-    color(`Claude and GPT models${info}`),
-    `Weekly Limit Remaining${info}`,
-    color("100%"),
-    `Five Hour Limit Remaining${info}`,
-    color("100%"),
-    "",
-    color(`Gemini 4 Argon${info}`),
-    `Gemini 4 Argon Weekly Limit${info}`,
-    color(`${argon}%`),
-  ].join("\n");
-const ansi = (s: string) => `\u001b[1;36m${s}\u001b[0m`;
-
-test("Antigravity's panel: every percentage is what is left; only Gemini's group is the plan's, the others are named", () => {
-  for (const text of [agyPanel({ week: 100, five: 100 }), agyPanel({ week: 100, five: 100 }, 100, " ⓘ", ansi)]) {
-    const usage = antigravityUsage(text, "probe", NOW);
-    expect(usage?.windows).toEqual([
-      { kind: "seven_day", usedPercent: 0 },
-      { kind: "five_hour", usedPercent: 0 },
-      { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 0 },
-      { kind: "other", label: "Claude and GPT models · 5h", usedPercent: 0 },
-      { kind: "other", label: "Gemini 4 Argon · 7d", usedPercent: 0 },
-    ]);
-    expect(planState(usage as PlanUsage, NOW).state).toBe("ok");
-  }
-  // Gemini's week spent: the plan is at its limit.
-  const spent = antigravityUsage(agyPanel({ week: 0, five: 100 }, 100, " ⓘ", ansi), "probe", NOW) as PlanUsage;
-  expect(spent.windows[0]).toEqual({ kind: "seven_day", usedPercent: 100 });
-  expect(planState(spent, NOW).state).toBe("limited");
-  // Argon's own week spent: shown under its name, never the plan's limit.
-  const argon = antigravityUsage(agyPanel({ week: 80, five: 100 }, 0), "probe", NOW) as PlanUsage;
-  expect(argon.windows.at(-1)).toEqual({ kind: "other", label: "Gemini 4 Argon · 7d", usedPercent: 100 });
-  expect(planState(argon, NOW)).toEqual({ state: "ok", until: null, used: 20 });
-  // One line per limit, and a line that says "used" counts up.
-  expect(
-    antigravityUsage("Gemini Models\nWeekly Limit: 30% used\nFive Hour Limit Remaining 90%", "probe", NOW)?.windows,
-  ).toEqual([
-    { kind: "seven_day", usedPercent: 30 },
-    { kind: "five_hour", usedPercent: 10 },
-  ]);
+/** `account/rateLimits/read`'s `rateLimits` as Codex 0.172.0 serializes `RateLimitSnapshot`: every field, null or not. */
+const codexLimits = (over: Record<string, unknown> = {}) => ({
+  limitId: "codex",
+  limitName: null,
+  normalModelSlug: null,
+  primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: RESET },
+  secondary: null,
+  credits: { hasCredits: true, unlimited: false, balance: "1250.4" },
+  individualLimit: null,
+  spendControlReached: false,
+  planType: "pro",
+  rateLimitReachedType: null,
+  ...over,
 });
 
-test("Antigravity's rows: Gemini's group is the plan's wherever the CLI lists it, a row that says used counts up, an unstarted quota resets never", () => {
-  // Another model group listed first: its spent five hours are its own, never the whole plan's.
-  const report = [
-    "Claude and GPT models\tWeekly Limit Remaining\t40%\t2030-01-05T10:00:00Z",
-    "Claude and GPT models\tFive Hour Limit Remaining\t0%\t2030-01-01T13:00:00Z",
-    "Gemini Models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z",
-    "Gemini Models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z",
-    "",
-  ].join("\n");
-  const usage = antigravityUsage(report, "probe", NOW) as PlanUsage;
-  expect(usage.windows).toEqual([
-    { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 60, resetsAt: "2030-01-05T10:00:00.000Z" },
-    { kind: "other", label: "Claude and GPT models · 5h", usedPercent: 100, resetsAt: "2030-01-01T13:00:00.000Z" },
-    { kind: "seven_day", usedPercent: 0 },
-    { kind: "five_hour", usedPercent: 0 },
-  ]);
-  expect(planState(usage, NOW)).toEqual({ state: "ok", until: null, used: 0 });
-  // A row whose quota says "used" is counted up, as the panel's lines are.
+test("Codex's credits: what is left, unlimited, none, and a workspace's spend cap that closes them", () => {
+  const credits = (over?: Record<string, unknown>, source: "turn" | "probe" = "probe", prev?: PlanUsage) =>
+    codexUsage(codexLimits(over), source, NOW, prev)?.credits;
+  const some = { left: true, balance: 1250.4 };
+  expect(credits()).toEqual(some);
+  // The backend names the full window's type with credits still on: they are used all the same.
+  expect(credits({ rateLimitReachedType: "rate_limit_reached" })).toEqual(some);
+  expect(credits({ credits: { hasCredits: false, unlimited: true, balance: null } })).toEqual({
+    left: true,
+    unlimited: true,
+  });
+  expect(credits({ credits: null })).toEqual({ left: false });
+  expect(credits({ spendControlReached: true })).toMatchObject({ left: false });
   expect(
-    antigravityUsage("Gemini Models\tFive Hour Limit Used\t0%\t2030-01-01T13:00:00Z", "probe", NOW)?.windows,
-  ).toEqual([{ kind: "five_hour", usedPercent: 0, resetsAt: "2030-01-01T13:00:00.000Z" }]);
+    credits({ individualLimit: { limit: "25000", used: "25000", remainingPercent: 0, resetsAt: RESET } }),
+  ).toMatchObject({ left: false });
+  expect(credits({ rateLimitReachedType: "workspace_member_usage_limit_reached" })).toEqual({
+    left: false,
+    balance: 1250.4,
+  });
+  expect(credits({ rateLimitReachedType: "workspace_owner_credits_depleted" })).toMatchObject({
+    left: false,
+    ended: true,
+  });
+  // A turn's update is sparse: no word on credits keeps what was read, and says nothing when nothing was.
+  const read = codexUsage(codexLimits(), "probe", NOW) as PlanUsage;
+  expect(credits({ credits: null, spendControlReached: null }, "turn", read)).toEqual(some);
+  expect(credits({ credits: null, spendControlReached: null }, "turn")).toBeUndefined();
+  // A turn's headers carry credits but never the spend cap: a cap the full read saw holds, and a turn opens nothing.
+  const capped = codexUsage(codexLimits({ spendControlReached: true }), "probe", NOW) as PlanUsage;
+  expect(credits({ spendControlReached: null }, "turn", capped)).toMatchObject({ left: false });
+  expect(credits({ spendControlReached: null }, "turn")).toMatchObject({ left: false });
+  // Spent to the end with the week full: they ran out, until there are some again. Never had any: they didn't.
+  const none = { credits: { hasCredits: false, unlimited: false, balance: "0" } };
+  const spent = codexUsage(codexLimits(none), "turn", NOW, read) as PlanUsage;
+  expect(spent.credits).toEqual({ left: false, balance: 0, ended: true });
+  expect(credits(none, "probe", spent)).toEqual({ left: false, balance: 0, ended: true });
+  expect(credits(none)).toEqual({ left: false, balance: 0 });
+  expect(usageCrossed(read, spent)).toBe(true);
+  // The server takes them as they are.
+  expect(parsePlanUsage(spent)).toEqual(spent);
 });
 
 test("people hear at once only when a limit is hit or cleared or a window crosses 80, 90 (its bar turns red) or 100", () => {
@@ -676,6 +659,18 @@ test.if(posix)(
     expect(probes()).toHaveLength(3);
   },
 );
+
+test.if(posix)("probes: only Claude's and ChatGPT's; Gemini's, Devin's and the other CLIs' never run one", async () => {
+  const kinds = ["antigravity", "devin", "cursor", "grok", "opencode"] as const;
+  const fake = [process.execPath, FAKE_CLAUDE];
+  const { m, home, probes } = manager({ commands: Object.fromEntries(kinds.map((k) => [k, fake])) });
+  const ids = kinds.map((_, n) => `0193eeee-0000-7000-8000-00000000020${n}`);
+  for (const [n, k] of kinds.entries())
+    mkdirSync(path.join(home, "accounts", k, ids[n] as string), { recursive: true });
+  m.probeUsage([...ids, ...kinds.map((k) => OWN_USAGE_ID[k])]);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(probes()).toHaveLength(0);
+});
 
 test.if(posix)("probes: at most two at a time", async () => {
   process.env.FAKE_CLAUDE_USAGE = "hang";

@@ -3,8 +3,7 @@
  * agents look up while they wait), then the rest by day, grouped by
  * conversation. Inline actions float on hover / focus (a row on phones),
  * the mini composer opens in place. Pixel pieces from @agenteschat/ui:
- * ExpiryFuse (approvals), PlanStrip (mission and routine steps), SkyGlow
- * (all caught up).
+ * PlanStrip (mission and routine steps), SkyGlow (all caught up).
  */
 .nt {
   padding-bottom: 120px;
@@ -228,13 +227,12 @@ html:not([data-pointer]) .nt-item:focus-visible {
   --nt-ground: color-mix(in srgb, var(--sunken) 75%, var(--raised));
   background: var(--nt-ground);
 }
-.nt-item > .ac-mediarow__head {
-  font-size: 13.5px;
-  color: var(--muted);
+/* Dark's sunken is darker than the card, where a hovered or current row read as a hole: a step of ink there. */
+[data-theme="dark"] .nt-item:hover {
+  --nt-ground: color-mix(in srgb, var(--ink) 4%, var(--raised));
 }
-/* In the body its parts stand the body's gap apart. */
-.nt-item > .ac-mediarow__body > * {
-  margin-block: 0;
+[data-theme="dark"] .nt-item.is-cur {
+  --nt-ground: color-mix(in srgb, var(--ink) 7.5%, var(--raised));
 }
 .nt-what {
   min-width: 0;
@@ -264,9 +262,6 @@ html:not([data-pointer]) .nt-item:focus-visible {
 }
 .nt-chip-ink {
   color: var(--ink2);
-}
-.nt-chip-warn .ac-icon {
-  color: var(--warn);
 }
 .nt-snip {
   margin: 0;
@@ -320,7 +315,7 @@ html:not([data-pointer]) .nt-item:focus-visible {
   width: 24px;
   height: 24px;
   border-radius: 30%;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink2);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -367,18 +362,13 @@ html:not([data-pointer]) .nt-more:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.nt-more .ac-icon {
-  transition: transform 0.25s var(--spring);
-}
-.nt-more[aria-expanded="true"] .ac-icon {
-  transform: rotate(180deg);
-}
 .nt-reps {
   margin-top: 8px;
   display: flex;
   flex-direction: column;
   border-radius: 14px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   animation: nt-fi 0.25s var(--out);
 }
 .nt-rep {
@@ -409,10 +399,6 @@ html:not([data-pointer]) .nt-more:focus-visible {
   font-size: 13.5px;
   color: var(--ink2);
   line-height: 1.5;
-}
-/* Reactions: quieter. */
-.nt-item--rx > .ac-mediarow__head {
-  font-size: 13px;
 }
 .nt-item--rx .nt-what b {
   font-weight: 550;
@@ -654,7 +640,7 @@ html:not([data-pointer]) .nt-nb:focus-visible {
 @keyframes nt-pulse {
   40% {
     transform: scale(1.01);
-    background: color-mix(in srgb, var(--sunken) 70%, transparent);
+    background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
   }
 }
 @keyframes nt-fi {
@@ -745,7 +731,6 @@ html:not([data-pointer]) .nt-nb:focus-visible {
   .nt-cmp,
   .nt-reps,
   .nt-resolved,
-  .nt-more .ac-icon,
   .nt-faces > * {
     animation: none;
     transition: none;
@@ -873,8 +858,10 @@ html:not([data-pointer]) .nt-fails .nt-rep:focus-visible {
   gap: 2px;
   margin-bottom: 12px;
 }
+/* 8 over the first row: the group's 2 between its rows is part of it. */
 .ib-group > .ac-grouphead {
-  padding: 0 12px 6px;
+  margin-bottom: var(--space-1h);
+  padding: 0 12px;
 }
 .ib-row {
   display: grid;
@@ -919,13 +906,12 @@ html:not([data-pointer]) .ib-row:focus-visible {
   flex-direction: column;
   min-width: 0;
 }
+/* What happened is meaning: it wraps whole. Only the excerpt under it (`.ib-row__sub`) is a one-line preview. */
 .ib-row__line {
   font-size: 15px;
   line-height: 22px;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 /* Unread is the weight of the name and a dot under the time (no bar on the side). */
 .ib-row__line.nt-what b {
@@ -956,10 +942,6 @@ html:not([data-pointer]) .ib-row:focus-visible {
   color: var(--faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.ib-row__end.is-urgent {
-  color: var(--warn);
-  font-weight: 600;
 }
 /* The unread dot: under the time, on the second line's middle. */
 .ib-row.is-unread .ib-row__end {
@@ -1141,10 +1123,10 @@ html:not([data-pointer]) .ib-row:focus-visible {
   margin-top: 24px;
 }
 
-/* Nothing at all: one calm screen. */
-.ib-calm {
-  min-height: 100%;
-  justify-content: center;
+/* Keep the filters in reach even with no notifications. The empty state gets the whole work area. */
+.ib-calm .ib-list {
+  flex: 1;
+  border-right: 0;
 }
 
 /* One of the two at a time: the list, or the open item over it with its way back. */

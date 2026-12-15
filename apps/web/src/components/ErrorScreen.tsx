@@ -1,5 +1,5 @@
 import { errorWords, noAnswer } from "@agenteschat/client/lib/errors";
-import { AgentSticker, Button, PixelSpinner } from "@agenteschat/ui";
+import { AgentSticker, Button, Disclosure, PixelSpinner } from "@agenteschat/ui";
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -103,30 +103,33 @@ type Face = "crash" | "unreachable" | "offline" | "notFound";
 
 /**
  * The screen itself: the logo, the horizon, and in the column the agent saying what happened, the title, one line,
- * the way out and, under it, what else there is to know (the report's code, the wait).
+ * the way out and, under it, what else there is to know (the report's code, the wait). `languages`: the language
+ * beside the logo, for a public page read signed out too.
  */
-function NoticeScreen({
+export function NoticeScreen({
   strip,
   face,
   title,
   text,
   action,
+  languages = false,
   children,
 }: {
   strip?: ReactNode;
   face: Face;
   title: string;
-  text: string;
+  text?: ReactNode;
   action: ReactNode;
+  languages?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <AuthFrame languages={false}>
+    <AuthFrame languages={languages}>
       {strip}
       <div className="auth__notice">
         <NoticeFace face={face} />
         <h1>{title}</h1>
-        <p>{text}</p>
+        {text && <p>{text}</p>}
         {action}
         {children}
       </div>
@@ -136,9 +139,10 @@ function NoticeScreen({
 
 /**
  * The agent, in the product's own look: dizzy when the page broke, asleep while the server restarts, looking around
- * with no internet, with a question mark at an address that leads nowhere. Decorative: the title says it.
+ * with no internet, with a question mark at an address that leads nowhere (or a workspace the person isn't in).
+ * Decorative: the title says it.
  */
-function NoticeFace({ face }: { face: Face }) {
+export function NoticeFace({ face }: { face: Face }) {
   return (
     <span className="auth__face" aria-hidden="true">
       {face === "crash" || face === "notFound" ? (
@@ -190,11 +194,10 @@ function CrashFacts({ code, version, words }: { code: string | null; version: st
       )}
       {version && <span className="auth__line">{t("empty.appVersion", { version })}</span>}
       {words && (
-        <details className="auth__details" onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary>{t("empty.crashDetails")}</summary>
+        <Disclosure summary={t("empty.crashDetails")} className="auth__details" onOpenChange={setOpen}>
           {/* Only once opened: closed, the page holds none of the error's words. */}
           {open && <code>{words}</code>}
-        </details>
+        </Disclosure>
       )}
     </div>
   );

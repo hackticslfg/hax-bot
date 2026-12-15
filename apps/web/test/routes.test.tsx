@@ -109,10 +109,10 @@ describe("route guards", () => {
     expect(screen().getByRole("heading", { level: 1, name: "Threads" })).toBeTruthy();
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe("Assuntos que saíram dos canais e das DMs.");
     expect(screen().getByText("Cada assunto na sua própria conversa")).toBeTruthy();
-    // All teaches how a thread starts; the other tabs only say they're empty and lead back to All.
-    expect(document.querySelector(".ac-empty__text")?.textContent).toBe(
-      "Responda a uma mensagem para abrir uma thread, e o canal continua limpo.",
-    );
+    // Nothing to search or filter yet: the empty state alone under the tabs.
+    expect(screen().queryByPlaceholderText("Buscar threads")).toBeNull();
+    // All says it in its title alone; the other tabs only say they're empty and lead back to All.
+    expect(document.querySelector(".ac-empty__text")).toBeNull();
     cleanup();
     for (const [tab, title] of [
       ["working", "Nenhum agente trabalhando agora"],
@@ -157,9 +157,9 @@ describe("route guards", () => {
     await settle();
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
     expect(nav.textContent).toContain("Acme");
-    expect(nav.textContent).toContain("2 membros · 2 agentes");
-    // Where the workspace lives, before its counts.
+    // Where the workspace lives is its one fact under its name: the counts are People's.
     expect(nav.querySelector(".sidebar__org-where")?.textContent).toBe("Cloud");
+    expect(nav.textContent).not.toContain("2 membros");
     // The inbox counts what waits on me (ADR 0218). Proposals wait on nobody (ADR 0219): the workspace's two open ones
     // are the review's, and nothing else waits here, so it shows no count.
     const inbox = nav.querySelector('a.sidebar__item[href$="/notifications"]') as HTMLElement;

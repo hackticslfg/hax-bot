@@ -26,6 +26,7 @@ import {
   composioUserId,
   connectCustomServer,
   connectorListing,
+  createAgent,
   createConnectorToolSource,
   createFileArtifact,
   createToolGateway,
@@ -115,7 +116,7 @@ async function world(options: { cap?: number } = {}) {
   /** Connects Drive as `actor` signed in to `email` at Composio, as the callback finishes it. */
   const connect = async (
     email: string,
-    options: { actor?: string; connectionId?: string; personal?: boolean } = {},
+    options: { actor?: string; connectionId?: string; personal?: boolean; initialAgentIds?: string[] } = {},
   ) => {
     const actor = options.actor ?? f.owner.id;
     const started = await connectCustomServer(deps, actor, f.org.id, {
@@ -123,6 +124,7 @@ async function world(options: { cap?: number } = {}) {
       returnTo: "/org/x/settings/connectors",
       connectionId: options.connectionId,
       personal: options.personal,
+      initialAgentIds: options.initialAgentIds,
     });
     if (started.status !== "oauth") throw new Error(`expected oauth, got ${started.status}`);
     const state = new URL(started.authorizeUrl).searchParams.get("state") ?? "";
@@ -171,7 +173,7 @@ const call = (gateway: ReturnType<typeof createToolGateway>, ctx: ToolContext, n
   gateway.invoke(ctx, { toolUseId: `call-${++seq}`, name, input: input as Record<string, unknown> });
 
 describe("the entries", () => {
-  test("23 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
+  test("24 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
     const ways = MCP_PRESETS.filter((p) => p.composio);
     expect(ways.map((p) => p.id).sort()).toEqual(
       [
@@ -188,6 +190,7 @@ describe("the entries", () => {
         "instagram",
         "intercom",
         "linkedin",
+        "meta-ads",
         "microsoft-teams",
         "onedrive",
         "pinterest",
@@ -251,6 +254,20 @@ describe("the entries", () => {
     expect(social.map((id) => [id, mcpPreset(id)?.category])).toEqual(social.map((id) => [id, "social"]));
   });
 
+  test("Meta Ads: reads go on their own; what can spend asks every time, deleting asks", () => {
+    const way = mcpPreset("meta-ads")?.composio;
+    if (!way) throw new Error("no Composio way for Meta Ads");
+    expect(way.actions.filter((a) => composioMcpTool(way, tool(a)).destructiveHint === true)).toEqual([
+      "METAADS_CREATE_CAMPAIGN",
+      "METAADS_CREATE_AD_SET",
+      "METAADS_CREATE_AD",
+      "METAADS_UPDATE_CAMPAIGN",
+      "METAADS_SET_AD_OBJECT_STATUS",
+      "METAADS_DELETE_AD_OBJECT",
+    ]);
+    expect(composioToolName(way, "METAADS_GET_INSIGHTS")).toBe("get_insights");
+  });
+
   test("Instagram's publish step and a LinkedIn link share are posts: plain writes, while any other publish or share asks", () => {
     expect(
       [
@@ -293,6 +310,9 @@ describe("the entries", () => {
     });
     expect(entry(without, "asana")?.via).toBeUndefined();
     expect(entry(without, "linear")).toMatchObject({ available: true, serverUrl: "https://mcp.linear.app/mcp" });
+    // Meta's server takes only the workspace's own app: it stays the way only without Composio.
+    expect(entry(without, "meta-ads")).toMatchObject({ available: true, serverUrl: "https://mcp.facebook.com/ads" });
+    expect(entry(without, "meta-ads")?.via).toBeUndefined();
 
     const withKey = connectorListing({ oauthApps: {}, composio: { client: createFakeComposioClient().client } });
     expect(entry(withKey, "drive")).toMatchObject({ available: true, via: "composio", auth: ["oauth"] });
@@ -302,11 +322,22 @@ describe("the entries", () => {
       via: "composio",
       serverUrl: composioToolkitUrl("asana"),
     });
-    // Still Em breve: Composio has no toolkit for Mercado Pago, and would connect Vercel only with a pasted key.
+    expect(entry(withKey, "meta-ads")).toMatchObject({
+      available: true,
+      soon: false,
+      via: "composio",
+      auth: ["oauth"],
+      serverUrl: composioToolkitUrl("metaads"),
+    });
+    expect(entry(withKey, "linear")).toMatchObject({ serverUrl: "https://mcp.linear.app/mcp" });
+    // Still Em breve: Composio has no toolkit for Mercado Pago, and would connect Vercel only with a pasted key; their
+    // sign-in through the desktop app (ADR 0299) waits for a real one to prove it. Canva's goes through Composio.
     for (const id of ["mercadopago", "vercel"]) {
       expect(entry(withKey, id)).toMatchObject({ available: false, soon: true });
       expect(entry(withKey, id)?.via).toBeUndefined();
     }
+    expect(entry(withKey, "canva")).toMatchObject({ available: true, via: "composio" });
+    expect(entry(without, "canva")).toMatchObject({ available: false, soon: true });
     // Each service once, and every entry has its mark.
     expect(new Set(withKey.map((e) => e.id)).size).toBe(withKey.length);
     expect(withKey.filter((e) => !e.iconUrl).map((e) => e.id)).toEqual([]);
@@ -509,6 +540,24 @@ describe("tools through Composio", () => {
     expect(asked.approval.approveAlways).toEqual({ tool: "create_folder", actions: [] });
   });
 
+  test("a package sign-in through Composio keeps the selected agents across the callback", async () => {
+    const w = await world();
+    const editor = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Editor", handle: "editor", instructions: "Review the brief.", role: "Editor", ownerUserId: f.owner.id },
+      { model: f.agent.model },
+    );
+    const { connection } = await w.connect("studio@example.com", { personal: true, initialAgentIds: [editor.id] });
+    const scopes = await f.db
+      .select()
+      .from(schema.agentScopes)
+      .where(eq(schema.agentScopes.connectionId, connection.id));
+    expect(scopes.map((s) => s.agentId)).toEqual([editor.id]);
+    expect(JSON.stringify(w.fake.state.links)).not.toContain(editor.id);
+  });
+
   test("a personal sign-in is made and used under its person's own account id there, never the workspace's", async () => {
     const w = await world();
     const walter = await addMember(f.db, f.org.id, "member", "walter");
@@ -675,7 +724,7 @@ describe("tools through Composio", () => {
     );
     expect(asked).toEqual([["https://files.example/big", ARTIFACT_LIMITS.fileBytes]]);
     expect(JSON.parse(kept)).toEqual({
-      file: { file: "backup.zip", error: "The file is over 50 MB, too large to keep." },
+      file: { file: "backup.zip", error: "The file is over 256 MB, too large to keep." },
     });
   });
 

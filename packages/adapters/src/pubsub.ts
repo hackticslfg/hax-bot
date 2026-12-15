@@ -48,6 +48,12 @@ export const orgTopic = (orgId: string) => `org:${orgId}`;
 /** Events for one person in one organization (approvals waiting for them, DMs). */
 export const userTopic = (orgId: string, userId: string) => `user:${orgId}:${userId}`;
 
+/**
+ * Events for one person in every organization they have open (a connector sign-in their desktop app may receive,
+ * ADR 0299): a window showing another workspace hears them too.
+ */
+export const personTopic = (userId: string) => `person:${userId}`;
+
 /** Server-side: each new message's channel, for the unread marks of its members' sockets. Never forwarded as is. */
 export const chatActivityTopic = "chat-activity";
 

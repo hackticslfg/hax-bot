@@ -91,11 +91,11 @@ test("protocol 7: hello carries the coding CLIs found; detection is best effort 
   const cached = cachedExecutors({ now: () => now, run });
   await cached.ready();
   cached();
-  // `claude --version` and (protocol 8) `claude auth status` per look.
-  expect(calls.filter((c) => c === "claude")).toHaveLength(4);
+  // `claude --version`, (protocol 8) `claude auth status` and (protocol 110) its models' listing per look.
+  expect(calls.filter((c) => c === "claude")).toHaveLength(6);
   now = EXECUTORS_TTL_MS;
   cached();
-  await waitFor(() => calls.filter((c) => c === "claude").length === 6);
+  await waitFor(() => calls.filter((c) => c === "claude").length === 9);
 });
 
 test("detection: fresh() looks now, before the TTL, and finds a CLI installed since", async () => {

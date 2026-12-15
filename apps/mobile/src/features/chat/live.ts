@@ -61,6 +61,7 @@ import {
   seedReceipts,
   staleProvisional,
   startThreadCache,
+  TYPING_LINGER_MS,
   type TypingKind,
   type TypingState,
   typingThrottle,
@@ -545,15 +546,18 @@ export interface LiveTyping {
 
 /**
  * Who is typing in the conversation, for the line that says it: it redraws alone when someone starts or stops, and
- * someone who stops typing without sending leaves the line when their last frame runs out.
+ * someone who stops typing without sending leaves the line `TYPING_LINGER_MS` after their last frame runs out.
  */
 export function useLiveTyping(typing: LiveTyping): TypingState {
   const state = useSyncExternalStore(typing.subscribe, typing.get, typing.get);
-  const typingEnds = Math.min(...Object.values(state[typing.channelId] ?? {}).map((x) => x.until));
+  const typingEnds = Math.min(...Object.values(state[typing.channelId] ?? {}).map((x) => x.until)) + TYPING_LINGER_MS;
   useEffect(() => {
     if (!Number.isFinite(typingEnds)) return;
     // A beat past the end, so the sweep never runs a hair early and finds it still on.
-    const timer = setTimeout(() => typing.expire(Date.now()), Math.max(0, typingEnds - Date.now()) + 50);
+    const timer = setTimeout(
+      () => typing.expire(Date.now() - TYPING_LINGER_MS),
+      Math.max(0, typingEnds - Date.now()) + 50,
+    );
     return () => clearTimeout(timer);
   }, [typingEnds, typing]);
   return state;

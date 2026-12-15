@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   type AgentRun,
   agentSystemText,
   buildRunContext,
-  CODE_SESSION_LINE,
   CONTINUE_THE_CONVERSATION,
   changedForSession,
+  computerPrompt,
   conversationText,
   createAgent,
   deviceRoster,
@@ -16,8 +17,11 @@ import {
   handOffsBlock,
   insertMessage,
   type Message,
+  messageLink,
   nowLine,
+  OLDER_MESSAGES_NOTE,
   openAgentDm,
+  ownFolderPath,
   PLAIN_WORDS_LINE,
   postPersonMessage,
   SAY_NOW_LINE,
@@ -27,6 +31,7 @@ import {
   zonesElsewhere,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 const msg = (over: Partial<Message>): Message =>
   ({ authorUserId: null, authorAgentId: null, body: "", ...over }) as Message;
@@ -101,6 +106,40 @@ test("toTurns: a routine's call reads as the routine's; an agent's message about
       content: '[Routine "Sentry", created by Ana]: Veja os erros novos.\n\n[QA (@qa)]: 3 erros novos no checkout.',
     },
   ]);
+});
+
+test("toTurns: a line the server posted in the agent's name reads as its own, with what it is", () => {
+  const names = new Map([["u1", "Ana"]]);
+  const turns = toTurns(
+    [
+      msg({ authorUserId: "u1", body: "oi" }),
+      msg({
+        authorAgentId: "me",
+        agentRunId: null,
+        body: "How the team's day went",
+        meta: { bodyCode: "team_week", bodyParams: { period: "day" } },
+      }),
+      msg({ authorAgentId: "me", agentRunId: null, body: "I'll write less often.", meta: { bodyCode: "lodi_slowed" } }),
+      msg({ authorUserId: "u1", body: "what daily summaries?" }),
+      // A reply its run wrote, even one worded from a code, is no automatic line.
+      msg({ authorAgentId: "me", agentRunId: "run", body: "The card.", meta: { bodyCode: "agent_proposal" } }),
+      msg({ authorUserId: "u1", body: "ok" }),
+    ],
+    "me",
+    names,
+  );
+  expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user", "assistant", "user", "assistant", "user"]);
+  expect(turns[1]?.content).toBe("How the team's day went");
+  expect(turns[2]?.content).toBe(
+    "[You posted the message above on your own: your daily summary card ('Resumo do dia'), on its schedule. It is yours: asked about it, explain it; never say you didn't send it.]",
+  );
+  expect(turns[3]?.content).toBe("I'll write less often.");
+  expect(String(turns[4]?.content)).toContain(
+    "your daily summary slowed down a step by itself after 3 in a row went unread",
+  );
+  expect(String(turns[4]?.content)).toEndWith("[Ana]: what daily summaries?");
+  expect(turns[5]?.content).toBe("The card.");
+  expect(turns[6]?.content).toBe("[Ana]: ok");
 });
 
 test("toTurns: with older unanswered messages, the one being answered is marked current", () => {
@@ -207,16 +246,24 @@ test("every brain is told to say what it does in plain words, not the names of i
   expect(text).not.toContain("Tool names, ids and code stay as they are");
 });
 
-test("a new top-level message reads the replies shown under earlier messages, not only the top level", async () => {
+test("a reply from another thread is linked background, never the assistant's last answer here", async () => {
   const post = (body: string) =>
     postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
   const earlier = await post("@dev clone the repo");
-  await insertMessage(f.db, {
+  const reply = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: f.general.id,
     threadId: earlier.id,
     author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
     body: "The clone hung.",
+  });
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: earlier.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "A private reminder",
+    meta: { notice: { kind: "follow_up", text: "Check the old clone" } },
   });
   // That run answered: it ended (a new message in the channel would otherwise join it while it works).
   await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.triggerMessageId, earlier.id));
@@ -224,10 +271,71 @@ test("a new top-level message reads the replies shown under earlier messages, no
   const runs = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
   const ctx = await buildRunContext(f.db, runs[0] as NonNullable<(typeof runs)[0]>, f.agent, { maxMessages: 10 });
   expect(ctx.messages).toEqual([
-    { role: "user", content: "[ana]: @dev clone the repo" },
-    { role: "assistant", content: "The clone hung." },
-    { role: "user", content: "[ana]: @dev why did it hang?" },
+    {
+      role: "user",
+      content: [
+        "[ana]: @dev clone the repo",
+        `[You, in another thread (${messageLink(f.org.id, reply)})]: The clone hung.`,
+        "(current message) [ana]: @dev why did it hang?",
+      ].join("\n\n"),
+    },
   ]);
+  expect(systemText(ctx.system)).toContain("Answer the current request here");
+});
+
+test("the main timeline reads a hand-off result once and still sees later replies with their source", async () => {
+  const write = (body: string, threadId?: string, meta?: Record<string, unknown>) =>
+    insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body,
+      threadId,
+      meta,
+    });
+  const root = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Check staging.",
+  });
+  await write("I asked for a check.", root.id);
+  const detail = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: root.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Use the beta build.",
+  });
+  const reply = await write("All checks passed.", root.id);
+  await write(reply.body, undefined, { handOffResult: { fromMessageId: reply.id }, replyTo: { messageId: root.id } });
+  const later = await write("There is a new build.", root.id);
+  const trigger = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev what is the latest?",
+  });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
+  if (!run) throw new Error("no run");
+  const context = await buildRunContext(f.db, run, f.agent, { maxMessages: 10 });
+  const history = context.messages.map((m) => m.content).join("\n");
+  expect(history).not.toContain("I asked for a check.");
+  expect(history).toContain(`[ana, in another thread (${messageLink(f.org.id, detail)})]: ${detail.body}`);
+  expect(history.split(reply.body)).toHaveLength(2);
+  expect(context.messages.at(-1)?.content).toContain(messageLink(f.org.id, later));
+  // The session in the main timeline hasn't seen the answer written by a different session in the thread.
+  const resumed = computerPrompt({
+    runId: run.id,
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    channelId: f.general.id,
+    threadRootId: null,
+    system: "",
+    tools: [],
+    session: { id: "s", machineId: "m", resume: true, cwd: "" },
+    trigger: trigger.body,
+    messages: context.messages.map((m) => ({ role: m.role, content: String(m.content) })),
+  });
+  expect(resumed.split(reply.body)).toHaveLength(2);
+  expect(resumed).toContain("You, result returned to this conversation");
 });
 
 test("history is capped at maxMessages, keeping the most recent", async () => {
@@ -250,6 +358,19 @@ test("history is capped at maxMessages, keeping the most recent", async () => {
   const runs = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
   const ctx = await buildRunContext(f.db, runs[0] as NonNullable<(typeof runs)[0]>, f.agent, { maxMessages: 3 });
   expect(ctx.messages[0]?.content).toBe("[ana]: m3\n\n[ana]: m4\n\n(current message) [ana]: @dev go");
+  // Older messages were left out: the agent is told they exist and how to read them, only when it has tools to.
+  expect(ctx.stats).toMatchObject({ truncated: false, earlierCut: true });
+  expect(systemText(ctx.system)).not.toContain(OLDER_MESSAGES_NOTE);
+  const run = runs[0] as NonNullable<(typeof runs)[0]>;
+  const withTools = await buildRunContext(f.db, run, f.agent, { maxMessages: 3, toolsAvailable: true });
+  expect(systemText(withTools.system)).toContain(OLDER_MESSAGES_NOTE);
+  expect(withTools.system.find((b) => b.text === OLDER_MESSAGES_NOTE)?.conversation).toBe(true);
+  // Everything fits: no such line.
+  const whole = await buildRunContext(f.db, run, f.agent, { maxMessages: 30, toolsAvailable: true });
+  expect(whole.stats.earlierCut).toBe(false);
+  expect(systemText(whole.system)).not.toContain(OLDER_MESSAGES_NOTE);
+  // "How you work" says to read back when a message continues something not explained above.
+  expect(systemText(whole.system)).toContain("read back first (`read_conversation`, `search_context`)");
 });
 
 test("the hand-offs block: where each colleague is, an answer's start until it was heard, and no @ to copy", () => {
@@ -462,7 +583,6 @@ test("a computer brain's system text is the agent's: what a run gets by its tool
     maxMessages: 10,
     toolsAvailable: true,
     sayNow: true,
-    codeSessions: true,
     work: true,
     capabilities: Promise.resolve("# What you can do\n- Calendar: `list_events`"),
   });
@@ -475,15 +595,12 @@ test("a computer brain's system text is the agent's: what a run gets by its tool
   expect(agentSystemText(asked.system)).toBe(agentSystemText(handed.system));
   expect(agentSystemText(asked.system)).toContain("# How you work");
   const conversation = conversationText(asked.system);
-  for (const line of [SAY_NOW_LINE, CODE_SESSION_LINE, WORK_IN_BACKGROUND_LINE])
-    expect(agentSystemText(asked.system)).not.toContain(line);
-  expect(conversation).toContain(
-    `## How you work here\n${SAY_NOW_LINE}\n${CODE_SESSION_LINE}\n${WORK_IN_BACKGROUND_LINE}`,
-  );
+  for (const line of [SAY_NOW_LINE, WORK_IN_BACKGROUND_LINE]) expect(agentSystemText(asked.system)).not.toContain(line);
+  expect(conversation).toContain(`## How you work here\n${SAY_NOW_LINE}\n${WORK_IN_BACKGROUND_LINE}`);
   expect(conversation).toContain("## What you can do\n- Calendar: `list_events`");
   expect(conversationText(handed.system)).not.toContain("## How you work here");
   // The model brain reads every block where it always was: the lines stay in "How you work".
-  expect(systemText(asked.system)).toContain(`\n${SAY_NOW_LINE}\n${CODE_SESSION_LINE}\n${WORK_IN_BACKGROUND_LINE}`);
+  expect(systemText(asked.system)).toContain(`\n${SAY_NOW_LINE}\n${WORK_IN_BACKGROUND_LINE}`);
   // Nor does the session's key follow them: the same session goes on, and reads them again (`changedForSession`).
   expect(asked.sessionPrompt).toEqual(handed.sessionPrompt);
 });
@@ -539,4 +656,50 @@ test("the devices in an agent's system text keep their order when a computer's r
   // A computer's row is written all the time (it was seen, it slept): the list reads the same after.
   await f.db.update(schema.machines).set({ updatedAt: new Date() }).where(eq(schema.machines.id, laptop.id));
   expect(await names()).toEqual(["Studio", "Laptop"]);
+});
+
+test("the agent reads its own folder's real path on its computer, beside the folders it was granted", async () => {
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    name: "MacBook",
+    hostname: "mac",
+    os: "darwin",
+    arch: "arm64",
+    version: "0.8.0",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    workspace: "/Users/w/agentes/",
+    exec: true,
+  });
+  await f.db.update(schema.agents).set({ machineId: paired.machineId }).where(eq(schema.agents.id, f.agent.id));
+  await f.db
+    .update(schema.machines)
+    .set({
+      access: {
+        folders: [{ path: "/Users/w/Projects/site", agents: [f.agent.id] }],
+        tools: { claude: true, codex: true, commands: true },
+      },
+    })
+    .where(eq(schema.machines.id, paired.machineId));
+  const trigger = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev where are your files?",
+  });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
+  if (!run) throw new Error("no run");
+  const agent = { ...f.agent, machineId: paired.machineId };
+  const text = systemText((await buildRunContext(f.db, run, agent, { maxMessages: 5 })).system);
+  const id8 = f.agent.id.replace(/-/g, "").slice(0, 8);
+  expect(text).toContain(
+    `Your own folder there is /Users/w/agentes/dev-${id8}. When an instruction names your folder another way`,
+  );
+  expect(text).toContain("- /Users/w/Projects/site");
+
+  // Where each agent is its own user, its folder sits in its own home; on Windows, with backslashes.
+  const agentRef = { id: f.agent.id, handle: "Dev Ops" };
+  expect(ownFolderPath({ workspace: "/srv/agentes", os: "linux", executors: { mode: "system" } }, agentRef)).toBe(
+    `/home/ag-${id8}/dev-ops-${id8}`,
+  );
+  expect(ownFolderPath({ workspace: "C:\\agentes\\", os: "windows", executors: {} }, agentRef)).toBe(
+    `C:\\agentes\\dev-ops-${id8}`,
+  );
+  // A runner that never said where its workspace is: no path to give.
+  expect(ownFolderPath({ workspace: "", os: "darwin", executors: {} }, agentRef)).toBeNull();
 });

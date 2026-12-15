@@ -23,7 +23,9 @@ import {
   canEditAudience,
   canTalk,
   modeOf,
+  planKeepsOut,
   seesDetails,
+  writesDm,
 } from "@agenteschat/client/lib/audience";
 import { brainLine, engineOfBrain } from "@agenteschat/client/lib/brain";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -43,8 +45,8 @@ import {
   EmojiPickerPopover,
   Icon,
   Locked,
-  Menu,
   Meter,
+  MoreMenu,
   PlanMeter,
   Popover,
   ProviderLogo,
@@ -57,6 +59,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { InCallNote } from "@/calls/presence";
 import { AudienceChoice, audienceValid } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
@@ -66,7 +69,8 @@ import { MenuEntries } from "@/components/DesktopMenus";
 import { NoAiChip } from "@/components/NoAi";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
-import { LetMeTalkButton, useWidenAsk } from "@/components/ReachLines";
+import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
+import { LetMeTalkButton, NoDmNote, useWidenAsk } from "@/components/ReachLines";
 import { useEmojiLabels } from "@/components/Reactions";
 import { RolesPicker } from "@/components/roles/RolesPicker";
 import { colorOf, ProfileSky } from "@/components/Sky";
@@ -82,6 +86,7 @@ import { useToast } from "@/lib/toast";
 import { AskAccessButton } from "@/pages/agent/PublicCard";
 import { useStreams } from "@/realtime/context";
 import { useAgentMenu, usePersonMenu } from "./entity-menus";
+import { RightHandFacts } from "./RightHandFacts";
 import "./profile-card.css";
 
 /** Hover delay before the card opens (mouse and pen only; touch opens on tap). */
@@ -228,23 +233,9 @@ function CardShell({
         <div className="mcard__acts">
           {act}
           {entries.length > 0 && (
-            <Menu
-              label={t("profile.more")}
-              side="right"
-              align="start"
-              trigger={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="more"
-                  className="mcard__act"
-                  aria-label={t("profile.more")}
-                />
-              }
-            >
+            <MoreMenu label={t("profile.more")} className="mcard__act" side="right">
               <MenuEntries entries={entries} onRun={onDone} />
-            </Menu>
+            </MoreMenu>
           )}
         </div>
       )}
@@ -406,6 +397,7 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="person" id={userId} />
       {(owner || held.length > 0 || gives) && !ownRoles && (
         <section className="mcard__section" aria-label={t("profile.roles")}>
           <span className="mcard__label">{t("profile.roles")}</span>
@@ -556,20 +548,7 @@ function RightHandCardBody({ agent, onDone }: { agent: Agent; onDone: () => void
       </div>
       <section className="mcard__section" aria-label={t("rightHand.profile.how")}>
         <span className="mcard__label">{t("rightHand.profile.how")}</span>
-        <ul className="mcard__facts">
-          <li className="ac-iconline">
-            <Icon name="person" size={16} />
-            {t("rightHand.profile.permissions")}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="lock" size={16} />
-            {t("rightHand.profile.private")}
-          </li>
-          <li className="ac-iconline">
-            <Icon name="message" size={16} />
-            {t("rightHand.profile.channels")}
-          </li>
-        </ul>
+        <RightHandFacts />
       </section>
       <dl className="profile-card__facts">
         <dt>{t("rightHand.profile.model")}</dt>
@@ -651,12 +630,14 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
     <CardShell
       agent
       sky={<ProfileSky color={colorOf(agent)} busy={busy} />}
+      // At work here or anywhere, in its aura (ADR 0084 §26): its "working" badge steps aside for it.
       face={
         <OpensAgent agentId={agent.id} onOpen={onDone}>
           <AgentAvatar
             agentId={agent.id}
             size="lg"
             name={agent.name}
+            running={busy || shown?.presence === "working"}
             presence={shown?.presence ?? null}
             presenceLabel={shown ? agentFaceWord(t, shown.presence) : undefined}
             asleep={isOutOfOffice(shown?.line)}
@@ -695,7 +676,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
       {line && shown?.line && (
         <div className={line.icon ? "profile-card__status ac-iconline" : "profile-card__status"}>
           <span className="profile-card__status-emoji" aria-hidden="true">
-            {line.icon ? <Icon name={line.icon} size={16} /> : line.emoji}
+            {line.icon && <Icon name={line.icon} size={16} />}
           </span>
           <span>
             {line.text}
@@ -724,6 +705,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="agent" id={agent.id} />
       {details && (
         <section className="mcard__section" aria-label={t("profile.audience")}>
           <div className="mcard__label-row">
@@ -782,7 +764,11 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           {seesSpend && <Spend agent={agent} locale={i18n.language} />}
         </Disclosure>
       )}
-      {canTalk(agent) ? (
+      {canTalk(agent) && !writesDm(org, agent) ? (
+        <NoDmNote agent={agent} />
+      ) : planKeepsOut(agent) ? (
+        <PlanOwnerOnlyNote agent={agent} />
+      ) : canTalk(agent) ? (
         <MessageBox target={{ agentId: agent.id }} label={t("home.ask.label", g)} onSent={onDone} />
       ) : (
         <>
@@ -836,6 +822,7 @@ function AudienceEdit({ agent }: { agent: Agent }) {
         <Locked when={update.isPending}>
           <AudienceChoice
             compact
+            layout="rows"
             value={draft}
             onChange={setDraft}
             ownerUserId={agent.ownerUserId}

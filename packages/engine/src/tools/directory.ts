@@ -1,6 +1,7 @@
 import type { MissingConnector } from "../connectors/listing";
 import { cutText } from "../format";
 import { oneLine } from "../mail/text";
+import { place } from "../places";
 import { PASS_TOOL } from "../reply-policy";
 import type { JsonSchema } from "./json-schema";
 import type { ToolDefinition } from "./types";
@@ -237,7 +238,7 @@ function directoryTools(
   const owner = tools[0]?.ownerUserId ? { ownerUserId: tools[0].ownerUserId } : {};
   const find: ToolDefinition = {
     name: `${prefix}_find_tools`,
-    description: `Find ${label} tools (${tools.length} in all${areas.length ? `, about: ${areas.join(", ")}` : ""}) by what you need to do. Returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Then call one with \`${prefix}_use_tool\`.`,
+    description: `Find ${label} tools (${tools.length} in all${areas.length ? `, about: ${areas.join(", ")}` : ""}) by what you need to do. Returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Then run one with \`${prefix}_use_tool\` ({"tool": its name, "arguments": its input}).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -375,8 +376,8 @@ export function toolGroupKey(tool: Pick<ToolDefinition, "scope" | "connectionId"
 
 /**
  * Groups every run gets as they are: the conversation, memory and skills
- * (the prompt points at them), and reading the wiki (its index is in the
- * prompt). Everything else is loaded when the run needs it.
+ * (the prompt points at them), and reading and searching wiki pages. The
+ * prompt carries the visible index, so browsing more titles loads on demand.
  */
 export const CORE_GROUPS: ReadonlySet<string> = new Set(["", "context", "memory", "skills"]);
 /** `vault_list` too (ADR 0144): an agent looks in the Vault before it asks a person for a password, a key or an address. */
@@ -389,6 +390,8 @@ const CORE_TOOLS: ReadonlySet<string> = new Set(["read_wiki_page", "search_wiki"
  * work_in_background, post_message, send_dm, post_update, show_block, the skill and wiki readers).
  */
 export const RARE_TOOLS: ReadonlySet<string> = new Set([
+  // The prompt already carries the notebook: reading it again is for a long run only.
+  "notebook_read",
   "propose_instruction_change",
   // Its schema is the whole settings card: up front in every run it outweighs what it saves (ADR 0137, 2026-11-12).
   "request_settings_change",
@@ -408,6 +411,7 @@ export const RARE_TOOLS: ReadonlySet<string> = new Set([
   "update_skill_from_source",
   "create_skill",
   "read_conversation",
+  "read_call_transcript",
   "send_feedback",
   "offer_feedback",
 ]);
@@ -419,8 +423,11 @@ const RARE_GROUP = "more";
  */
 export const DASHBOARD_TOOLS: ReadonlySet<string> = new Set([
   "list_dashboards",
+  "read_widget",
   "create_dashboard",
   "create_widget",
+  "edit_widget",
+  "refresh_widget",
   "share_dashboard",
 ]);
 const DASHBOARD_GROUP = "dashboards";
@@ -443,6 +450,7 @@ export const LIVE_FILE_TOOLS: ReadonlySet<string> = new Set([
   "read_document",
   "edit_document",
   "generate_image",
+  "generate_video",
   // Pictures from the web to put in a live file (ADR 0196 §8): no scope, like the web's other tools.
   "image_search",
   // Comments on a picture, a video or a PDF (ADR 0208), listed only in such a file's conversation.
@@ -472,7 +480,7 @@ const GROUP_LABELS: Record<string, string> = {
   issues: "Issues",
   calendar: "Calendar",
   schedule: "Schedule, reminders and routines",
-  wiki: "Organization wiki (writing)",
+  wiki: "Organization wiki",
   sandbox: "Computer and code",
   browser: "Browser",
   setup:
@@ -546,7 +554,7 @@ function onDemandTools(
     name: ON_DEMAND_FIND,
     description: every
       ? `Search all your tools${every.length ? ` (the conversation's and ${every.join(", ")})` : ""} by what you need to do; returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Call one directly, or with \`${ON_DEMAND_USE}\`. It also tells which tools you aren't allowed to use yet and how to ask for them. Search before saying you can't do something.`
-      : `More tools you have, loaded when you need them: ${areas.join(", ")}. Find them by what you need to do; returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Then call one with \`${ON_DEMAND_USE}\`. It also tells which tools you aren't allowed to use yet and how to ask for them. Search before saying you can't do something.`,
+      : `More tools you have, loaded when you need them: ${areas.join(", ")}. Find them by what you need to do; returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Then run one with \`${ON_DEMAND_USE}\` ({"tool": its name, "arguments": its input}). It also tells which tools you aren't allowed to use yet and how to ask for them. Search before saying you can't do something.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -667,17 +675,17 @@ export function compactSchema(schema: JsonSchema) {
   return text.length > SCHEMA_CHARS ? `${cutText(text, SCHEMA_CHARS)}…` : text;
 }
 
-/** How a person gets a connector the agent lacks, in the app's words (and the Portuguese the app shows). */
+/** How a person gets a connector the agent lacks, with the place in the app. */
 export const HOW_TO_GET: Record<MissingConnector["state"], (label: string) => string> = {
   not_connected: (label) =>
-    `Not connected in this workspace: an admin connects it in Settings › Connectors and MCPs › Browse connectors › ${label} (in Portuguese, Configurações › Conectores e MCPs › Ver conectores › ${label}).`,
+    `Not connected in this workspace: an admin connects it in ${place("app_store")}, under ${label}.`,
   not_given: () =>
-    "Connected in this workspace but not given to you: an admin gives you access on your page, in Tools and access (in Portuguese, Ferramentas e acesso).",
+    `Connected in this workspace but not given to you: an admin gives you access on your page, in ${place("agent_access")}.`,
   unavailable: () => "Not available on this installation: whoever runs the installation has to turn it on first.",
   soon: () =>
-    "Not open to agentes.chat yet: it only lets apps it approved connect in one click. If it gives an API key, an admin connects it with that by its address, in Settings › Connectors and MCPs › Add MCP (in Portuguese, Configurações › Conectores e MCPs › Adicionar MCP).",
+    `Not open to agentes.chat yet: it only lets apps it approved connect in one click. If it gives an API key, an admin connects it with that by its address, in ${place("connectors_address")}.`,
   needs_reconnect: () =>
-    "Connected in this workspace but needs reconnecting: an admin clicks Reconnect on its row in Settings › Connectors and MCPs (in Portuguese, Configurações › Conectores e MCPs › Reconectar).",
+    `Connected in this workspace but needs reconnecting: an admin reconnects it on its row in ${place("connectors")}.`,
 };
 
 /** The connectors the agent lacks that the query names (every word of a label or of an id), with how to get each. */
@@ -752,7 +760,10 @@ function findTools(
         ? `- ${t.name} (already in your tool list: call it directly): ${cutText(t.description, 300)}${listedInput(t)}`
         : `- ${t.name}${t.alwaysApproved ? " (always approved: runs without asking)" : sensitive(t) ? " (asks a person's approval; its input includes why)" : ""}: ${cutText(t.description, 300)}\n  input: ${compactSchema(t.inputSchema)}`,
     );
-    parts.push(`${label} tools for "${query}" (call one with ${useName}):\n${lines.join("\n")}`);
+    // The exact call: a CLI with a `use_tool` of its own (Grok Build) takes a bare "use_tool" for its own.
+    parts.push(
+      `${label} tools for "${query}" (run one with ${useName}: {"tool": "<its name>", "arguments": {…}}):\n${lines.join("\n")}`,
+    );
   }
   // What it does in one sentence, never its input: nothing here is a way to call it.
   const named = (t: ToolDefinition) => `- ${t.name}: ${oneLine(t.description.split(/(?<=[.!?])\s/)[0] ?? "", 200)}`;
@@ -776,7 +787,7 @@ function findTools(
   const beyond = notAllowed.flatMap(({ tool, permissions }) => (permissions?.length === 0 ? [named(tool)] : []));
   if (beyond.length > 0) {
     parts.push(
-      `Beyond your access to their connector; only an admin can change it, on your page in Tools and access (in Portuguese, Ferramentas e acesso):\n${beyond.join("\n")}`,
+      `Beyond your access to their connector; only an admin can change it, on your page in ${place("agent_access")}:\n${beyond.join("\n")}`,
     );
   }
   if (general) parts.push(general);
@@ -809,17 +820,44 @@ export const HAND_OVER_TOOLS = [
   "request_permission",
 ] as const;
 
+/** Each kind of step a person does, with the requests that hand it over, in the order `handOverStep` names them. */
+const HAND_OVER_WAYS: [what: string, tools: string[], after?: string][] = [
+  ["on a page or app: ", ["browser_ask_person", "desktop_ask_person"], " once at that step"],
+  ["a key, or a password or code for a page in your browser: ", ["request_secret"]],
+  ["an approval only someone else can give: ", ["request_approval"]],
+  ["a permission: ", ["request_permission"]],
+  ["else ", ["ask_user"]],
+];
+
 /**
  * What a run reads when a step needs a person: it is handed over with the request made for it, never a reason to stop
- * (ADR 0097 addendum). The controller's nudges and the mission prompts say it the same way.
+ * (ADR 0097 addendum). `names`: the tools the run has; a request it lacks (held back by its run's policy) is never
+ * named, since a call to it is refused and the agent would then guess at another way.
  */
-export const HAND_OVER_STEP =
-  "A step only a person can do (sign in, scan a QR code, type a code sent to them, a captcha, approve, grant a permission, a key, a file or a fact only they have, something done by hand) is never a blocker or a reason to say you can't: do everything up to it, hand it over with its request (on a page or app: `browser_ask_person` or `desktop_ask_person` once at that step; a key: `request_secret`; an approval only someone else can give: `request_approval`; a permission: `request_permission`; else `ask_user`), then go on.";
+export function handOverStep(names?: ReadonlySet<string>): string {
+  const ways = HAND_OVER_WAYS.flatMap(([what, tools, after = ""]) => {
+    const has = tools.filter((t) => !names || names.has(t));
+    if (has.length === 0) return [];
+    return [`${what}${has.map((t) => `\`${t}\``).join(" or ")}${after}`];
+  });
+  const what =
+    "A step only a person can do (sign in, scan a QR code, type a code sent to them, a captcha, approve, grant a permission, a key, a file or a fact only they have, something done by hand) is never a blocker or a reason to say you can't: do everything up to it,";
+  return ways.length > 0
+    ? `${what} hand it over with its request (${ways.join("; ").replace(/^else /, "")}), then go on.`
+    : `${what} then say in one line the one step they must do.`;
+}
+
+/** `handOverStep` with every request: the prompt's rule, read beside the run's own tool list. */
+export const HAND_OVER_STEP = handOverStep();
 
 /** The run's general means; `personal`: a personal workspace's words (ADR 0159), its other agents not "teammates". */
 export function turnMeans(names: ReadonlySet<string>, teammates: string[] = [], personal = false): string[] {
   const out: string[] = [];
   if (names.has("web_search")) out.push("the web: `web_search` to search it, `web_fetch` to read any public page");
+  if (names.has("personal_browser"))
+    out.push(
+      "the person's own signed-in browser (personal_browser), only when they ask to use it or a tab they shared",
+    );
   if (names.has("browser_open") || names.has("browser_do"))
     out.push(
       "your browser (`browser_*`): any website or web app, search engines included, used as a person would, signed in to their account with their help (a service with no connector but a web version)",

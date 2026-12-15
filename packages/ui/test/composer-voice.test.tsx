@@ -49,6 +49,7 @@ function setup(start = "", rest: Partial<ComposerProps> = {}) {
         sendLabel="Enviar"
         attachLabel="Anexar arquivo"
         onFiles={() => {}}
+        add={{ button: "Adicionar" }}
         emoji={{
           button: "Emoji",
           dialog: "Emojis",
@@ -109,7 +110,7 @@ const key = (on: Element, init: KeyboardEventInit) => {
 };
 
 describe("a take is a row above the text", () => {
-  test("in the files' strip, with the field, attach and emoji still there, and delete at the row's end", async () => {
+  test("in the files' strip, with the field, the + button still there, and delete at the row's end", async () => {
     setup("", {
       attachments: <ComposerFile name="tela.png" status="done" removeLabel="Remover tela.png" onRemove={() => {}} />,
     });
@@ -121,7 +122,7 @@ describe("a take is a row above the text", () => {
     expect(row.parentElement?.textContent).toContain("tela.png");
     expect(row.lastElementChild?.getAttribute("aria-label")).toBe("Apagar gravação");
     expect(field().disabled).toBe(false);
-    for (const name of ["Anexar arquivo", "Emoji", "Pausar", "Enviar áudio"])
+    for (const name of ["Adicionar", "Pausar", "Enviar áudio"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
     // Nothing fixes the card's height: what is typed or attached during the take grows it as always.
     expect((document.querySelector(".ac-composer") as HTMLElement).style.maxHeight).toBe("");
@@ -159,7 +160,7 @@ describe("nothing typed: the take's keys as they were", () => {
     expect(out.sent).toEqual([]);
   });
 
-  test("Esc deletes it at once and says so; paused, Space listens", async () => {
+  test("Esc deletes it at once and says nothing; paused, Space listens", async () => {
     const out = setup();
     await record();
     await pause();
@@ -167,7 +168,7 @@ describe("nothing typed: the take's keys as they were", () => {
     expect(key(document.body, { key: " " })).toBe(false);
     key(document.body, { key: "Escape" });
     expect(take()).toBeNull();
-    expect(out.notices).toEqual(["deleted"]);
+    expect(out.notices).toEqual([]);
     expect(out.takes).toEqual([]);
   });
 
@@ -237,7 +238,7 @@ describe("text beside the take", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apagar" })));
     expect(take()).toBeNull();
     expect(screen.queryByText(LABELS.askDiscard)).toBeNull();
-    expect(out.notices).toEqual(["deleted"]);
+    expect(out.notices).toEqual([]);
     expect(field().value).toBe("olha a tela");
     expect(out.takes).toEqual([]);
   });

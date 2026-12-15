@@ -47,6 +47,11 @@ export interface ToolContext {
    */
   bridge?: { machineId: string; taskId?: string };
   /**
+   * The run waits on a card its computer brain's call posted this turn (`BridgeIdentity.askOnly`): a call that needs an
+   * approval joins that card, any other (a question or a secret's ask included) is refused, never run.
+   */
+  askOnly?: boolean;
+  /**
    * Tools on demand (ADR 0043): the tool groups this run loaded (`Transcript.toolGroups`); the others sit
    * behind `find_tools` / `use_tool`. Undefined or null: every tool is listed as is.
    */
@@ -56,11 +61,18 @@ export interface ToolContext {
    * do is the run policy's (`run-policy.ts`), read from who is behind the run, never from this flag.
    */
   background?: boolean;
+  /** Only the executor sets this on a verified scheduled update. It never comes from tool arguments. */
+  widgetReplay?: { fingerprint: string; updatedAt: Date; alerting: boolean };
   /**
    * The call runs because a person approved it (`executeApproved`): the computer runs its command even
    * when its command policy would hold it. Never set from a call's input.
    */
   approved?: boolean;
+  /**
+   * Who approved this call on its card (`runApproved`), when a person did: a key personal to them goes with this one
+   * call (`releaseVaultKeys`). Unset for a call a rule or an agent that never asks let through.
+   */
+  approvedBy?: string;
   /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
@@ -72,6 +84,8 @@ export interface ToolContext {
    * of the program on a computer. A server the operator listed is told (`callerStatement`, ADR 0181).
    */
   thinksWith?: string;
+  /** Selected by the executor for plain text summaries when the workspace only has a custom endpoint. */
+  summaryFallback?: string;
   /**
    * Set by the gateway and the executor, never from a call's input: the run's thread holds a confidential result
    * (ADR 0190), so what it posts goes under the message that asked it (`replyThreadOf`).
@@ -98,8 +112,11 @@ export interface ToolOutput {
   costNanoUsd?: number;
   /** Ground truth this call produced (tests passed, PR merged…), recorded by the gateway. */
   outcome?: { kind: OutcomeKind; subject?: string; summary?: string; details?: Record<string, unknown> };
-  /** Built-in `ask_user` only: suspend the run until a person answers this question (its `why` is the gateway's). */
-  waitForAnswer?: { text: string; choices: string[] | null; requestedForUserId: string | null };
+  /**
+   * Built-in `ask_user` and `ask_location` only: suspend the run until a person answers this question (its `why` is
+   * the gateway's). `kind: "location"`: the person shares their location instead (ADR 0277).
+   */
+  waitForAnswer?: { text: string; choices: string[] | null; requestedForUserId: string | null; kind?: "location" };
   /** `request_secret` only: suspend the run until the person answers this request (ADR 0027). */
   waitForSecret?: { requestId: string };
   /** `schedule_action` only: suspend the run until a person decides this approval (`prepareAhead` made it). */
@@ -256,15 +273,24 @@ export interface ToolDefinition {
   /** Human summary of a call, for approval cards. */
   describe?(input: Record<string, unknown>): { title: string; detail?: string };
   /**
+   * What a call's card names that only the workspace knows (the files it takes, by title), read when it asks: the
+   * card's detail in place of `describe`'s.
+   */
+  cardDetail?(input: Record<string, unknown>, ctx: ToolContext): Promise<string>;
+  /**
    * Our own tools only (`request_approval`, ADR 0126; a person's own mailbox, ADR 0038, or connection): who decides
    * this call's approval instead of the agent's owner and admins; `requestedBy` is the person behind the run. A message
-   * refuses the call (a role that isn't there); null approvers: the usual rule.
+   * refuses the call (a role that isn't there); null approvers: the usual rule. A server-resolved snapshot,
+   * when present, is bound to this action's hash and available to its approval card and execution.
    */
   approvers?(
     input: Record<string, unknown>,
     ctx: ToolContext,
     requestedBy: string | null,
-  ): Promise<{ ok: true; approvers: schema.ApprovalApprovers | null } | { ok: false; message: string }>;
+  ): Promise<
+    | { ok: true; approvers: schema.ApprovalApprovers | null; snapshot?: Record<string, unknown> }
+    | { ok: false; message: string }
+  >;
   /**
    * Rules about this call's arguments (which folders, recipients, daily cap…),
    * run by the gateway after the scope check and schema validation, before

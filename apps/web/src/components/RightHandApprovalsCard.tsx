@@ -2,17 +2,19 @@ import type { Agent, Approval, Message } from "@agenteschat/client";
 import { CardVia, useApproval, useApprovals, useDecideApprovals, useMembers } from "@agenteschat/client";
 import type { ApprovalsCard } from "@agenteschat/client/lib/action-cards";
 import { digestCounts, digestGroups, digestRows } from "@agenteschat/client/lib/approval-card";
-import { approvalDetail, approvalTitle, digestLine } from "@agenteschat/client/lib/approval-words";
+import { approvalDetail } from "@agenteschat/client/lib/approval-review";
+import { approvalTitle, digestLine } from "@agenteschat/client/lib/approval-words";
 import { Button, HintLine } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApprovalAsk } from "@/components/ApprovalAsk";
-import { WhenAsksLink } from "@/components/ApprovalsLevelDialog";
+import { ApprovalMore } from "@/components/ApprovalItem";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
-import { ConnectorMark } from "@/pages/ApprovalsPage";
+import { ConnectorMark, useApprovalVias } from "@/pages/ApprovalsPage";
 import { RequestCard, RequestMore } from "./RequestCard";
+import { RequestDockProvider } from "./RequestDock";
 
 /**
  * The right hand's approvals card (`offer_approvals`, ADR 0137 §4): each approval as the conversation shows it, with its
@@ -26,15 +28,18 @@ export function ApprovalsCardView({ message, card }: { message: Message; card: A
   const dir = useDirectory(org.id);
   return (
     <CardVia messageId={message.id}>
-      {/* biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset */}
-      <div className="rh-cards" role="group" aria-label={t("rightHand.approvals.title")}>
-        {card.why && <p>{inlineWords(card.why)}</p>}
-        {card.digest ? (
-          <Digest id={message.id} author={dir.anyAgent(message.author.id ?? "")} approvalIds={card.approvalIds} />
-        ) : (
-          card.approvalIds.map((id) => <CardApproval key={id} id={id} />)
-        )}
-      </div>
+      {/* Several requests read as one summary, in the conversation's flow: none of them docks over the composer. */}
+      <RequestDockProvider value={null}>
+        {/* biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset */}
+        <div className="rh-cards" role="group" aria-label={t("rightHand.approvals.title")}>
+          {card.why && <p>{inlineWords(card.why)}</p>}
+          {card.digest ? (
+            <Digest id={message.id} author={dir.anyAgent(message.author.id ?? "")} approvalIds={card.approvalIds} />
+          ) : (
+            card.approvalIds.map((id) => <CardApproval key={id} id={id} />)
+          )}
+        </div>
+      </RequestDockProvider>
     </CardVia>
   );
 }
@@ -81,10 +86,11 @@ function RoutineGroup({
   routine: Approval[];
   onEach: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const decide = useDecideApprovals(org.id);
+  const viaOf = useApprovalVias(routine);
   const count = routine.length;
   const title = t("rightHand.digest.routine", { count });
   const [all, setAll] = useState(false);
@@ -92,10 +98,11 @@ function RoutineGroup({
   const decider = routine.find((a) => a.canDecide);
   const oneAgent =
     decider && routine.every((a) => a.agentId === decider.agentId) ? dir.anyAgent(decider.agentId) : undefined;
+  // Under each row, where its requests act in words (a connector's place, else its service's name), never their values.
   const { rows, hidden, folds } = digestRows(
     routine,
     (a) => approvalTitle(t, a),
-    (a) => approvalDetail(a, i18n.language),
+    (a) => approvalDetail(a, { t, title: approvalTitle(t, a), service: viaOf(a).name }),
     all,
   );
   return (
@@ -113,7 +120,6 @@ function RoutineGroup({
       }
       what={title}
       locked={decide.isPending}
-      under={decider && oneAgent ? <WhenAsksLink approval={decider} agent={oneAgent} /> : undefined}
       body={
         <ul className="rq__items">
           {rows.map((row) => {
@@ -155,6 +161,7 @@ function RoutineGroup({
           <Button size="sm" disabled={decide.isPending} onClick={onEach}>
             {t("rightHand.digest.each")}
           </Button>
+          {decider && oneAgent && <ApprovalMore approval={decider} agent={oneAgent} always={false} />}
         </>
       }
     />

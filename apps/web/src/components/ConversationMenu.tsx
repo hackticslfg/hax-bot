@@ -1,5 +1,5 @@
 import type { Agent, Member } from "@agenteschat/client";
-import { Button, Menu } from "@agenteschat/ui";
+import { Icon, Menu, MoreMenu } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -12,7 +12,7 @@ import type { MenuEntry } from "@/lib/context-menu";
 const SELF_IN_DM = new Set(["dm", "mention"]);
 
 /**
- * "Conversation background…" for a conversation's menus (its header's ⋯ and right click), and the background
+ * "Conversation background" for a conversation's menus (its header's ⋯ and right click), and the background
  * dialog it opens, for this conversation alone. Render `dialog` once beside the menus.
  */
 export function useConversationWallpaperMenu(conversation: WallpaperConversation): {
@@ -46,19 +46,25 @@ export function ConversationMoreMenu({ build }: { build: () => MenuEntry[] }) {
   const { t } = useTranslation();
   const label = t("channel.header.more");
   return (
+    <MoreMenu label={label} className="channel__icon">
+      <Entries build={build} />
+    </MoreMenu>
+  );
+}
+
+/**
+ * A channel header's name as the trigger of the same list (`children`: its # and its name), a chevron after it: a
+ * press opens what a ⋯ held, and the right click on the name still does too.
+ */
+export function ConversationNameMenu({ build, children }: { build: () => MenuEntry[]; children: ReactNode }) {
+  return (
+    // Named by its trigger, the conversation's name (Radix labels the menu by it).
     <Menu
-      align="end"
-      label={label}
       trigger={
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="more"
-          className="channel__icon"
-          aria-label={label}
-          title={label}
-        />
+        <button type="button" className="channel__name-menu">
+          {children}
+          <Icon name="chevronDown" size={16} className="channel__name-caret" />
+        </button>
       }
     >
       <Entries build={build} />
@@ -66,7 +72,7 @@ export function ConversationMoreMenu({ build }: { build: () => MenuEntry[] }) {
   );
 }
 
-/** A DM header's ⋯: the agent's or the person's own list, with "Conversation background…" in it. */
+/** A DM header's ⋯: the agent's or the person's own list, with "Conversation background" in it. */
 export function DmMoreMenu({
   channelId,
   name,

@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { ComputerSetup, DesktopStatus, Machine } from "@agenteschat/client";
+import type { AgentOwnMcp, ComputerSetup, DesktopStatus, Machine } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meAsAdmin, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -124,7 +124,7 @@ describe("the agent page's one entry: its status line", () => {
     expect(line(await entryOf({ machine: { paused: { until } } }))).toMatch(/^Pausado no Mac mini até \d\d:\d\d$/);
   });
 
-  test("why nothing shows: uses neither, can't show; and no computer yet, with a picker", async () => {
+  test("why nothing shows: uses neither, can't show; and no computer yet", async () => {
     const neither = { desktop: { available: false, reason: "no_desktop" } };
     const screens = { available: true, reason: null };
     expect(line(await entryOf({ ...neither, machine: { os: "linux", desktopUse: screens } }))).toBe(
@@ -135,12 +135,25 @@ describe("the agent page's one entry: its status line", () => {
     const none = { available: false, reason: "Agents use desktops only on Linux" };
     expect(line(await entryOf({ ...neither, machine: { desktopUse: none } }))).toBe("Não usa navegador");
     cleanup();
-    const row = await entryOf({ machine: null, desktop: { available: false, reason: "no_computer" } });
+    // No computer: for who may pick one, the row that picks it says so alone, never a second "Computador" row.
+    const noComputer = { machine: null, desktop: { available: false, reason: "no_computer" } } as const;
+    expect(await entryOf(noComputer)).toBeNull();
+    expect(screen().getAllByText("Trabalha no")).toHaveLength(1);
+    expect(screen().queryAllByText("Computador")).toHaveLength(0);
+    cleanup();
+    // It uses neither, with no computer either: still the one row.
+    expect(await entryOf({ ...neither, machine: null })).toBeNull();
+    cleanup();
+    // Anyone else can't pick one: the line alone, nothing to press and nothing that opens.
+    const row = await entryOf({ ...noComputer, role: "member" });
     expect(line(row)).toBe("Sem computador ainda");
-    expect(within(row as HTMLElement).getByRole("button", { name: "Escolher um computador" })).toBeTruthy();
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+    expect(row?.classList.contains("agp-cell--ro")).toBe(true);
+    await act(async () => fireEvent.click(row as HTMLElement));
+    expect(screen().queryByRole("dialog")).toBeNull();
     cleanup();
     const free = await entryOf();
-    expect(line(free)).toBe("Disponível · ninguém usando agora");
+    expect(line(free)).toBe("Disponível");
     expect(free?.querySelector(".cmp-entry__line")?.className).toBe("cmp-entry__line");
   });
 });
@@ -223,5 +236,125 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     const { row } = await pageWith({ canStop: false });
     expect(row).toBeTruthy();
     expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("Tool servers on its computer, on its Tools and access tab", () => {
+  const TITLE = "Usar seus servidores MCP";
+  const notes = {
+    name: "notes",
+    type: "stdio" as const,
+    needs: ["NOTES_API_TOKEN"],
+    tools: ["search", "delete_all"],
+    on: true,
+    keys: [],
+    auto: [],
+    missing: ["NOTES_API_TOKEN"],
+    hidden: [],
+  };
+  const tracker = { name: "tracker", type: "http" as const, on: false, keys: [], auto: [], missing: [], hidden: [] };
+  const view = (over: Partial<AgentOwnMcp> = {}): AgentOwnMcp => ({
+    on: true,
+    blocked: null,
+    canAdd: true,
+    vaultKeys: ["NOTES_API_TOKEN"],
+    plan: null,
+    servers: [notes, tracker],
+    ...over,
+  });
+
+  async function accessWith(machine: Partial<Machine>, tweak?: (api: ReturnType<typeof createFakeApi>) => void) {
+    const api = createFakeApi(seedState());
+    const m = fakeMachinesOf.get(api)?.pair({ name: "Mac mini", os: "darwin", ...machine }) as Machine;
+    await api.sandbox.setTarget(ORG_ID, ADA_ID, m.id);
+    tweak?.(api);
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
+    await settle(8);
+    return { api, toggle: screen().queryByRole("switch", { name: TITLE }) };
+  }
+
+  /** The computer reports `ownMcp`; each save is kept in `saved`. */
+  const reporting =
+    (ownMcp: AgentOwnMcp, saved: unknown[] = []) =>
+    (api: ReturnType<typeof createFakeApi>) => {
+      api.sandbox.computer = async () => ({
+        target: { kind: "machine", machineId: "m1", name: "Mac mini", online: true },
+        ownMcp,
+      });
+      api.sandbox.setOwnMcp = async (_orgId, _agentId, change) => {
+        saved.push(change);
+        return ownMcp;
+      };
+    };
+
+  test("an older program there: every server or none, turned on by whoever connected the computer", async () => {
+    const { api, toggle } = await accessWith({});
+    expect(screen().getByRole("region", { name: "Servidores de ferramentas em Mac mini" })).toBeTruthy();
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(toggle as HTMLElement));
+    await settle(4);
+    expect(screen().getByRole("switch", { name: TITLE }).getAttribute("aria-checked")).toBe("true");
+    expect((await api.sandbox.computer(ORG_ID, ADA_ID)).ownMcp).toEqual({ on: true, blocked: null });
+  });
+
+  test("another person's computer: no section", async () => {
+    const { toggle } = await accessWith({ pairedBy: { id: "u-bia", name: "Bia" } });
+    expect(toggle).toBeNull();
+    expect(screen().queryByRole("region", { name: "Servidores de ferramentas em Mac mini" })).toBeNull();
+  });
+
+  test("a saved sign-in: off, can't be turned on, and the line says why and the way out", async () => {
+    const { toggle } = await accessWith({}, reporting({ on: false, blocked: "sign_in" }));
+    expect(toggle?.hasAttribute("disabled")).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Com uma conta salva, atualize antes o programa do agentes.chat em Mac mini.",
+    );
+  });
+
+  test("only the servers it uses, one plain status line each, and a picker for the others", async () => {
+    const saved: unknown[] = [];
+    await accessWith({}, reporting(view({ plan: { label: "Max", owner: "Bia" } }), saved));
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Roda em Mac mini · Falta 1 chave: NOTES_API_TOKEN");
+    expect(text).not.toContain("Programa no computador");
+    expect(screen().queryByRole("switch", { name: "tracker" })).toBeNull();
+    expect(screen().getByRole("link", { name: "Abrir o Cofre" })).toBeTruthy();
+    expect(screen().getByRole("combobox", { name: "Adicionar servidor de ferramentas" })).toBeTruthy();
+    // Whose plan it thinks with ends the section's ⓘ, not a line of its own.
+    expect(text).toContain("Quem pode falar com Ada também pode usá-los. Pensa com Max, o plano de Bia");
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Parar de usar notes" })));
+    await settle(2);
+    expect(saved).toEqual([{ servers: [] }]);
+  });
+
+  test("Choose tools: an unchecked tool is saved as hidden from the agent", async () => {
+    const saved: unknown[] = [];
+    await accessWith({}, reporting(view(), saved));
+    const box = screen().getByRole("checkbox", { name: "delete_all", hidden: true });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.click(box));
+    await settle(2);
+    expect(saved).toEqual([{ servers: [{ name: "notes", hidden: ["delete_all"] }] }]);
+  });
+
+  test("a key linked by name: ready, and Advanced offers only keys the server names", async () => {
+    const ready = { ...notes, auto: ["NOTES_API_TOKEN"], missing: [], hidden: ["delete_all"] };
+    await accessWith({}, reporting(view({ servers: [ready, tracker], vaultKeys: ["NOTES_API_TOKEN", "OTHER"] })));
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Roda em Mac mini · Pronto");
+    expect(text).toContain("Escolher ferramentas · 1 de 2 ferramentas");
+    expect(text).toContain("Ligadas pelo nome: NOTES_API_TOKEN");
+    expect(screen().queryByRole("combobox", { name: "Adicionar chave", hidden: true })).toBeNull();
+  });
+
+  test("someone who manages the agent but didn't connect the computer: removes and hides only", async () => {
+    const hiding = { ...notes, hidden: ["delete_all"] };
+    await accessWith({}, reporting(view({ canAdd: false, servers: [hiding, tracker] })));
+    expect(screen().queryByRole("combobox", { name: "Adicionar servidor de ferramentas" })).toBeNull();
+    expect(screen().getByRole("checkbox", { name: "delete_all", hidden: true }).hasAttribute("disabled")).toBe(true);
+    expect(screen().getByRole("checkbox", { name: "search", hidden: true }).hasAttribute("disabled")).toBe(false);
+    expect(document.body.textContent).toContain(
+      "Só quem é dono de Mac mini liga um servidor ou uma chave. Você pode desligar.",
+    );
   });
 });

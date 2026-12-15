@@ -161,3 +161,51 @@ the live screens, `chat/ChatScreen.tsx` and `MessageRow.tsx`, `links/logic.ts`.
   the file rules (`FILE_CONVERSATION_DEPTH`).
 - Consultations' hand-offs and the canceling of a consulted run stay a DM's and a task's (`answersHandOffs`,
   `cancel.ts`): the right hand hands work only to those.
+
+## Addendum (2026-12-02): several quoted passages in one message ("Citar")
+
+A person may quote several passages, from messages or from a document, and comment on each before sending them as one
+message. The draft is the plain composer: "Citar" (by the selection, the Q key outside a field, the selection's right
+click on the web; "Selecionar texto" in a message's menu, then "Citar", on the phone) puts the passage at the caret as
+Markdown quote lines (`> …`, a blank line before them after other words) with the caret on the line under them
+(`packages/client/src/lib/quotes.ts`). The body stays plain Markdown, so the message reads right anywhere (push,
+email, an older app); the draft shows the `>` until it is sent, when it reads as quotes. A rich composer holding quote
+blocks between lines of text is a later step.
+
+- Where each passage came from waits beside the draft (`rememberQuote`, per draft, while the app runs) and goes with
+  the message only while its lines are still in the words: the post's `quotes` ({ text, messageId | artifactId }), at
+  most 20, 1,000 characters each (the apps say so past 20 instead of failing on send).
+- The server checks each source and writes `meta.quotes` ({ text, source: { kind: "message", messageId, threadId,
+  author, authorName } | { kind: "file", artifactId, title } }): a message one may quote here (as `replyTo`) whose
+  words hold the passage (marks and links read as the apps show them), or this conversation's own file. A source that
+  doesn't check out is left out, never refused: the passage stays in the words, with no source.
+- The agent and the router read one line before the text: each passage's start and where it came from, in order
+  (`quotesLine`). A message quoting only one agent's words is for that agent, as a quote reply is.
+- In a document, "Citar" sits beside "Ask the agent" over the selection and goes into the file's conversation's
+  composer, and the selection's bar over that composer ("Sobre …") goes, since the quote says it.
+- Not yet: the sent message's quotes don't show their source line or open the original, a voice message doesn't carry
+  `quotes`, the phone's live documents have no "Citar", and a passage of a file isn't checked against the file's words.
+
+## Addendum (2026-12-14): a message of one picture, video, PDF or page talks in its comments
+
+A message that carries one picture, video, PDF or page, and no other file, had two conversations under it: its own
+thread and the file's comments, each with its line, each a place an agent could answer. Its talk is now the file's
+comments alone.
+
+- **One line under it.** Both apps show the file's comments line and never the message's own thread line or "is
+  replying in the thread" (client `talkFileOf` in `lib/artifacts.ts`; web `ChannelPage.tsx`, phone `MessageRow.tsx`).
+- **"Responder" opens the comments.** On the web the viewer opens with them beside the file; on the phone the file's
+  conversation is pushed (`openFileTalkOf`), and the message's menu has no "Responder em thread" ("Abrir thread"
+  stays for an older thread under it). In a thread, "Responder" quotes as before.
+- **A first reply goes to the comments.** `postPersonMessage` posts a reply that would start a thread under such a
+  message in the file's conversation instead, made on first use (`talkFileOfRoot`), so an older app, the API or a link
+  to the thread lands there too, and the agents it wakes answer there. The sender's own copy leaves the thread it was
+  typed in when the server's copy comes back from another conversation (client `cacheSent`); in an app older than that
+  the message lands all the same, but its copy still reads "sending…" where it was typed.
+- **No thread opens under it.** An agent asked by such a message in a channel that replies in threads (ADR 0214)
+  answers in the channel (`repliesInThreadSql` with the message's `meta`, `isMediaFileSql`), since a thread under it
+  would be a second conversation whose line the apps no longer show.
+- **Older threads stay.** A thread that already has a reply goes on where it is: replies there stay there, the thread's
+  page opens by its link, the channel's Details → Threads lists it on the web, and the message's menu opens it on the
+  phone ("Abrir thread").
+- Messages with two or more files, or with a live file or any other kind, keep their thread.

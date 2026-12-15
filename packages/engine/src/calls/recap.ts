@@ -1,0 +1,315 @@
+import type { PubSub } from "@agenteschat/adapters";
+import { and, asc, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import { requireChannelAccess } from "../channels";
+import { ForbiddenError, NotFoundError } from "../errors";
+import { publishChannelEvent, publishMessageCreated } from "../events";
+import { clockOf } from "../format";
+import type { ModelGateway, ServerModel } from "../gateway";
+import { createIssue } from "../issues";
+import { insertMessage, messageView } from "../messages";
+import { can } from "../organizations";
+import { PermanentJobError } from "../outbox";
+import { personLocale } from "../requester";
+import { callRoomTitle } from "./calls";
+import type { CallOwner, CallRecapCard } from "./types";
+
+const { calls, callParticipants, callUtterances, channels, agents, users, messages } = schema;
+
+/** Fewer words than this and there is nothing to sum up. */
+export const RECAP_MIN_WORDS = 40;
+const TRANSCRIPT_CHARS = 120_000;
+
+export interface RecapDeps {
+  db: Database;
+  pubsub?: PubSub;
+  gateway: Pick<ModelGateway, "complete">;
+  /** The workspace's summary model; null: it has none it can call. */
+  resolveModel: (orgId: string) => Promise<string | null>;
+  /** This server's own model for calls (`VOICE_REPLY_*`), ahead of the workspace's. */
+  serverModel?: ServerModel;
+}
+
+const RECAP_SYSTEM = `You write the recap of a call between people and AI agents, from its transcript.
+Each line of the transcript is "[m:ss] <speaker id> <name>: <words>".
+Answer in the language most of the call was spoken in.
+- actionItems: what someone agreed to do, at most 15, each one short and concrete. owner is the speaker id ("u:..." or "a:...") of who will do it, or null when nobody took it. due is a date (YYYY-MM-DD) only when one was said, else null.
+- decisions: what was decided, at most 10, one line each.
+- sections: the call's parts in order, at most 8, each with a short title, two or three sentences, and atMs, the milliseconds of the line where it starts.
+Never invent anything that wasn't said.`;
+
+const RECAP_SCHEMA = {
+  type: "object",
+  properties: {
+    actionItems: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          text: { type: "string" },
+          owner: { type: ["string", "null"] },
+          due: { type: ["string", "null"] },
+        },
+        required: ["text", "owner", "due"],
+        additionalProperties: false,
+      },
+    },
+    decisions: { type: "array", items: { type: "string" } },
+    sections: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { title: { type: "string" }, text: { type: "string" }, atMs: { type: ["integer", "null"] } },
+        required: ["title", "text", "atMs"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["actionItems", "decisions", "sections"],
+  additionalProperties: false,
+};
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** `meta.callRecap` of a message, or null: tolerates anything stored there. */
+export function callRecapOf(meta: Record<string, unknown> | null | undefined): CallRecapCard | null {
+  const card = meta?.callRecap as Partial<CallRecapCard> | undefined;
+  return card && card.v === 1 && typeof card.callId === "string" && Array.isArray(card.actionItems)
+    ? (card as CallRecapCard)
+    : null;
+}
+
+/** Who was in the call, by speaker id, with their names. */
+async function rosterOf(db: Database, callId: string) {
+  const rows = await db
+    .select({
+      kind: callParticipants.kind,
+      userId: callParticipants.userId,
+      agentId: callParticipants.agentId,
+      joinedAt: callParticipants.joinedAt,
+      person: users.name,
+      agent: agents.name,
+    })
+    .from(callParticipants)
+    .leftJoin(users, eq(users.id, callParticipants.userId))
+    .leftJoin(agents, eq(agents.id, callParticipants.agentId))
+    .where(and(eq(callParticipants.callId, callId), sql`${callParticipants.joinedAt} is not null`))
+    .orderBy(asc(callParticipants.joinedAt));
+  return rows.map((r) => {
+    const kind = r.kind;
+    const id = (kind === "person" ? r.userId : r.agentId) ?? "";
+    return { kind, id, speaker: `${kind === "person" ? "u" : "a"}:${id}`, name: (r.person ?? r.agent ?? "").trim() };
+  });
+}
+
+/**
+ * The `call.recap` job: once a call with an agent ended, its transcript summed up into a card the right hand posts in
+ * the call's conversation. Calls of fewer than `RECAP_MIN_WORDS` words get none. Safe to run twice: a posted recap
+ * is never posted again.
+ */
+export async function postCallRecap(deps: RecapDeps, callId: string): Promise<string | null> {
+  const { db } = deps;
+  const [call] = await db.select().from(calls).where(eq(calls.id, callId));
+  if (call?.state !== "ended" || call.recapMessageId || !call.hadAgent) return null;
+  const lines = await db
+    .select()
+    .from(callUtterances)
+    .where(eq(callUtterances.callId, callId))
+    .orderBy(asc(callUtterances.startMs));
+  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
+  if (words < RECAP_MIN_WORDS) return null;
+  const roster = await rosterOf(db, callId);
+  const names = new Map(roster.map((r) => [r.speaker, r.name]));
+  const firstAgent = roster.find((r) => r.kind === "agent")?.id ?? null;
+  const transcript = lines
+    .map((l) => `[${clockOf(l.startMs / 1000)}] ${l.speaker} ${names.get(l.speaker) ?? ""}: ${l.text}`)
+    .join("\n")
+    .slice(0, TRANSCRIPT_CHARS);
+  const server = deps.serverModel;
+  const model = server?.model ?? (await deps.resolveModel(call.orgId));
+  if (!model) throw new PermanentJobError("no summary model for this workspace");
+  const result = await deps.gateway.complete({
+    orgId: call.orgId,
+    agentId: firstAgent,
+    kind: "summary",
+    model,
+    ...(server ? { server } : {}),
+    system: RECAP_SYSTEM,
+    messages: [{ role: "user", content: transcript }],
+    maxTokens: 3000,
+    outputSchema: RECAP_SCHEMA,
+  });
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = JSON.parse(result.text) as Record<string, unknown>;
+  } catch {}
+  const ownerOf = (v: unknown): CallOwner | null => {
+    const who = roster.find((r) => r.speaker === v);
+    return who ? { kind: who.kind, id: who.id } : null;
+  };
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
+  const [channel] = await db.select().from(channels).where(eq(channels.id, call.channelId));
+  if (!channel) return null;
+  const title = await callRoomTitle(db, channel);
+  const endedAt = call.endedAt ?? new Date();
+  const card: CallRecapCard = {
+    v: 1,
+    callId,
+    title,
+    startedAt: call.startedAt.toISOString(),
+    endedAt: endedAt.toISOString(),
+    durationMs: Math.max(0, endedAt.getTime() - call.startedAt.getTime()),
+    participants: roster.map((r) => ({ kind: r.kind, id: r.id, name: r.name })),
+    actionItems: list(raw.actionItems)
+      .slice(0, 15)
+      .flatMap((i, n) => {
+        const text = str(i.text, 1000);
+        const due = str(i.due, 10);
+        return text
+          ? [
+              {
+                id: `a${n + 1}`,
+                text,
+                owner: ownerOf(i.owner),
+                due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null,
+                taskNumber: null,
+              },
+            ]
+          : [];
+      }),
+    decisions: (Array.isArray(raw.decisions) ? raw.decisions : [])
+      .map((d) => str(d, 1000))
+      .filter(Boolean)
+      .slice(0, 10),
+    sections: list(raw.sections)
+      .slice(0, 8)
+      .flatMap((s) => {
+        const sTitle = str(s.title, 200);
+        return sTitle
+          ? [{ title: sTitle, text: str(s.text, 4000), atMs: typeof s.atMs === "number" ? Math.round(s.atMs) : null }]
+          : [];
+      }),
+    words,
+    state: "posted",
+  };
+  const [lodi] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, call.orgId), eq(agents.builtin, "right_hand"), isNull(agents.archivedAt)));
+  const authorId = lodi?.id ?? firstAgent;
+  if (!authorId) return null;
+  const locale = await personLocale(db, call.startedByUserId);
+  const bodyParams = { name: title };
+  const posted = await db.transaction(async (tx) => {
+    // Two workers on the same job: the second finds the recap there.
+    const [fresh] = await tx.select().from(calls).where(eq(calls.id, callId)).for("update");
+    if (!fresh || fresh.recapMessageId) return null;
+    const m = await insertMessage(tx, {
+      orgId: call.orgId,
+      channelId: call.channelId,
+      author: { type: "agent", agentId: authorId, runId: null, hop: 1, stretchId: null },
+      body: serverText(locale, "chat.body.call_recap", bodyParams),
+      meta: { bodyCode: "call_recap", bodyParams, callRecap: card },
+      origin: "system",
+    });
+    await tx.update(calls).set({ recapMessageId: m.id }).where(eq(calls.id, callId));
+    return m;
+  });
+  if (posted && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(posted));
+  return posted?.id ?? null;
+}
+
+/**
+ * "Make tasks" on a recap card: one task per action item, its owner assigned, in the call's conversation (so who sees
+ * the tasks is who reads it). Decided once: a second press, on any device, gets the card as the first one made it.
+ */
+export async function makeRecapTasks(
+  deps: Pick<RecapDeps, "db" | "pubsub">,
+  userId: string,
+  orgId: string,
+  callId: string,
+): Promise<CallRecapCard> {
+  const { db } = deps;
+  const [call] = await db
+    .select()
+    .from(calls)
+    .where(and(eq(calls.orgId, orgId), eq(calls.id, callId)));
+  if (!call?.recapMessageId) throw new NotFoundError("This call has no recap", "call.no_recap");
+  const { membership } = await requireChannelAccess(db, userId, orgId, call.channelId);
+  if (!can(membership, "post")) throw new ForbiddenError();
+  const messageId = call.recapMessageId;
+  const claimed = await db
+    .update(messages)
+    .set({ meta: sql`jsonb_set(${messages.meta}, '{callRecap,state}', '"tasks_made"')` })
+    .where(
+      and(
+        eq(messages.id, messageId),
+        eq(messages.channelId, call.channelId),
+        sql`${messages.meta}->'callRecap'->>'state' = 'posted'`,
+      ),
+    )
+    .returning({ meta: messages.meta, threadId: messages.threadId });
+  if (claimed.length === 0) {
+    const [row] = await db.select({ meta: messages.meta }).from(messages).where(eq(messages.id, messageId));
+    const card = callRecapOf(row?.meta as Record<string, unknown>);
+    if (!card) throw new NotFoundError("This call has no recap", "call.no_recap");
+    return card;
+  }
+  const card = callRecapOf(claimed[0]?.meta as Record<string, unknown>) as CallRecapCard;
+  const actor = { type: "person" as const, userId };
+  const source = { type: "message" as const, channelId: call.channelId, messageId };
+  for (const item of card.actionItems) {
+    const input = {
+      title: item.text.slice(0, 300),
+      dueDate: item.due,
+      source,
+      channelId: call.channelId,
+    };
+    const owner = item.owner ? [{ type: item.owner.kind, id: item.owner.id }] : [];
+    // An owner who may no longer take tasks here leaves the task unassigned rather than unmade.
+    const issue = await createIssue(deps, actor, orgId, { ...input, assignees: owner }).catch(() =>
+      createIssue(deps, actor, orgId, input),
+    );
+    item.taskNumber = issue.number;
+  }
+  card.state = "tasks_made";
+  await db
+    .update(messages)
+    .set({ meta: sql`jsonb_set(${messages.meta}, '{callRecap}', ${JSON.stringify(card)}::jsonb)` })
+    .where(eq(messages.id, messageId));
+  await publishChannelEvent(deps.pubsub, {
+    type: "call_recap.updated",
+    channelId: call.channelId,
+    threadId: claimed[0]?.threadId ?? null,
+    messageId,
+    recap: card,
+  });
+  return card;
+}
+
+/** What was said in a call, for someone who reads its conversation (people only: agents use `read_call_transcript`). */
+export async function callTranscript(db: Database, orgId: string, callId: string) {
+  const lines = await db
+    .select()
+    .from(callUtterances)
+    .where(and(eq(callUtterances.orgId, orgId), eq(callUtterances.callId, callId)))
+    .orderBy(asc(callUtterances.startMs));
+  return lines.map((l) => ({
+    speaker: l.speaker,
+    kind: l.speaker.startsWith("a:") ? ("agent" as const) : ("person" as const),
+    id: l.speaker.slice(2),
+    startMs: l.startMs,
+    endMs: l.endMs,
+    text: l.text,
+    lang: l.lang,
+  }));
+}
+
+/** The conversation a call happened in, or null for no such call in the workspace. */
+export async function callChannel(db: Database, orgId: string, callId: string) {
+  const [row] = await db
+    .select({ channelId: calls.channelId })
+    .from(calls)
+    .where(and(eq(calls.orgId, orgId), eq(calls.id, callId)));
+  return row?.channelId ?? null;
+}

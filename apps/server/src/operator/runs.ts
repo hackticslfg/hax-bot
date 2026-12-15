@@ -1,6 +1,8 @@
 import { PLAN_WINDOW_KINDS } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
+  AUTO_EFFORTS,
+  AUTO_SOURCES,
   BILLING_HOLDS,
   NO_AI_CARD_REASONS,
   OPERATOR_ERROR_CLASSES,
@@ -39,10 +41,12 @@ import {
   STAGE_GROUPS,
   STOPPED_BY,
   SYSTEM_STOP_REASONS,
+  TOOL_GROUP_SOURCES,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../http/errors";
 import { iso, json, OrgParams } from "../routes/app/context";
+import { ModelTier } from "../routes/app/schemas";
 import type { OperatorDeps } from "./app";
 import { Next, paging, word } from "./lookups";
 import { StandingState } from "./standing";
@@ -69,7 +73,7 @@ const Run = z
     threadRootId: z.uuid().openapi({ description: "The thread it answers in: its trigger's, or the trigger itself." }),
     triggerMessageId: z.uuid(),
     replyMessageId: z.uuid().nullable(),
-    trigger: z.enum(schema.agentRunTriggerEnum.enumValues).openapi({
+    trigger: z.enum(schema.RUN_TRIGGERS).openapi({
       description: "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it).",
     }),
     hop: z.number().int().openapi({ description: "Agents' replies in a row up to its own: 1 answers a person." }),
@@ -335,6 +339,24 @@ const Trace = z
           records: z.array(z.string()).openapi({
             description:
               "A `context` step's: the names of what it noted (`autoModel`, `brainFallback`, `passed`, `steeredMessageIds`…), never the notes.",
+          }),
+          autoModel: z
+            .object({
+              source: z.enum(AUTO_SOURCES).openapi({
+                description:
+                  "`judge`: the judge chose; `conversation`: kept from the agent's earlier run in the conversation; `timeout`, `error`, `none` (no judge), `kept` (resumed without one): medium tier, medium effort.",
+              }),
+              tier: ModelTier.nullable(),
+              effort: z
+                .enum(AUTO_EFFORTS)
+                .nullable()
+                .openapi({ description: "Null when the brain takes no effort setting." }),
+            })
+            .nullable()
+            .openapi({ description: "A `context` step with `autoModel`: the model tier and effort Automático chose." }),
+          toolGroupsSource: z.enum(TOOL_GROUP_SOURCES).nullable().openapi({
+            description:
+              "A `context` step with `toolGroups`: `judge`, or why the run loaded its tools without the judge's answer (`timeout`, `error`, `none`).",
           }),
         }),
       )

@@ -107,6 +107,22 @@ describe("every button does something the person sees", () => {
     }
   });
 
+  test("a copy's word is copyText's to say (Android 13 and later say it themselves), after its sheet has gone", () => {
+    // From a sheet: the confirmation only marks that the word is ours to say; it is said once the sheet is closed.
+    for (const file of ["members/InvitesScreen.tsx", "members/InviteSheets.tsx"]) {
+      const code = read(file);
+      expect(code).toContain("let said = false;");
+      expect(code).toMatch(/confirm: \(\) => \{\s*said = true;\s*\}/);
+      expect(code).toMatch(
+        /sheet\.close\(\);\s*(\/\/[^\n]*\n\s*)?if \(!ok\) return toast\(\{ title: t\("mobile\.app\.failed"\), icon: "x" \}\);\s*successHaptic\(\);\s*if \(said\) toast\(/,
+      );
+    }
+    // The workspace's link from the page itself: the word is the confirmation.
+    expect(read("members/InvitesScreen.tsx")).toContain(
+      'const ok = await copyText(link.url, { confirm: () => toast({ title: t("common.copied") }) });',
+    );
+  });
+
   test("Try now and Stop waiting say what they did: a device still away changes nothing on the card", () => {
     const wait = read("devices/DeviceWait.tsx");
     expect(wait).toContain('t(action === "retry" ? "mobile.devices.wait.tried" : "mobile.devices.wait.stopped", {');
@@ -123,9 +139,9 @@ describe("every button does something the person sees", () => {
     expect(gallery).not.toContain("styles.pressed");
     // A list row of the kit, which lights a beat late so a scroll never flashes it.
     expect(gallery).toContain("<RowPressable");
-    const sheet = read("connectors/ConnectSheet.tsx");
-    expect(sheet).toMatch(/<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.connectors\.paste"\)\}/);
-    expect(sheet).not.toContain("styles.paste");
+    const form = read("connectors/ConnectForm.tsx");
+    expect(form).toMatch(/<Button\s+variant="secondary"\s+size="sm"\s+label=\{t\("mobile\.connectors\.paste"\)\}/);
+    expect(form).not.toContain("styles.paste");
   });
 });
 
@@ -147,15 +163,15 @@ describe("rows and fields are the kit's", () => {
 
 describe("sheets read as the app's sheets", () => {
   test("a connector's sheets lead with the sheets' own title", () => {
-    for (const file of ["connectors/ConnectSheet.tsx", "connectors/MailboxSheet.tsx"]) {
+    for (const file of ["connectors/Access.tsx", "connectors/MailboxSheet.tsx"]) {
       const code = read(file);
       expect(code).toContain("<SheetTitle");
       expect(code).not.toContain("styles.head");
       expect(code).not.toContain('<Text variant="title"');
     }
-    // Renaming is a pushed screen now (a form: screens, not sheets): the app's one-line field, its help under it.
+    // Renaming is a pushed screen now (a form: screens, not sheets): the app's one-line field, its help behind the ⓘ.
     const rename = read("connectors/ConnectionScreen.tsx");
-    expect(rename).toContain('<GroupedFooter>{t("connectors.renameHelp")}</GroupedFooter>');
+    expect(rename).toContain('text: t("connectors.renameHelp")');
     expect(rename).toContain("multiline={false}");
     expect(rename).not.toContain("styles.field");
   });

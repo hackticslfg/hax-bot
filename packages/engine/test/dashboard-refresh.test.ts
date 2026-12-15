@@ -34,6 +34,7 @@ import {
   widgetUpFront,
 } from "../src";
 import { holdWidgetForAi, widgetFailureCode } from "../src/dashboards/refresh-ledger";
+import { widgetViews } from "../src/dashboards/service";
 import { monthStartUtc } from "../src/usage";
 import { addMember, type Fixture, setup } from "./fixtures";
 import {
@@ -847,9 +848,11 @@ describe("alerts", () => {
     expect(prompt).toContain("cair 20% abaixo de ontem");
     const alerts = await notificationsOf(f, "widget_alert");
     expect(alerts).toHaveLength(1);
+    // Nothing to decide: an unread notice, never "Waiting on you".
     expect(alerts[0]).toMatchObject({
       userId: f.owner.id,
-      waiting: true,
+      waiting: false,
+      readAt: null,
       source: { widgetId: on.id, dashboardId: b.id, agentId: f.agent.id, label: "Vendas hoje" },
     });
     expect(String(alerts[0]?.latest.text)).toContain("caíram 25%");
@@ -1106,6 +1109,13 @@ describe("changes, Resolve and the routine's life", () => {
     const step = await stepOf();
     expect(step).toMatchObject({ tool: "stripe_list_subscriptions", connector: "Stripe", service: "stripe" });
     expect(Object.keys(step ?? {}).sort()).toEqual(["at", "connector", "service", "tool"]);
+    // A board's list says it too, for each card's foot (ADR 0135 §19).
+    const listed = async () => {
+      const rows = await f.db.select().from(schema.dashboardWidgets).where(eq(schema.dashboardWidgets.id, draft.id));
+      const [view] = await widgetViews(f.db, rows, { userId: f.owner.id, roleIds: [], admin: true, mayPublish: true });
+      return view?.step ?? null;
+    };
+    expect(await listed()).toMatchObject({ tool: "stripe_list_subscriptions", connector: "Stripe" });
     // Whoever edits the board still doesn't know the draft exists, its step included.
     await expect(getWidget(dash(), nina.id, f.org.id, draft.id)).rejects.toMatchObject({ code: "widget.not_found" });
     // Between calls it is thinking.
@@ -1116,5 +1126,6 @@ describe("changes, Resolve and the routine's life", () => {
     // Built: no step any more.
     await f.db.update(schema.dashboardWidgets).set({ status: "ok" }).where(eq(schema.dashboardWidgets.id, draft.id));
     expect(await stepOf()).toBeNull();
+    expect(await listed()).toBeNull();
   });
 });

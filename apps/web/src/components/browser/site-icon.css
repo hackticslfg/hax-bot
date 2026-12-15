@@ -1,0 +1,28 @@
+/* A site's icon (or its letter): one 18px tile, centered on the line by its box, not by the glyph. */
+.brw-site-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--site-paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.brw-site-icon img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+/* Not part of what is copied with the words beside it. */
+.brw-site-icon--letter {
+  user-select: none;
+  color: var(--site-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}

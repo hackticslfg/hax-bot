@@ -1,7 +1,7 @@
 /* The task manager's pieces (ADR 0128), on its page and in an agent's panel beside its DM: a task's mark, what it
    uses now, its stop, the confirmations. */
 
-/* The mark before a task's title: the orbit, the waiting square, the queue's clock. */
+/* The mark before a task's title: its agent's face at work, the waiting square, the queue's clock. */
 .tm-mark {
   display: inline-grid;
   flex: none;
@@ -9,6 +9,10 @@
   width: 14px;
   height: 14px;
   color: var(--faint);
+}
+/* The face (18px) takes the mark's 14 and reaches past it, as its aura does: every row's title starts where it did. */
+.tm-mark > .ac-avatar {
+  margin: -2px;
 }
 
 /* A program's logo at the chat's tile size (20px): a connector's mark, one of our icons, a brain's maker. */
@@ -83,6 +87,17 @@
 }
 .tm-state__text small {
   font-size: 12px;
+}
+/* A wait that opens what it waits on: its words as they are, underlined under the pointer, above a row's own press
+   (`.tm-hit`, which reaches every edge of the row). */
+.tm-lead {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+}
+.tm-lead:hover :is(b, .tm-lead__words) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Over rows waiting on the same limit: why, once, and Continuar agora for who may press it. */
@@ -203,15 +218,13 @@
     align-items: center;
     gap: 4px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   /* The waiting mark's box as wide as its 8px square: its 3px of air each side read as padding the number lacks. */
   .tm-pill__mark:has(> .rq-wait),
   .tm-pill .rq-wait {
     width: 8px;
   }
-}
-.tm-here.ac-chip {
-  flex: none;
 }
 
 /* "Parar todas" confirmed in one line (an agent's panel's foot): the question, the reason, Cancelar and Parar. */
@@ -221,7 +234,7 @@
   gap: 12px;
   padding: 6px 6px 6px 12px;
 }
-/* The agent's orbit on the question's first line, however many it takes on a phone (`.ac-iconline`). */
+/* The agent's face at work on the question's first line, however many it takes on a phone (`.ac-iconline`). */
 .tm-cfm__text {
   flex: 0 1 auto;
   min-width: 0;
@@ -270,35 +283,26 @@
   }
 }
 
-/* "Dizer por quê": the reason's field and Mandar, side by side (the chat's stopped line, the task's panel). */
-.tm-saywhy {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.tm-saywhy .tm-why {
-  flex: 1;
-  min-width: 0;
-}
-.tm-saywhy > .ac-btn {
-  flex: none;
-}
-
 /* A task's panel ("Ver passos"): the thread's panel (.thread-panel in threads.css), narrower; its body and foot. */
 @media (min-width: 861px) {
   .tm-panel.thread-panel {
-    width: min(480px, calc(100vw - 20px));
+    width: min(480px, calc(100vw - 16px));
   }
 }
+/* On the panel header's edge (`.thread-head--panel`): 24 in, 12 on a phone. */
 .tm-panel__body {
-  --pane-x: 18px;
+  --pane-x: var(--space-6);
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding: 14px var(--pane-x) 18px;
 }
-/* What it does now, and on what: one sentence that wraps whole, the orbit on its first line (`.ac-iconline`). */
+@media (max-width: 760px) {
+  .tm-panel__body {
+    --pane-x: var(--space-3);
+  }
+}
+/* What it does now, and on what: one sentence that wraps whole (the agent's face over it wears its aura). */
 .tm-panel__now {
   min-width: 0;
   margin: 0;
@@ -313,15 +317,11 @@
   font-size: 13px;
   color: var(--faint);
 }
-/* Stopped: a well pressed in, the line the conversation shows and, for who stopped it, the reason's field. */
+/* Stopped: the line the conversation shows and, for who stopped it, the reason's field, on the panel's surface. */
 .tm-panel__stopped {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-item) var(--radius-item) var(--radius-item) 4px;
-  background: var(--card-well);
-  box-shadow: var(--card-well-shadow);
   font-size: 13px;
   line-height: 18px;
   color: var(--muted);
@@ -341,20 +341,17 @@
   gap: 8px;
   margin: 0;
 }
-.tm-panel__facts:not(.tm-agentpanel__wells) > div:last-child:nth-child(odd) {
+.tm-panel__facts > div:last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
 @media (max-width: 480px) {
-  .tm-panel__facts:not(.tm-agentpanel__wells) {
+  .tm-panel__facts {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Plain label-over-value pairs on the panel's own surface: no grey well around two words. */
 .tm-panel__facts > div {
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-item) var(--radius-item) var(--radius-item) 4px;
-  background: var(--card-well);
-  box-shadow: var(--card-well-shadow);
 }
 .tm-panel__facts dt {
   font-size: 11.5px;
@@ -377,14 +374,21 @@
   font-size: 13px;
   color: var(--faint);
 }
+/* On the panel's edge, as its body and header: a ghost that leads it reaches out by its plate (`.ac-acts`), so its icon
+   stands there. */
 .tm-panel__foot {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 18px;
+  padding: 12px var(--space-6);
   border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .tm-panel__foot {
+    padding-inline: var(--space-3);
+  }
 }
 .tm-panel__foot > .tm-panel__stop {
   margin-left: auto;
@@ -397,14 +401,7 @@
   color: var(--ink-muted);
 }
 
-/* An agent's tasks beside its DM (the thread's panel): three wells, then a card per task. */
-.tm-agentpanel__wells {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.tm-agentpanel__wells dd {
-  font-size: 17px;
-  font-weight: 650;
-}
+/* An agent's tasks beside its DM (the thread's panel): a card per task, its counts in the header's line. */
 .tm-agentpanel__list {
   display: flex;
   flex-direction: column;
@@ -418,13 +415,14 @@
   gap: 0;
   overflow: hidden;
 }
-/* Everything on the title's first line (19px): the mark (14) under it by 2, the buttons (28) up by 4. */
+/* The mark (14) on the title's first line (19px), 2 under it. The buttons (32) centre on the title and the line under
+   it, or take their own line under the words when the title wraps (`.ac-actline`). The sides are the kit's 16. */
 .tm-taskcard__row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   min-height: 56px;
-  padding: 10px 10px 10px 14px;
+  padding: 10px var(--space-4);
 }
 .tm-taskcard__row > .tm-mark {
   margin-top: 2px;
@@ -435,7 +433,7 @@
   flex: 1 1 0%;
 }
 .tm-taskcard__row .ac-acts {
-  margin-top: -4px;
+  align-self: center;
 }
 .tm-taskcard__label {
   display: flex;
@@ -460,8 +458,21 @@
   font-size: 12.5px;
   color: var(--faint);
 }
+/* The request it waits on, part of the task: under its words from their edge (the mark's 14 and the row's gap of 10
+   past the request's own 16), no hairline and no frame of its own (not a card in a card). */
+.tm-taskcard__ask {
+  padding-left: 24px;
+}
+.tm-taskcard__ask > .rq {
+  max-width: none;
+  margin: 0;
+  padding-top: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
 .tm-taskcard__steps {
-  padding: 8px 10px 10px;
+  padding: 8px var(--space-4) 10px;
   border-top: 1px solid var(--line);
 }
 .tm-panel__foot > .tm-cfm {

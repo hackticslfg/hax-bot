@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Button, Icon, type IconName, Sky, Text } from "@/ui";
-import { AskButtons, ExpiryLine } from "../chat/asks";
+import { AskButtons } from "../chat/asks";
 import { AgentFace } from "./Face";
 import { useColors, useDirectory } from "./hooks";
 import { agentLook } from "./logic";
@@ -17,13 +17,15 @@ export interface WaitingCardProps {
   leading?: ReactNode;
   /** Who asks ("Ada", "TikTok"); the kind goes under it. */
   name?: string;
-  kind: { icon: IconName; label: string };
+  /**
+   * What it is, with its icon, under the name. None on an approval, whose title says what it asks (as the
+   * conversation's card, which has no kind line).
+   */
+  kind?: { icon: IconName; label: string };
   title?: string;
   /** Under the title: why it was asked in muted, then what it goes through (`WaitingSource`), what it costs. */
   children?: ReactNode;
-  /** Its deadline: the amber fuse and the time left, under the action from the card's edge (`ExpiryLine`). */
-  expires?: { createdAt?: string | null; expiresAt: string } | null;
-  /** Without a deadline, at the top line's right: where and when ("#marketing · 19:58"). */
+  /** At the top line's right: where and when ("#marketing · 19:58"). Nothing counts down on it (ADR 0273). */
   where?: string;
   /**
    * The one action, wide under the request: the screen's one primary on the card that decides something, else
@@ -44,7 +46,9 @@ export interface WaitingCardProps {
  * the top (gray when no agent asks), its face with the name (15, regular: the request is the card's one bold) and
  * the kind under it (its icon quiet: no "waiting for you" mark, the card itself is the ask) and, at the right, where
  * and when; then the request in words (17 semibold), why in muted, what it goes through on one quiet line, the
- * decision (or its one action) wide under it and, at its end, the fuse to its deadline.
+ * decision (or its one action) wide under it. No deadline: nothing counts down on a request (ADR 0273). With no words
+ * beside the face (no name, no kind, no where: an approval on its agent's profile, under its name), there is no top
+ * line and the title leads, as on the conversation's card with nothing on its top line.
  */
 export function WaitingCard({
   agentId,
@@ -53,7 +57,6 @@ export function WaitingCard({
   kind,
   title,
   children,
-  expires,
   where,
   action,
   decision,
@@ -98,27 +101,31 @@ export function WaitingCard({
           accessibilityLabel={accessibilityLabel}
           style={({ pressed }) => [styles.body, pressed && styles.pressed]}
         >
-          <View style={styles.hd}>
-            {agentId ? <AgentFace agentId={agentId} size={FACE} live={false} /> : leading}
-            <View style={styles.grow}>
-              {name ? (
-                <Text variant="small" tone="ink2" numberOfLines={1}>
-                  {name}
+          {name || kind || where ? (
+            <View style={styles.hd}>
+              {agentId ? <AgentFace agentId={agentId} size={FACE} live={false} /> : leading}
+              <View style={styles.grow}>
+                {name ? (
+                  <Text variant="small" tone="ink2" numberOfLines={1}>
+                    {name}
+                  </Text>
+                ) : null}
+                {kind ? (
+                  <View style={styles.kind}>
+                    <Icon name={kind.icon} size={13} color={c.muted} />
+                    <Text variant="cardKind" numberOfLines={1} style={styles.shrink}>
+                      {kind.label}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              {where ? (
+                <Text variant="footnote" tone="faint" numberOfLines={1} style={[styles.when, styles.where]}>
+                  {where}
                 </Text>
               ) : null}
-              <View style={styles.kind}>
-                <Icon name={kind.icon} size={13} color={c.muted} />
-                <Text variant="cardKind" numberOfLines={1} style={styles.shrink}>
-                  {kind.label}
-                </Text>
-              </View>
             </View>
-            {where ? (
-              <Text variant="footnote" tone="faint" numberOfLines={1} style={[styles.when, styles.where]}>
-                {where}
-              </Text>
-            ) : null}
-          </View>
+          ) : null}
           {title ? (
             <Text variant="cardTitle" numberOfLines={3}>
               {title}
@@ -126,16 +133,7 @@ export function WaitingCard({
           ) : null}
           {children}
         </Pressable>
-        {foot || expires ? (
-          <View style={styles.ft}>
-            {foot}
-            {expires ? (
-              <View style={styles.expiry}>
-                <ExpiryLine createdAt={expires.createdAt} expiresAt={expires.expiresAt} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+        {foot ? <View style={styles.ft}>{foot}</View> : null}
         {footer ? <View style={[styles.footer, { borderTopColor: c.line2 }]}>{footer}</View> : null}
       </View>
     </View>
@@ -171,7 +169,6 @@ const styles = StyleSheet.create({
   // The decision under the request, as the chat card's foot (its 8 + 4 points above).
   ft: { paddingHorizontal: 16, paddingTop: 12 },
   // The deadline under the decision, from the card's edge (as the chat's card).
-  expiry: { flexDirection: "row", marginTop: 10 },
   when: { fontVariant: ["tabular-nums"] },
   // Where and when never take the name's room: at most half the line. On the name's line, not between it and the
   // kind under it.

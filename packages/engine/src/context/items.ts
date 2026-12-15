@@ -22,6 +22,7 @@ import { isAgentOnlyDm, personAgentDmKey } from "../dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { type Judge, triesToChangePermissions } from "../judge";
 import { can, getMembership, type Membership, requirePermission } from "../organizations";
+import { enqueue } from "../outbox";
 import { hasContact } from "../outside";
 import { isRightHandId, rightHandId } from "../right-hand";
 import { enqueueIndex, userVisibleChannels } from "../search";
@@ -344,6 +345,8 @@ export interface NewContextItem {
   subject?: string;
   title?: string;
   content: string;
+  /** Where the full, current version lives (`contextItems.link`): blank or null for none. */
+  link?: string | null;
   sourceIds?: string[];
   channelIds?: string[];
   trust?: "high" | "low";
@@ -361,7 +364,8 @@ export interface NewContextItem {
 
 /** Inserts an item (content checked) and enqueues its indexing, in the caller's transaction. */
 export async function insertContextItem(tx: Executor, input: NewContextItem): Promise<ContextItem> {
-  checkContent(`${input.title ?? ""}\n${input.content}`);
+  const link = memoryLink(input.link);
+  checkContent(`${input.title ?? ""}\n${input.content}\n${link ?? ""}`);
   const evidence = input.evidence ?? [];
   const [row] = await tx
     .insert(contextItems)
@@ -374,6 +378,7 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
       subjectKey: normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120)),
       title: (input.title ?? "").slice(0, 300),
       content: input.content.slice(0, 8000),
+      link,
       sourceIds: input.sourceIds ?? [],
       channelIds: [...new Set(input.channelIds ?? [])],
       trust: input.trust ?? "high",
@@ -395,8 +400,26 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
   await enqueueIndex(tx, { orgId: input.orgId, kind: "context_item", sourceId: row.id });
   caches.contextPresence.delete(`${input.orgId}:`);
   if (row.kind === "rule" && row.agentId) caches.contextPresence.delete(rulesPresenceKey(row.orgId, row.agentId));
+  // A person's rule for one agent may hold for every agent: the right hand looks once the conversation moved on.
+  if (row.kind === "rule" && row.agentId && row.createdByKind === "person" && row.scopeType !== "person")
+    await enqueue(tx, {
+      orgId: row.orgId,
+      kind: RULE_SPREAD_JOB,
+      payload: { itemId: row.id },
+      dedupeKey: `${RULE_SPREAD_JOB}:${row.id}`,
+      runAt: new Date(Date.now() + RULE_SPREAD_DELAY_MS),
+      maxAttempts: 3,
+    });
   return row;
 }
+
+/** A memory's link as stored: one line, at most 500 characters; null when there is none. */
+export const memoryLink = (link: unknown) =>
+  typeof link === "string" ? link.replace(/\s+/g, " ").trim().slice(0, 500) || null : null;
+
+/** The right hand's look at a new rule (`right-hand-rules.ts`), queued with it. */
+export const RULE_SPREAD_JOB = "right_hand.rule_spread";
+const RULE_SPREAD_DELAY_MS = 15 * 60_000;
 
 /** Replaces `old` by a new version (history kept: `superseded_by`, archived). */
 export async function supersede(tx: Executor, old: ContextItem, next: NewContextItem): Promise<ContextItem> {
@@ -527,7 +550,8 @@ async function keepBeside(tx: Executor, old: ContextItem, input: NewContextItem)
 
 /** The same item again: evidence united, recurrence +1, confidence max; low trust is sticky. */
 async function mergeInto(tx: Executor, old: ContextItem, input: NewContextItem) {
-  checkContent(input.content);
+  const link = memoryLink(input.link);
+  checkContent(`${input.content}\n${link ?? ""}`);
   const evidence = mergeEvidence(old.evidence, input.evidence ?? []);
   // A person saying it again in their own words vouches for what an untrusted source wrote alike (ADR 0167).
   const vouched =
@@ -549,6 +573,7 @@ async function mergeInto(tx: Executor, old: ContextItem, input: NewContextItem) 
       trust: low ? "low" : "high",
       sourceIds: [...new Set([...old.sourceIds, ...(input.sourceIds ?? [])])],
       channelIds: [...new Set([...old.channelIds, ...(input.channelIds ?? [])])],
+      ...(link ? { link } : {}),
       updatedAt: new Date(),
     })
     .where(eq(contextItems.id, old.id))
@@ -618,6 +643,13 @@ async function applyPlan(
 // ── Reading and editing (APIs: "What Ada knows") ────────────────────────────
 
 /**
+ * The conversations whose memory a person sees and edits (`userVisibleChannels`), closed code sessions included: their
+ * agents still recall it where everyone reads the session (ADR 0215 §19), so its people still see it.
+ */
+export const memoryVisibleChannels = (db: Database, orgId: string, userId: string) =>
+  userVisibleChannels(db, orgId, userId, { archived: "code" });
+
+/**
  * A person's preferences: theirs, and who reviews memory, except what the right hand keeps for one person (its
  * `remember` and its learning): nobody else reads that, admins included (ADR 0137).
  */
@@ -653,7 +685,7 @@ export async function listContextItems(
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
   const [visible, seen] = await Promise.all([
-    userVisibleChannels(db, orgId, actorId),
+    memoryVisibleChannels(db, orgId, actorId),
     agentIdsSeen(db, actorId, orgId),
   ]);
   const rows = await db
@@ -695,7 +727,7 @@ export async function listAgentMemoryRows(
   options: { current?: boolean } = {},
 ) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const [visible, agent] = await Promise.all([userVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
+  const [visible, agent] = await Promise.all([memoryVisibleChannels(db, orgId, actorId), getAgent(db, orgId, agentId)]);
   const rows = await db
     .select()
     .from(contextItems)
@@ -718,7 +750,7 @@ export async function listAgentMemoryRows(
  */
 export async function listOrgMemoryRows(db: Database, actorId: string, orgId: string, limit = 300) {
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rows = await db
     .select({ item: contextItems, agent: agents })
     .from(contextItems)
@@ -758,7 +790,7 @@ async function requireEdit(db: Database, actorId: string, item: ContextItem) {
   if (item.agentId) {
     const agent = await getAgent(db, item.orgId, item.agentId);
     if (agent && ownsAgent(agent, actorId, membership.roleIds)) {
-      if (item.channelIds?.length && !itemVisibleIn(item, await userVisibleChannels(db, item.orgId, actorId)))
+      if (item.channelIds?.length && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
         throw new NotFoundError("Item not found");
       return;
     }
@@ -772,7 +804,7 @@ async function requireEdit(db: Database, actorId: string, item: ContextItem) {
  */
 async function saidBy(db: Database, actorId: string, item: ContextItem) {
   if (!(await getMembership(db, actorId, item.orgId))) return false;
-  if (item.channelIds.length > 0 && !itemVisibleIn(item, await userVisibleChannels(db, item.orgId, actorId)))
+  if (item.channelIds.length > 0 && !itemVisibleIn(item, await memoryVisibleChannels(db, item.orgId, actorId)))
     return false;
   if (item.createdByKind === "person" && item.createdById === actorId) return true;
   const refs = item.evidence.filter((e) => e.type === "human" && UUID_REF.test(e.ref)).map((e) => e.ref);
@@ -843,6 +875,7 @@ export async function editContextItem(
         // A summary of the old text would sit above the new one: kept only when the person edited it too.
         title: input.title ?? "",
         content: input.content ?? item.content,
+        link: item.link,
         sourceIds: item.sourceIds,
         channelIds: item.channelIds,
         trust: "high",
@@ -1001,7 +1034,7 @@ export const isTeamWide = (i: Pick<ContextItem, "agentId" | "createdByKind" | "k
 /** "Memória do time": the current team memories a member may see (the channels they read). */
 export async function listTeamMemories(db: Database, actorId: string, orgId: string) {
   await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const items = await db
     .select()
     .from(contextItems)
@@ -1039,6 +1072,7 @@ export async function makeTeamMemory(db: Database, actorId: string, orgId: strin
       subject: item.subjectKey,
       title: item.title,
       content: item.content,
+      link: item.link,
       sourceIds: item.sourceIds,
       channelIds: [],
       trust: "high",
@@ -1104,7 +1138,7 @@ export async function revertMemoryChange(
 ) {
   const item = await loadItem(db, orgId, itemId);
   const membership = await requirePermission(db, actorId, orgId, "read");
-  const visible = await userVisibleChannels(db, orgId, actorId);
+  const visible = await memoryVisibleChannels(db, orgId, actorId);
   const rightHands = item.agentId ? await isRightHandId(db, orgId, item.agentId) : false;
   if (!itemVisibleIn(item, visible) || !seesPreference(membership, actorId, item, rightHands))
     throw new NotFoundError("Item not found");

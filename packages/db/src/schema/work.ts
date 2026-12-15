@@ -103,12 +103,6 @@ export const issues = pgTable(
     priority: issuePriorityEnum().notNull().default("normal"),
     /** Its project; deleting the project clears it, the task stays. */
     projectId: uuid().references(() => issueProjects.id, { onDelete: "set null" }),
-    /**
-     * Read by nothing since `issue_assignees` (ADR 0188). They stay one release, as a deploy migrates while the version
-     * before it still serves and reads them; a later migration drops them and their index.
-     */
-    assigneeType: text(),
-    assigneeId: text(),
     labels: text().array().notNull().default(sql`'{}'::text[]`),
     dueDate: date({ mode: "string" }),
     /** `[{ id, text, done }]`. */
@@ -128,6 +122,12 @@ export const issues = pgTable(
     audienceUserIds: text().array().notNull().default(sql`'{}'::text[]`),
     /** A sub-issue of this one (a step of a plan). */
     parentIssueId: uuid().references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
+    /**
+     * "Depois de": this task waits on that one. When it is done, or its PR merges, this task's first agent starts on
+     * it, asked in the name of `afterBy` (the person who set the order, or the one an agent set it for).
+     */
+    afterIssueId: uuid().references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
+    afterBy: text(),
     /** `[{ number, url, openedBy }]`. */
     pullRequests: jsonb().$type<Record<string, unknown>[]>().notNull().default([]),
     /** The GitHub issue or pull request this task is about: a link and nothing more, no sync. */
@@ -152,9 +152,8 @@ export const issues = pgTable(
     index().on(t.orgId, t.dueDate),
     index().on(t.orgId, t.projectId),
     index().on(t.parentIssueId),
+    index().on(t.afterIssueId),
     uniqueIndex().on(t.conversationChannelId),
-    // Of the two columns nothing reads any more; dropped with them.
-    index().on(t.orgId, t.assigneeType, t.assigneeId, t.updatedAt),
   ],
 );
 
@@ -235,6 +234,8 @@ export const routines = pgTable(
     timezone: text(),
     description: text(),
     event: text(),
+    /** A GitHub pull request event's filters (`GitHubRoutineFilter`); null: the defaults. */
+    eventFilter: jsonb().$type<Record<string, unknown>>(),
     /** A structured schedule (`ScheduleRule`): wins over `cron`, which is kept when it can express it. */
     rule: jsonb().$type<Record<string, unknown>>(),
     active: boolean().notNull().default(true),
@@ -341,6 +342,11 @@ export const routineHooks = pgTable("routine_hooks", {
    * after another, in order; different values run side by side. Null: one line for every call.
    */
   groupBy: text(),
+  /**
+   * The workspace's own systems call this address (ADR 0106 addendum): its runs are not fed by a webhook
+   * (`RoutineBrief.webhook` unset), so they act as any routine's run. Only its creator turns it on.
+   */
+  trusted: boolean().notNull().default(false),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { openChannelSettings, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -17,64 +17,79 @@ const go = async (edit?: (state: ReturnType<typeof seedState>) => void) => {
   await settle(8);
   return state;
 };
+/** The dialog head's ⋯ (Radix: keyboard), and its menu. */
+const openMore = async (dialog: HTMLElement) => {
+  const button = within(dialog).getByRole("button", { name: "Mais opções" });
+  button.focus();
+  await act(async () => {
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyUp(button, { key: "Enter" });
+  });
+  await settle(2);
+  return screen().getByRole("menu");
+};
 const openSettings = async () => {
-  await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+  await openChannelSettings();
   await settle(3);
   return screen().getByRole("dialog", { name: "#eng" });
 };
 
 describe("channel permissions (ADR 0134)", () => {
-  test("who manages it gets a nav: Visão geral, Permissões, Membros; archive and delete at its foot", async () => {
+  test("who manages it gets one page: its fields, then rows that open Permissões and Membros; leave, archive and delete in the ⋯ by the close", async () => {
     await go();
     const dialog = await openSettings();
-    const nav = within(dialog).getByRole("navigation", { name: "Configurações do canal" });
-    expect(
-      within(nav)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Visão geral", "Permissões", "Membros", "Sair do canal", "Arquivar canal", "Apagar canal"]);
-    // Leave, archive and delete are rows of the nav like its sections: as wide as it, their hover plate across it.
-    for (const name of ["Sair do canal", "Arquivar canal", "Apagar canal"])
-      expect(within(nav).getByRole("button", { name }).className).toBe("settings__link channel-settings__act");
-    expect(within(nav).getByRole("button", { name: "Visão geral" }).getAttribute("aria-current")).toBe("page");
+    expect(within(dialog).queryByRole("navigation")).toBeNull();
     expect(within(dialog).getByLabelText("Nome")).toBeTruthy();
+    // Each row says what it holds: the access, then the members.
+    expect(within(dialog).getByRole("button", { name: /^Permissões.*Público/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: /^Membros/ })).toBeTruthy();
+    const menu = await openMore(dialog);
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Sair do canal", "Arquivar canal", "Apagar canal"]);
+    // Only deleting is red: archiving is undone any time.
+    expect(items.map((i) => i.className.includes("danger"))).toEqual([false, false, true]);
   });
 
-  test("while archiving runs, none of leave, archive and delete can be pressed", async () => {
+  test("a row's page has its title and a way back; Voltar and Esc both return to the fields", async () => {
+    await go();
+    const dialog = await openSettings();
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
+    await settle(3);
+    expect(screen().getByRole("dialog", { name: "Permissões" })).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Nome")).toBeNull();
+    // The ⋯ belongs to the channel's page, not to its parts.
+    expect(within(dialog).queryByRole("button", { name: "Mais opções" })).toBeNull();
+    await click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await settle(2);
+    expect(within(dialog).getByLabelText("Nome")).toBeTruthy();
+    await click(within(dialog).getByRole("button", { name: /^Membros/ }));
+    await settle(3);
+    expect(screen().getByRole("dialog", { name: "Membros" })).toBeTruthy();
+    await act(async () => fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" }));
+    await settle(2);
+    // Esc on a page goes back to the fields; the dialog stays open.
+    expect(screen().getByRole("dialog", { name: "#eng" })).toBeTruthy();
+    expect(within(screen().getByRole("dialog")).getByLabelText("Nome")).toBeTruthy();
+  });
+
+  test("while archiving runs, the ⋯ holding leave, archive and delete can't be pressed", async () => {
     const api = createFakeApi(seedState());
     let done = () => {};
     api.chat.archive = () => new Promise<void>((resolve) => (done = resolve));
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
     const dialog = await openSettings();
-    const nav = within(dialog).getByRole("navigation", { name: "Configurações do canal" });
-    const rows = () =>
-      ["Sair do canal", "Arquivar canal", "Apagar canal"].map((name) => [
-        name,
-        (within(nav).getByRole("button", { name }) as HTMLButtonElement).disabled,
-      ]);
-    expect(rows()).toEqual([
-      ["Sair do canal", false],
-      ["Arquivar canal", false],
-      ["Apagar canal", false],
-    ]);
-    await click(within(nav).getByRole("button", { name: "Arquivar canal" }));
+    const menu = await openMore(dialog);
+    await click(within(menu).getByRole("menuitem", { name: "Arquivar canal" }));
     await settle(2);
-    expect(rows()).toEqual([
-      ["Sair do canal", true],
-      ["Arquivar canal", true],
-      ["Apagar canal", true],
-    ]);
-    // The pressed one says it is working; the others are only held.
-    expect(within(nav).getByRole("button", { name: "Arquivar canal" }).getAttribute("aria-busy")).toBe("true");
-    expect(within(nav).getByRole("button", { name: "Sair do canal" }).getAttribute("aria-busy")).toBeNull();
+    expect((within(dialog).getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => done());
   });
 
   test("Permissões: Todos first; Negar on Enviar mensagens saves an exception, Padrão takes it back", async () => {
     const state = await go();
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: "Permissões" }));
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(3);
     expect(dialog.textContent).toContain("Exceções valem só neste canal. Padrão segue os cargos do workspace.");
     const targets = within(dialog).getByRole("list", { name: "Cargos e pessoas com exceção" });
@@ -109,7 +124,7 @@ describe("channel permissions (ADR 0134)", () => {
   test("arrow keys move the three-state control at once and keep the focus on it while it saves", async () => {
     const state = await go();
     const dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: "Permissões" }));
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(3);
     const post = within(dialog).getByRole("radiogroup", { name: "Enviar mensagens para Todos" });
     const inherit = within(post).getByRole("radio", { name: "Padrão" });
@@ -136,17 +151,21 @@ describe("channel permissions (ADR 0134)", () => {
     expect(screen().queryByRole("combobox", { name: "Mensagem para #eng" })).toBeNull();
   });
 
-  test("the members column has one title, Members, over its groups", async () => {
+  test("the members column: its groups are its sections, under the channel's recent files, with no title over them", async () => {
     await go();
-    const column = document.querySelector(".members-side");
-    expect(column?.querySelector(".members-side__title")?.textContent).toBe("Membros");
-    expect(within(column as HTMLElement).queryByText("Quem pode ver este canal")).toBeNull();
+    const column = document.querySelector(".members-side") as HTMLElement;
+    expect(within(column).queryByRole("heading", { name: "Membros" })).toBeNull();
+    // The seeded files are #eng's: they come first, the groups under them.
+    const files = within(column).getByRole("region", { name: "Arquivos recentes" });
+    const groups = column.querySelector(".members-side__groups") as HTMLElement;
+    expect(files.compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(column).queryByText("Quem pode ver este canal")).toBeNull();
   });
 
   test("Membros says who the list is by access: open to the workspace when public, who can see it otherwise", async () => {
     await go();
     let dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: "Membros" }));
+    await click(within(dialog).getByRole("button", { name: /^Membros/ }));
     await settle(3);
     expect(within(dialog).getByText("Aberto para todo o workspace")).toBeTruthy();
     expect(within(dialog).queryByText("Quem pode ver este canal")).toBeNull();
@@ -156,7 +175,7 @@ describe("channel permissions (ADR 0134)", () => {
       if (eng) eng.visibility = "private";
     });
     dialog = await openSettings();
-    await click(within(dialog).getByRole("button", { name: "Membros" }));
+    await click(within(dialog).getByRole("button", { name: /^Membros/ }));
     await settle(3);
     expect(within(dialog).getByText("Quem pode ver este canal")).toBeTruthy();
     expect(within(dialog).queryByText("Aberto para todo o workspace")).toBeNull();

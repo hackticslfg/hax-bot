@@ -8,8 +8,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { shownText } from "./hint";
-import { usageTab } from "./plan-rows";
-import { renderApp, screen, settle } from "./render";
+import { afterSealing, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -75,7 +74,7 @@ async function page(accounts: AiAccounts["accounts"], role: "owner" | "member" =
 }
 
 /** Contas de IA's rows: one per account. */
-const rows = () => [...document.querySelectorAll(".aa-list .plan-row")] as HTMLElement[];
+const rows = () => [...document.querySelectorAll(".aa-list .plan-row:not(.plan-row--own)")] as HTMLElement[];
 
 /** An account opened from its row: its detail. */
 async function opened(row: HTMLElement | undefined) {
@@ -112,18 +111,41 @@ async function actions(detail: HTMLElement) {
 }
 
 describe("IA e uso: the viewer's own accounts", () => {
-  test("the old address opens IA e uso; Add account is in the card's head (or its empty state), the same picker as everywhere", async () => {
-    const { router } = await renderApp(`/org/${ORG_ID}/settings/keys`, { api: createFakeApi(seedState()) });
+  test("a Gemini account's detail says Google doesn't share its usage and where to see it", async () => {
+    const gemini: AiAccounts["accounts"][number] = {
+      ...base,
+      kind: "antigravity",
+      id: "acct_gemini",
+      label: "Gemini",
+      email: "ana@example.com",
+      usedBy: ["Ada"],
+    };
+    await page([gemini]);
+    const detail = await opened(rows()[0]);
+    expect(detail.textContent).toContain("O Google não mostra o uso por aqui. Veja no app do Antigravity.");
+    expect(detail.textContent).not.toContain("Os limites ainda não foram lidos.");
+  });
+
+  test("the old address opens IA e uso; Add account is on the page's header (or in its empty state), and opens one more account", async () => {
+    // Walter's agents all think, and he has an account already.
+    const state = seedState();
+    for (const a of state.agents) a.ownerUserId = "u-walter";
+    state.aiStatus = { any: true, agents: state.agents.map((a) => ({ agentId: a.id, state: "ready" as const })) };
+    const api = createFakeApi(state);
+    fakeMachinesOf.get(api)?.setAiAccounts({ accounts: [WORK], computers: [MAC] });
+    const { router } = await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/usage`);
-    const plans = screen().getByRole("region", { name: "Contas" });
-    // One way to add an account: in the card's head, or in its empty state with nothing at all.
-    const connect = within(plans).getByRole("button", { name: "Adicionar conta" });
-    expect(connect.closest(".ac-empty, .ac-card__head")).not.toBeNull();
-    await act(async () => fireEvent.click(connect));
+    // One way to add an account: on the page's header, or in its empty state with nothing at all.
+    const [connect, ...more] = screen().getAllByRole("button", { name: "Adicionar conta" });
+    expect(more).toEqual([]);
+    expect(connect?.closest(".ac-empty, .settings__head-acts")).not.toBeNull();
+    await act(async () => fireEvent.click(connect as HTMLElement));
     await settle(4);
-    const dialog = screen().getAllByRole("dialog", { name: "Conectar uma IA" }).at(-1) as HTMLElement;
-    expect(within(dialog).getByRole("group", { name: "Qual IA eles vão usar?" })).toBeTruthy();
+    // Every agent already thinks: one more account, the makers one line each, with nobody to choose.
+    const dialog = screen().getAllByRole("dialog", { name: "Adicionar uma conta de IA" }).at(-1) as HTMLElement;
+    expect(within(dialog).getByRole("button", { name: "Claude" })).toBeTruthy();
+    expect(within(dialog).queryByRole("group", { name: "Qual IA eles vão usar?" })).toBeNull();
   });
 
   test("a member sees their own accounts, one line each, never the workspace's keys; an admin sees both", async () => {
@@ -172,11 +194,50 @@ describe("IA e uso: the viewer's own accounts", () => {
     await page([{ ...WORK, status: "signed_out" as const, statusKnown: false }]);
     const row = await opened(rows()[0]);
     expect(row.textContent).toContain("O computador não conseguiu confirmar o login desta vez.");
-    expect(row.textContent).not.toContain("Saiu da conta.");
+    expect(row.textContent).not.toContain("Desconectado.");
     expect(await action(row, "Entrar de novo")).toBeTruthy();
   });
 
-  test("Sign in again: the account's own email goes to Claude's sign-in unseen; another account coming back is said, with Try again only", async () => {
+  test("signed out, the way back in leads the detail: no limits from before, its email said once", async () => {
+    // Its last limits were near the top: a signed-out account thinks for nobody, so they stay out.
+    await page([{ ...WORK, label: "walt@acme.com", status: "signed_out" as const }]);
+    const detail = await opened(rows()[0]);
+    const body = detail.querySelector(".ac-dialog__body") as HTMLElement;
+    const note = body.querySelector(".aa-notes")?.firstElementChild as HTMLElement;
+    expect(note.classList.contains("ac-setnote-line")).toBe(true);
+    expect(note.textContent).toContain("Desconectado.");
+    expect(within(note).getByRole("button", { name: "Entrar de novo" }).classList.contains("ac-btn--primary")).toBe(
+      true,
+    );
+    expect(within(detail).queryByRole("heading", { name: "Limites" })).toBeNull();
+    expect(detail.querySelectorAll('[role="meter"]')).toHaveLength(0);
+    expect(detail.textContent?.split("walt@acme.com")).toHaveLength(2);
+    expect(within(detail).getByRole("button", { name: /^Quem gerencia/ })).toBeTruthy();
+    // Its button opens the same sign-in again as the ⋯'s.
+    await click(within(note).getByRole("button", { name: "Entrar de novo" }));
+    expect(screen().getAllByRole("dialog").at(-1)?.textContent).toContain("Entrar com Claude");
+  });
+
+  test("an account Claude put on hold says so on its row and in its detail, with its appeal link and Try again", async () => {
+    const appealUrl = "https://claude.ai/restricted?ref=TS-TEST";
+    const { state } = await page([{ ...WORK, hold: { at: new Date().toISOString(), appealUrl } }]);
+    expect(rows()[0]?.textContent).toContain("Em espera");
+    const detail = await opened(rows()[0]);
+    expect(detail.textContent).toContain(
+      "O Claude colocou esta conta em espera. Recorra, ou escolha outra conta para os agentes dela.",
+    );
+    expect(within(detail).getByRole("link", { name: "Recorrer" }).getAttribute("href")).toBe(appealUrl);
+    await click(within(detail).getByRole("button", { name: "Tentar de novo" }));
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "machines.retryAccount")?.args).toEqual([
+      ORG_ID,
+      "machine_1",
+      "acct_work",
+    ]);
+    expect(document.body.textContent).toContain("A próxima mensagem tenta esta conta de novo.");
+  });
+
+  test("Sign in again: the account's own email goes to Claude's sign-in unseen; another account coming back is said, and Usar keeps it for the account's agents", async () => {
     const out = { ...WORK, status: "signed_out" as const };
     const free = { ...WORK, id: "acct_pessoal", label: "Pessoal", email: "walt@gmail.com", usedBy: [], usage: null };
     const { state, api } = await page([out, free]);
@@ -201,9 +262,26 @@ describe("IA e uso: the viewer's own accounts", () => {
     expect(shownText(dialog)).toContain(
       "O Claude entrou como walt@gmail.com, não como walt@acme.com. Saia na página do Claude e tente de novo.",
     );
-    // No agent here to think with the one that came back: nothing to use it for.
-    expect(within(dialog).queryByRole("button", { name: /^Usar / })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    // Usar keeps the one that came back for this account's agents; signed out there meanwhile, it says so.
+    const keep = api.machines.keepSignedInAccount;
+    api.machines.keepSignedInAccount = async () => {
+      throw new ApiError(409, "account.signed_in_as_gone", "gone", { email: "walt@gmail.com" });
+    };
+    await click(within(dialog).getByRole("button", { name: "Usar walt@gmail.com" }));
+    await settle(4);
+    expect(shownText(dialog)).toContain("walt@gmail.com não está mais conectada naquele computador. Entre de novo.");
+    api.machines.keepSignedInAccount = keep;
+    await click(within(dialog).getByRole("button", { name: "Usar walt@gmail.com" }));
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "machines.keepSignedInAccount")?.args).toEqual([
+      ORG_ID,
+      "machine_1",
+      "acct_work",
+      "walt@gmail.com",
+    ]);
+    // Done: the sign-in's dialog closes.
+    expect(screen().queryByRole("button", { name: "Usar walt@gmail.com" })).toBeNull();
   });
 
   test("a sign-in the server refuses says why, not that the computer didn't answer; one it can't explain still does", async () => {
@@ -244,13 +322,28 @@ describe("IA e uso: the viewer's own accounts", () => {
     }
   });
 
+  test("disconnecting where its owner has another of its kind there, signed in for all agents: the agents move to it", async () => {
+    const pessoal = {
+      ...WORK,
+      id: "acct_pessoal",
+      label: "Pessoal",
+      email: "walt@gmail.com",
+      usedBy: [],
+      shared: true,
+    };
+    await page([{ ...WORK, shared: true }, pessoal]);
+    await click(await action(await opened(rows()[0]), "Desconectar"));
+    const confirm = screen().getAllByRole("dialog", { name: "Desconectar Trabalho?" }).at(-1) as HTMLElement;
+    expect(confirm.textContent).toContain(
+      "Ada passa a pensar com Pessoal. O MacBook sai da conta e apaga o login salvo.",
+    );
+  });
+
   test("disconnecting names the agent that thinks with it; renaming saves the new name", async () => {
     const { state } = await page([WORK, MINIMAX]);
     await click(await action(await opened(rows()[0]), "Desconectar"));
     const confirm = screen().getAllByRole("dialog", { name: "Desconectar Trabalho?" }).at(-1) as HTMLElement;
-    expect(confirm.textContent).toContain(
-      "Ada deixa de pensar com ela. O MacBook sai da conta e apaga o que guardava.",
-    );
+    expect(confirm.textContent).toContain("Ada deixa de pensar com ela. O MacBook sai da conta e apaga o login salvo.");
     await click(within(confirm).getByRole("button", { name: "Desconectar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "machines.removeAccount")?.args).toEqual([
@@ -274,6 +367,49 @@ describe("IA e uso: the viewer's own accounts", () => {
       "acct_mm",
       "MiniMax do Walt",
     ]);
+  });
+});
+
+describe("IA e uso: a ChatGPT plan's credits", () => {
+  const CHATGPT: AiAccounts["accounts"][number] = {
+    ...base,
+    kind: "codex",
+    id: "acct_gpt",
+    label: "ChatGPT",
+    email: "walt@acme.com",
+    plan: "plus",
+    usedBy: ["Ada"],
+  };
+  const credits = (detail: HTMLElement) =>
+    within(detail).getByRole("switch", { name: "Usar créditos do ChatGPT após o limite" }) as HTMLButtonElement;
+
+  test("off by default; its owner turns it on, and the card it may charge is behind its ⓘ", async () => {
+    const { state } = await page([CHATGPT]);
+    const detail = await opened(rows()[0]);
+    const sw = credits(detail);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.disabled).toBe(false);
+    expect(shownText(detail)).not.toContain("Automatic Reload");
+    await click(sw);
+    expect(state.calls.find((c) => c.method === "machines.setPlanCredits")?.args).toEqual([
+      ORG_ID,
+      { accountId: "acct_gpt" },
+      true,
+    ]);
+    expect(credits(detail).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("someone else's plan: the switch shows its state and can't be changed", async () => {
+    await page([{ ...CHATGPT, mine: false, email: null, creditsOn: true }]);
+    const sw = credits(await opened(rows()[0]));
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.disabled).toBe(true);
+  });
+
+  test("a Claude plan has no such switch", async () => {
+    await page([WORK]);
+    const detail = await opened(rows()[0]);
+    expect(within(detail).queryByRole("switch", { name: /créditos/ })).toBeNull();
   });
 });
 
@@ -364,7 +500,7 @@ describe("IA e uso: a plan with a login per agent", () => {
     await click(await action(await opened(rows()[0]), "Desconectar"));
     const confirm = screen().getAllByRole("dialog", { name: "Desconectar GLM Coding?" }).at(-1) as HTMLElement;
     expect(confirm.textContent).toContain(
-      "Ada, Theo e Lia deixam de pensar com ela. O MacBook sai da conta e apaga o que guardava.",
+      "Ada, Theo e Lia deixam de pensar com ela. O MacBook sai da conta e apaga o login salvo.",
     );
     await click(within(confirm).getByRole("button", { name: "Desconectar" }));
     await settle(4);
@@ -401,15 +537,17 @@ describe("IA e uso: a plan with a login per agent", () => {
       }),
     );
     await click(within(dialog).getByRole("button", { name: "Enviar ao MacBook" }));
-    await settle(12);
-    expect(state.calls.filter((c) => c.method === "machines.beginAccountLogin").map((c) => c.args[3])).toEqual([
-      { accountId: "acct_ada", provider: "zai" },
-      { accountId: "acct_theo", provider: "zai" },
-      { accountId: "acct_lia", provider: "zai" },
-    ]);
+    // Sealed for each login in turn (WebCrypto, off the JS thread): waited for, not counted in ticks.
+    await afterSealing(() =>
+      expect(state.calls.filter((c) => c.method === "machines.beginAccountLogin").map((c) => c.args[3])).toEqual([
+        { accountId: "acct_ada", provider: "zai" },
+        { accountId: "acct_theo", provider: "zai" },
+        { accountId: "acct_lia", provider: "zai" },
+      ]),
+    );
     expect(new Set(machines?.logins().map((l) => JSON.stringify(l.box))).size).toBe(3);
     // Each took it: its dialog closes, back on the account.
-    expect(screen().queryAllByRole("dialog")).toHaveLength(1);
+    await afterSealing(() => expect(screen().queryAllByRole("dialog")).toHaveLength(1));
   });
 
   test("Replace the key, one login failing: Try again sends the key only to that login", async () => {
@@ -429,18 +567,21 @@ describe("IA e uso: a plan with a login per agent", () => {
         }),
       );
       await click(within(dialog).getByRole("button", { name: "Enviar ao MacBook" }));
-      await settle(12);
     };
     await send();
+    // Sealed for each login in turn (WebCrypto, off the JS thread): waited for, not counted in ticks.
+    await afterSealing(() => expect(within(dialog).queryByRole("button", { name: "Tentar de novo" })).not.toBeNull());
     await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
     await send();
-    expect(state.calls.filter((c) => c.method === "machines.beginAccountLogin").map((c) => c.args[3])).toEqual([
-      { accountId: "acct_ada", provider: "zai" },
-      { accountId: "acct_theo", provider: "zai" },
-      { accountId: "acct_lia", provider: "zai" },
-      { accountId: "acct_lia", provider: "zai" },
-    ]);
-    expect(screen().queryAllByRole("dialog")).toHaveLength(1);
+    await afterSealing(() =>
+      expect(state.calls.filter((c) => c.method === "machines.beginAccountLogin").map((c) => c.args[3])).toEqual([
+        { accountId: "acct_ada", provider: "zai" },
+        { accountId: "acct_theo", provider: "zai" },
+        { accountId: "acct_lia", provider: "zai" },
+        { accountId: "acct_lia", provider: "zai" },
+      ]),
+    );
+    await afterSealing(() => expect(screen().queryAllByRole("dialog")).toHaveLength(1));
   });
 
   test("an account for all of Walter's agents there: Disconnect says to revoke the token on Claude", async () => {
@@ -485,13 +626,13 @@ describe("Remover todos os logins do Grok (issue #319)", () => {
       grok("acct_ada", { ownerId: "u_ada", ownerName: "Ada", mine: false }),
       WORK,
     ]);
-    await usageTab();
+    // On Contas de IA, under the accounts it cleans up.
     await click(screen().getByRole("button", { name: "Remover todos os logins do Grok" }));
     const confirm = screen()
       .getAllByRole("dialog", { name: "Remover todos os 2 logins do Grok?" })
       .at(-1) as HTMLElement;
-    expect(confirm.textContent).toContain("Eles deixam de pensar nos agentes deles em MacBook.");
-    await click(within(confirm).getByRole("button", { name: "Remover todos os logins do Grok" }));
+    expect(confirm.textContent).toContain("Os agentes deles em MacBook param de usar o Grok.");
+    await click(within(confirm).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "machines.removeAccount").map((c) => c.args[2])).toEqual([
       "acct_g1",
@@ -502,7 +643,6 @@ describe("Remover todos os logins do Grok (issue #319)", () => {
 
   test("with a single Grok login the row's own Desconectar is enough: no batch action", async () => {
     await page([grok("acct_only"), WORK]);
-    await usageTab();
     expect(screen().queryByRole("button", { name: "Remover todos os logins do Grok" })).toBeNull();
   });
 });

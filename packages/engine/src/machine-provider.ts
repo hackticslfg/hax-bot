@@ -13,6 +13,7 @@ import {
   permissionWaitText,
   policyRefusal,
   type SandboxProvider,
+  SEARCH_PROTOCOL,
   SECRET_ACTIVATE_PROTOCOL,
   SECRETS_PROTOCOL,
   VAULT_PASSWORD_PROTOCOL,
@@ -208,6 +209,8 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           ...(request.mergeRepos?.length ? { mergeRepos: request.mergeRepos } : {}),
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
+          ...(request.label ? { label: request.label } : {}),
+          ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
         { signal: request.signal, onOutput },
       );
@@ -225,7 +228,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     id: MACHINE_PROVIDER_ID,
     exec: (id, request) => execOn(id, request),
     execStream: (id, request, onOutput) => execOn(id, request, onOutput),
-    async writeFile(id, path, data) {
+    async writeFile(id, path, data, options) {
       if (data.byteLength > MAX_INLINE_FILE_BYTES) {
         throw new Error(
           `${path} is too large to write in one piece (max ${MB(MAX_INLINE_FILE_BYTES)}). A Drive file reaches the computer whole with import_file, up to ${MB(ARTIFACT_LIMITS.fileBytes)}.`,
@@ -233,7 +236,14 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       }
       await guard(
         id,
-        () => hub.call(id, { agent, op: "write", path, base64: Buffer.from(data).toString("base64") }),
+        () =>
+          hub.call(id, {
+            agent,
+            op: "write",
+            path,
+            base64: Buffer.from(data).toString("base64"),
+            ...(options?.internal ? { internal: true } : {}),
+          }),
         path,
       );
     },
@@ -244,6 +254,11 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     async listFiles(id, path, depth = 3) {
       const r = await guard(id, () => hub.call(id, { agent, op: "list", path, depth }), path);
       return r.entries;
+    },
+    async searchFiles(id, request) {
+      const status = await hub.status(id);
+      if (status && status.protocol < SEARCH_PROTOCOL) throw new Error(vaultUpdateText(status, "search files"));
+      return guard(id, () => hub.call(id, { agent, op: "search", ...request }), request.path);
     },
     async secret(id, request) {
       const status = await hub.status(id);

@@ -55,8 +55,12 @@ describe("setup checklist", () => {
     expect(setupSteps(agent(fresh()), { meId: "u_editor", admin: false, edits: true })).toEqual([]);
   });
 
-  test("an agent made before it, or the right hand, has none", () => {
+  test("an agent made before it, one in use, or the right hand, has none", () => {
     expect(setupSteps(agent(null), { meId: "u_admin", admin: true })).toEqual([]);
+    // It finished work once: gone for everyone, its owner and who manages it included.
+    const used: AgentSetupChecklist = { ...fresh(), used: true };
+    expect(setupSteps(agent(used), { meId: "u_admin", admin: true })).toEqual([]);
+    expect(setupSteps(agent(used), { meId: "u_owner", admin: false, edits: true })).toEqual([]);
     expect(setupSteps({ ...agent(fresh()), builtin: "right_hand" }, { meId: "u_admin", admin: true })).toEqual([]);
   });
 
@@ -136,11 +140,9 @@ describe("setup checklist", () => {
       otherOwner: null,
       onPlan: false,
     };
-    expect(setupRow(t, "ai", false, facts)).toEqual({
-      title: "agentSetup.ai.todo",
-      desc: "agentSetup.ai.todoDesc",
-      action: "agentSetup.ai.action",
-    });
+    // Its title says what it needs: no line under it saying why.
+    expect(setupRow(t, "ai", false, facts)).toEqual({ title: "agentSetup.ai.todo", action: "agentSetup.ai.action" });
+    expect(setupRow(t, "apps", false, facts).desc).toBeUndefined();
     expect(setupRow(t, "apps", false, facts).title).toBe('agentSetup.apps.todo {"apps":"o Intercom"}');
     expect(setupRow(t, "apps", true, facts).title).toBe("agentSetup.apps.doneNone");
     expect(setupRow(t, "apps", false, { ...facts, suggested: null }).action).toBe("agentSetup.choose");

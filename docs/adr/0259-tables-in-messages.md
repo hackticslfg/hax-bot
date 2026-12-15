@@ -26,3 +26,97 @@ A message's text had one gap for everything on the phone (8 points between a par
 - A three-column table reads whole on a phone; a wide one keeps its first column in view, and any table goes to a spreadsheet in one tap.
 - Kinds are read from the cells, so a column of short names written as text stays on one line even when a longer header wraps above it; a column of mixed long and short text wraps as text.
 - The chart's table view keeps its own box (`TableBox` on the web) but, on the phone, shares the fitted columns and the standing column of `Table`.
+
+## Amendment (2026-12-10): reading in a bubble
+
+A long reply in someone else's bubble read badly on a phone. Measured on a 430 pt wide phone: the bubble stopped 60 pt
+from the right edge, so the words had a column of 322 pt (about 40 letters a line), 32 pt from the left edge and 76 pt
+from the right. A table inside it sat on a second gray (the sunken plate) and its links on a third. The line height
+(17 on 24) was fine.
+
+- Someone else's bubbles stop 40 pt from the right edge on the phone (`BUBBLES_END`), and a table or code widens its
+  bubble only to that line. Never to the screen's edge: a bubble there read as a page, not a message.
+- A bubble's face: its own color a step lighter at the top left and a step darker at the bottom right (135°), never as
+  far as white. On the phone `bubbleFace` in `apps/mobile/src/features/chat/logic.ts`; on the web the same mix in
+  `apps/web/src/chat/looks.css` (`--face-up`, `--face-down`). A solid bubble and the dark page move less, so the words
+  keep their contrast; a mention's amber stays flat. The cards that are parts of a bubble take the same face. The
+  phone's gray goes from #efefee to #f1f1f0, so its face runs #f6f6f5 to #ebebea.
+- In a conversation of bubbles a table or code card on the phone is a sheet in the page's color with a hairline
+  (`useWordsCard`), as the web's already was; an address's pill has no plate there (on the web too), but on a solid
+  bubble of mine on the phone, whose dark words a pill keeps on its plate.
+
+## Amendment (2026-12-13) on grouped messages
+
+A group needs to identify each speaker while leaving enough width for a reply. Web and phone now use the
+same grouped bubbles by default in channels and direct messages. A saved choice of layout or tone still wins
+independently for each kind of conversation. Existing memberships need no update.
+
+- In a group, the speaker's name lines up with the first bubble's text. The avatar sits beside the bottom of
+  the last bubble, above any reactions. The rows keep the same left edge as the turn grows. Long names truncate
+  on one line and keep their full accessible label. In direct messages the sides identify the speakers.
+  A swipe on the phone or focus or hover on the web reveals each message's time.
+- Only the latest outgoing text bubble keeps its delivery or read check visible. A reply leaves it in place.
+  Sending another message retires it. The check sits inside the rounded corner, with extra padding on that side
+  only when the check is present. On the web, hovering or focusing an older message reveals its receipt without
+  moving its text. A tap or click opens the receipt details.
+- Flat fills replace the gradient described above. My words use the theme’s action colors by default. The light
+  and strong tones are still available. A table or code block keeps its own reading surface.
+- Consecutive bubbles stand 4 points apart. Only adjoining corners on the speaker’s side tighten from 18 to 6.
+  A new turn has 16 points of space. A divider starts a new turn, and a reaction or attachment interrupts the
+  join without repeating the speaker.
+- A standalone event is centered as a unit. Wrapped lines start under the first word. Its mark and time remain
+  on the first line. A join that names the inviter uses one sentence, such as “Lia added Ada to the channel”.
+
+## Addendum (2026-12-14): one material for a turn's bubbles and cards
+
+A turn mixed three materials: someone else's bubble, gray with no line; a card in a message (a request, a file, a
+block, a poll, a hand-off), white with a hairline; and what the card held (an option, a file's tile, a block's parts),
+a third gray. Beside iMessage and WhatsApp the turn read as broken. On the web and the phone, in every look:
+
+- A card in a message takes someone else's bubble's gray, with no line (web `--msg-card-face` from `--msg-bubble`,
+  `--msg-card-edge: none`; phone `cardMaterial` in `features/chat/logic.ts`, through `useMessageCardFrame`). Away from
+  a message a card stays raised.
+- What a card holds stands on wells of the page's color, 10 round, 8 from the card's edge: inside `.ac-msgcard` the
+  web's `--sunken`, `--raised` and `--msg-well` are the page's color, and the phone's frame gives its `well`.
+- Where rows show a hover plate (Confortável, Esquerda, Compacto) the card is a tint over its row, so the plate
+  darkens it too. Over a conversation's background it is lifted as the bubbles are.
+
+Code: `packages/ui/src/styles/tokens.css` (`--msg-bubble`), `components.css` (`.ac-msgcard`), the token generator in
+`packages/tokens`; phone `features/chat/look.ts` (`useMessageCardFrame`), `logic.ts` (`cardMaterial`),
+`shared/parts.tsx`, `blocks/SpecBlock.tsx`, `blocks/PollCard.tsx`, `files/MessageFiles.tsx`; tests
+`apps/mobile/test/features/card-material.test.ts`, `chat-bubble-cards.test.ts`.
+
+## Addendum (2026-12-14) on albums and captions
+
+In a bubble the photo comes first and its caption sits below it on the same side, with a short join between the two.
+A lone picture fits in the same height as a four-tile album at the available width. Photos taller than 3:4 use
+a centered portrait crop in the conversation, including during upload. The viewer opens the complete image.
+A quote, another kind of attachment or a separate voice message keeps the ordinary reading order. A voice message
+keeps its transcript under the player. On the phone an uploaded document in a bubble shows its name, type and size
+in one row. The person can open the file for the full preview.
+
+Two or more photos or videos in one message share a frame. A pair splits it down the middle. In a group of three
+the first takes the left column. Four fill two rows. The other files keep up to two rows below the frame. The layout
+uses the attachment references, so the phone can draw the same slots while uploading and once the message arrives.
+A video has a still, a play mark and its duration when known. A single video keeps the inline player.
+
+A tap opens the chosen photo or video. Paging visits just the media in send order. When the message has more media
+than fit, the last tile shows how many more there are. That count and the extra files button open one list of all
+available attachments in send order, including documents between photos. On the phone the list is a sheet. On the
+web it is a dialog. Choosing a photo or video there starts the same viewer at that item. The conversation loads only
+the visible previews and the list bounds its thumbnail requests.
+
+The shared split lives in `packages/client/src/lib/artifacts.ts` (`messageAlbum`). The phone lays out the cells in
+`features/files/mosaic.ts`. On the web `MessageFileCards` and `ImageSet` share the viewer order.
+
+## Addendum (2026-12-15) on requests and background work
+
+A request or a background job can be the speaker's entire message, or follow a sentence in the same message.
+In Bubbles the web and phone count each of those parts when joining the turn. The middle card of a three-part
+reply has both corners on the speaker's side tightened. A card that ends the turn keeps its bottom corner round.
+The same four-point gap separates the parts in either case.
+
+The first bubble carries the name and the last carries the avatar, above any reactions or thread link.
+Each decision remains a separate action. Its outcome keeps the same place. The time of each message is still
+available on a pull or on hover or focus. A job shows its title, status and optional update. Stop stays at the
+trailing edge of the first line, even if the update wraps.

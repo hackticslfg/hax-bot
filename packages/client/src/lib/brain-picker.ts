@@ -10,7 +10,8 @@ import type {
   Model,
   PlanUsage,
 } from "../api/types";
-import { accountChoices, accountTitle, ownSignInReady } from "./ai-accounts";
+import { ownsAgentMe } from "./agent-owner";
+import { accountChoices, accountTitle, ownSignInReady, shownLabel } from "./ai-accounts";
 import { thinksWith } from "./brain";
 import { isClaudeAlias } from "./brain-advanced";
 import { namesComputers } from "./machines";
@@ -89,11 +90,14 @@ const claudeFamily = (model: Model) =>
 const freeModel = (model: Model) => model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0;
 
 export function modelDescription(t: TFunction, locale: string, model: Model) {
-  const family = claudeFamily(model);
+  const family = model.estimated ? undefined : claudeFamily(model);
   if (family) return t(`newAgent.modelDesc.${family}`);
   if (freeModel(model)) return t("newAgent.modelDesc.free");
   const fmt = (n: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n);
-  return t("newAgent.modelDesc.other", { input: fmt(model.inputUsdPerMTok), output: fmt(model.outputUsdPerMTok) });
+  return t(model.estimated ? "newAgent.modelDesc.estimated" : "newAgent.modelDesc.other", {
+    input: fmt(model.inputUsdPerMTok),
+    output: fmt(model.outputUsdPerMTok),
+  });
 }
 
 /** A plan's model line, as the agent's page and the new agent's step say it: what it's for, sold as, or costs. */
@@ -274,13 +278,15 @@ export function brainPickOptions(
           })),
         ];
       }
-      return keys.flatMap((a) =>
-        rows(
-          { kind, choice, machineId: a.machineId, accountId: a.id, account: a.label },
-          keys.length > 1 || names ? `${name} · ${a.label}` : name,
+      return keys.flatMap((a) => {
+        // An unnamed key reads by its end: its automatic "GLM Coding 2" tells nobody which key it is.
+        const key = a.named === false && a.keyHint ? t("aiAccounts.page.keyEnds", { hint: a.keyHint }) : shownLabel(a);
+        return rows(
+          { kind, choice, machineId: a.machineId, accountId: a.id, account: key },
+          keys.length > 1 || names ? `${name} · ${key}` : name,
           brainModelChoices(coding, []),
-        ),
-      );
+        );
+      });
     }
     if (on.length === 0) {
       // Cursor (ADR 0114), OpenCode (ADR 0132), Grok (ADR 0142), Gemini (ADR 0143) and Devin (ADR 0253) only where a
@@ -458,24 +464,15 @@ export function modelRows(
   return rows.map((r) => ({ ...r, checked: r.value === chosen }));
 }
 
-/** What picking a model saves, as the web's dialog does: Automático picks the effort too; a fixed one after it, Médio. */
+/** What picking a model saves, as the web's dialog does: Automático picks the effort too; a fixed one keeps the effort. */
 export function modelInput(
   value: string,
-  view: Pick<AgentBrain, "effort" | "options" | "brain">,
+  view: Pick<AgentBrain, "options" | "brain">,
 ): Pick<AgentBrainInput, "model" | "effort"> {
   if (isAuto(value)) return { model: AUTO, effort: AUTO };
   const defaultModel = view.options.find((o) => o.kind === view.brain)?.defaultModel;
-  return { model: value === defaultModel ? null : value, ...(isAuto(view.effort) ? { effort: "medium" } : {}) };
+  return { model: value === defaultModel ? null : value };
 }
-
-/** Those rows as a select's options: what each is under its name, grouped by maker where a plan has several. */
-export const modelRowOptions = (rows: readonly ModelRow[]) =>
-  rows.map((r) => ({
-    value: r.value,
-    label: r.label,
-    ...(r.sub ? { description: r.sub } : {}),
-    ...(r.maker ? { group: providerLabel(r.maker) } : {}),
-  }));
 
 /** A model of a coding plan's key, as "Usar em todos os agentes" lists it. */
 export interface KeyModel {
@@ -769,9 +766,9 @@ export function modelPickerUndo(
 
 /** Whether the viewer changes this agent's AI and model in place: an admin or its owner, never for the team's right hand. */
 export function mayPickModel(
-  agent: Pick<Agent, "builtin" | "ownerUserId"> | undefined,
+  agent: (Pick<Agent, "builtin" | "ownerUserId"> & { owns?: boolean }) | undefined,
   meId: string | null | undefined,
   admin: boolean,
 ): boolean {
-  return Boolean(agent && !isRightHand(agent) && (admin || (meId && agent.ownerUserId === meId)));
+  return Boolean(agent && !isRightHand(agent) && (admin || ownsAgentMe(agent, meId)));
 }

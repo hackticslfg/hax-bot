@@ -8,6 +8,7 @@ import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
 import { recordRunFinished } from "./operator-events";
 import { runState } from "./run-state";
+import { markSetupUsed } from "./setup-checklist";
 import { standingErrorDetail } from "./standing";
 import { cliErrorWords, redactCredentials } from "./tool-detail";
 import type { ToolContext } from "./tools/types";
@@ -50,9 +51,12 @@ export const passedSql = sql<boolean>`((${agentRuns.status} = 'done' and ${agent
  * For a select over `agent_runs`: waiting for its computer, in line for room (`queued`) or for it to be back (`away`),
  * or long work waiting in the agent's line of work (`line`, ADR 0121): nobody is asked anything.
  */
-export const computerWaitSql = sql<"queued" | "away" | "line" | null>`(case when ${agentRuns.status} = 'waiting_input'
+export const computerWaitSql = sql<
+  "queued" | "away" | "line" | "offline" | "reconnecting" | null
+>`(case when ${agentRuns.status} = 'waiting_input'
   and ${agentRuns.waitingMachineId} is not null then (case when ${runState}->'waitingForBrain'->>'code' = 'busy'
-  then 'queued' else 'away' end)
+  then 'queued' when ${runState}->'waitingForBrain'->'noInternet'->>'cause' = 'ours' then 'reconnecting'
+  when ${runState}->'waitingForBrain' ? 'noInternet' then 'offline' else 'away' end)
   when ${agentRuns.status} = 'running' and ${agentRuns.waitingMachineId} is not null then 'queued'
   when ${agentRuns.status} = 'waiting_input' and ${runState}->'waitingForBrain'->>'code' = 'work_queue' then 'line' end)`;
 
@@ -65,8 +69,11 @@ export function computerWaitOf(run: Pick<AgentRun, "status" | "waitingMachineId"
   if (!run.waitingMachineId) return null;
   if (run.status === "running") return "queued" as const;
   if (run.status !== "waiting_input") return null;
-  const wait = (run.transcript as { waitingForBrain?: { code?: string } } | null)?.waitingForBrain;
-  return wait?.code === "busy" ? ("queued" as const) : ("away" as const);
+  const wait = (run.transcript as { waitingForBrain?: { code?: string; noInternet?: { cause?: string } } } | null)
+    ?.waitingForBrain;
+  if (wait?.code === "busy") return "queued" as const;
+  if (wait?.noInternet) return wait.noInternet.cause === "ours" ? ("reconnecting" as const) : ("offline" as const);
+  return "away" as const;
 }
 
 /** `r.status` as people read it (`computerWaitOf`), for a raw select over `agent_runs r`. */
@@ -141,6 +148,16 @@ export const COMPUTER_BUSY = "computer_busy" as const;
 export const STUCK_ERROR = "stuck" as const;
 /** A run's error when its computer's disk is full (`saysDiskFull`): every turn there fails until someone frees space. */
 export const DISK_FULL = "disk_full" as const;
+/**
+ * A run's error when its computer kept failing while the platform was restarting or recovering it
+ * (`platformRecovering`): its words say that it is being brought back and to send the message again then.
+ */
+export const COMPUTER_RECOVERING = "computer_recovering" as const;
+/**
+ * A run's error when the AI account its agent thinks with doesn't answer the person behind the run ("Atender todos"),
+ * and no other account of the order that does could take it: another account for the agent fixes it.
+ */
+export const PLAN_NOT_SHARED = "plan_not_shared" as const;
 
 /** A run's error when its server stopped in the middle of a tool call (a deploy, a crash, a reboot). */
 export const INTERRUPTED_BY_RESTART = "Interrupted by a server restart";
@@ -323,7 +340,16 @@ export function keyRefused(error: ProviderError) {
  * A provider failure in the terms the apps word it: a known cause, `ours` (it came on the server's own key, so nothing
  * of the person's is wrong), or `said` (only the provider's own words, masked and cut, tell).
  */
-export function providerFailureOf(error: ProviderError) {
+export interface ProviderFailure {
+  cause: ProviderCause | "ours" | "said";
+  /** Who answered, as people read the name. */
+  provider: string;
+  /** Its words (or ours when it gave none), credentials masked, 200 characters at most. */
+  detail: string;
+}
+
+/** `ProviderFailure` of a provider's error. */
+export function providerFailureOf(error: ProviderError): ProviderFailure {
   const found = providerCause(error);
   const ours = error.platformKey && found !== null && OUR_KEY_CAUSES.has(found);
   return {
@@ -380,6 +406,8 @@ export function runErrorDetail(error: string | null | undefined): {
     COMPUTER_BUSY,
     STUCK_ERROR,
     DISK_FULL,
+    COMPUTER_RECOVERING,
+    PLAN_NOT_SHARED,
     // A Codex turn on a Windows computer where no sandbox holds its commands (the runner's own words say what to do).
     "windows_sandbox",
     // A code session's worktree isn't there for its agent's computer brain (ADR 0215): still being prepared, gone, or
@@ -510,6 +538,7 @@ export const SYSTEM_STOP_REASONS = [
   "mission_stopped",
   "mission_closed",
   "mission_executor_changed",
+  "code_session_closed",
   "routine_superseded",
   "routine_waiting_plan",
   "routine_waiting_budget",
@@ -597,6 +626,22 @@ export class InvalidRunTransitionError extends Error {
 }
 
 /**
+ * The transcript key where a tool boundary (`readAtToolBoundary`, `live-steer.ts`) keeps the messages it handed a
+ * computer turn until the executor confirms them: off the inbox, but still on the run if its executor never hears.
+ */
+export const BOUNDARY_IN_FLIGHT = "boundaryInFlight";
+
+const inFlightSql = sql`(${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text)`;
+
+/**
+ * An ending's inbox: what a boundary left in flight goes first, then the unread ones, once each. An ended run never
+ * holds in-flight ids, so its releaseInbox or the ended-inbox sweep hands them on like any unread message.
+ */
+const foldedInboxSql = sql`(case when jsonb_typeof(${inFlightSql}) = 'array' then array(
+  select u.id from unnest(array(select jsonb_array_elements_text(${inFlightSql})::uuid) || ${agentRuns.pendingMessageIds})
+  with ordinality as u(id, n) group by u.id order by min(u.n)) else ${agentRuns.pendingMessageIds} end)`;
+
+/**
  * Compare-and-set transition: succeeds only if the run is still in `from`.
  * Returns the updated run, or null when another worker moved it first.
  */
@@ -619,6 +664,16 @@ export async function transitionRun(
   if (!canTransition(from, to)) throw new InvalidRunTransitionError(from, to);
   const { failure, ...set } = patch;
   const now = new Date();
+  if (isTerminal(to)) {
+    const t = set.transcript;
+    set.transcript =
+      t === undefined
+        ? sql`(case when ${agentRuns.transcript} ? ${BOUNDARY_IN_FLIGHT}::text
+            then ${agentRuns.transcript} - ${BOUNDARY_IN_FLIGHT}::text else ${agentRuns.transcript} end)`
+        : "getSQL" in t
+          ? sql`((${t}) - ${BOUNDARY_IN_FLIGHT}::text)`
+          : Object.fromEntries(Object.entries(t).filter(([k]) => k !== BOUNDARY_IN_FLIGHT));
+  }
   const [row] = await db
     .update(agentRuns)
     .set({
@@ -630,7 +685,7 @@ export async function transitionRun(
       // Back to work after waiting (a person, an approval, its computer): its "thinking for …" counts from here. A
       // first start keeps counting from when the run was created, as the person who wrote to it saw it.
       ...(to === "running" && from !== "queued" ? { workingSince: now } : {}),
-      ...(isTerminal(to) ? { finishedAt: now } : {}),
+      ...(isTerminal(to) ? { finishedAt: now, pendingMessageIds: foldedInboxSql } : {}),
       // Only a run waiting for its computer keeps the machine it waits for.
       waitingMachineId: null,
       ...set,
@@ -653,6 +708,7 @@ export async function transitionRun(
     // Failed or stopped, its requests no longer hold the agent's later actions on their cards (ADR 0182). A run that
     // ends done settled its own on resuming (and woke the line there): no query on every reply.
     if (to !== "done") await wakeLineOfRun(db, row.id);
+    else await markSetupUsed(db, row.orgId, row.agentId);
   }
   return row ?? null;
 }
@@ -678,6 +734,7 @@ const STEP_TRIES = 20;
 const TALK_TOOLS = [
   "react",
   "ask_user",
+  "ask_location",
   "ask_choices",
   "say_now",
   // A suggested code session (ADR 0215 §11) waits for the person: the run hasn't started the change.

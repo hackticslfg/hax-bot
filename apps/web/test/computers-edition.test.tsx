@@ -39,14 +39,12 @@ async function computers(path: string, o: Options = {}) {
   return { ...r, state, api, machines };
 }
 
-const CLOUD_LEAD = "Onde seus agentes trabalham: o computador do workspace e os dispositivos que as pessoas conectam.";
 const body = () => (document.querySelector(".settings__body") as HTMLElement).textContent ?? "";
 const region = (name: string) => screen().queryByRole("region", { name });
 
 describe("Configurações → Computadores on the Cloud: one computer, nothing to connect or pick", () => {
-  test("the lead line and the workspace's card, and nothing else", async () => {
+  test("the workspace's card, and nothing else", async () => {
     await computers(`/org/${ORG_ID}/settings/computers`, { setup: { step: "installing", specs: null } });
-    expect(body()).toContain(CLOUD_LEAD);
     expect(region("Computador da Acme")).toBeTruthy();
     for (const name of ["Outros computadores", "Conectar outro computador", "Qual computador cada agente usa"])
       expect(region(name)).toBeNull();
@@ -94,7 +92,6 @@ describe("Configurações → Computadores on the Cloud: one computer, nothing t
     await settle(10);
     for (const name of ["Computador da Acme", "Computador deste servidor", "Qual computador cada agente usa"])
       expect(region(name)).toBeNull();
-    expect(body()).not.toContain(CLOUD_LEAD);
     expect(body()).not.toContain("install.sh");
   });
 
@@ -112,7 +109,6 @@ describe("Configurações → Computadores on the Cloud: one computer, nothing t
 describe("Configurações → Computadores on self-host", () => {
   test("this server's computer in the devices list, then which computer each agent uses, then how devices work", async () => {
     await computers(`/org/${ORG_ID}/settings/computers`, { host: true });
-    expect(body()).toContain("Onde seus agentes trabalham: os computadores e celulares que as pessoas conectam.");
     const list = screen().getByRole("list", { name: "Dispositivos" });
     expect(list.querySelector(".dv-row__name")?.textContent).toBe("Computador deste servidor");
     // Its own card is only for a stopped one, or how to make one.
@@ -144,10 +140,10 @@ describe("Configurações → Computadores on self-host", () => {
   });
 
   test("an agent with no computer has none", async () => {
+    // With no computer at all, nothing to choose: no card of agents each reading "Nenhum computador".
     await computers(`/org/${ORG_ID}/settings/computers`);
-    const rows = (region("Qual computador cada agente usa") as HTMLElement).textContent ?? "";
-    expect(rows).toContain("Nenhum computador");
-    expect(rows).not.toMatch(/Nuvem/);
+    expect(region("Qual computador cada agente usa")).toBeNull();
+    expect(body()).not.toMatch(/Nuvem/);
     cleanup();
 
     await computers(`/org/${ORG_ID}/agents/${ATLAS_ID}`);

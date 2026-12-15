@@ -3,6 +3,7 @@ import {
   BROWSER_DEVICE_SIZES,
   BROWSER_DEVICES,
   BROWSER_FAST_PROTOCOL,
+  BROWSER_LAYOUT_PROTOCOL,
   BROWSER_TABS_KEPT,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_VIEWPORT_SIDE,
@@ -28,14 +29,18 @@ import {
   vaultAad,
   vaultRuleLabel,
 } from "@agenteschat/adapters";
+import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { and, type Database, desc, eq, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { ToolOffError } from "../errors";
+import { ToolOffError, ValidationError } from "../errors";
 import type { Judge } from "../judge";
+import type { ScreenRenderer } from "../live/screen-renderer";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { requestMadePassword, requestVaultKey, vaultUpdateText } from "../machine-provider";
 import { MachineOfflineError, MachinePausedError } from "../machines";
 import { missionOfRun } from "../mission-context";
+import { notifyComputerNoChrome } from "../notification-producers";
+import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
 import { machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
@@ -53,16 +58,15 @@ import {
   resolveTarget,
   runPlan,
   type ScreenImage,
-  type ScreenJudgmentShadow,
   type ScreenStep,
   type ScreenVerb,
-  screenJudgmentsData,
   screenRef,
   screenStepOf,
   type TargetCache,
 } from "../screen";
 import { requestSecretTool } from "../secret-request-tool";
 import { REQUEST_SECRET_TOOL, SITE_SECRET_TTL_TEXT, siteSecretGone } from "../secrets";
+import { sessionFolder, sessionPathOn, shownPath } from "../session-paths";
 import { toolDetail } from "../tool-detail";
 import type { JsonSchema } from "../tools/json-schema";
 import {
@@ -102,6 +106,7 @@ import {
   requirePageRead,
   waitIfPersonInControl,
 } from "./handoff";
+import { noteBrowserRun } from "./pictures";
 import {
   agentBrowserProfiles,
   type BrowserProfileView,
@@ -122,6 +127,7 @@ import {
   COMMAND_SECONDS,
   LOOK,
   OPEN_SECONDS,
+  OPENED_PAGE,
   observationOf,
   type VaultTyping,
 } from "./surface";
@@ -325,10 +331,24 @@ export async function reportChromeFailure(
   error: unknown,
   at: { orgId: string; agentId: string; runId?: string; machineId: string },
   now = Date.now(),
+  /** A Chrome missing on a person's computer is also told to them (`notifyComputerNoChrome`, once a day). */
+  tell?: NotificationDeps,
 ) {
-  if (!errors || !(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
+  if (!(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
   const kind = chromeFailureKind(error.message);
   if (!kind) return;
+  if (tell && kind === "missing") {
+    const machine = await hub?.status(at.machineId).catch(() => null);
+    if (machine && machine.kind !== "managed") {
+      await notifyComputerNoChrome(
+        tell,
+        { id: machine.id, orgId: machine.orgId, name: machine.name, pairedByUserId: machine.pairedByUserId ?? null },
+        new Date(now),
+        true,
+      ).catch(() => undefined);
+    }
+  }
+  if (!errors) return;
   const key = `${at.machineId}:${kind}`;
   if (now - (chromeReported.get(key) ?? Number.NEGATIVE_INFINITY) < CHROME_REPORT_EVERY_MS) return;
   // ponytail: per-process memory, so each replica reports once; a shared table if replicas multiply.
@@ -428,10 +448,13 @@ export function runnerFailureText(error: string | undefined, code?: string): str
     return "The page tried to send the password in its address, and the computer stopped that request: nothing was sent. Don't type it on that page again; tell the person the site's sign-in looks wrong.";
   }
   if (code === "not_code_field") {
-    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's boxes, in order.";
+    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's field, or its boxes in order.";
   }
   if (code === "unguarded") {
-    return `The browser didn't confirm in time that it can keep the password out of the page's addresses, so nothing was typed. Running it again won't change that on this page: ask the person to type it themselves with ${ASK_PERSON_TOOL}.`;
+    return `The browser didn't confirm that it can keep the password out of the page's addresses, so nothing was typed. Try once more; if it is refused again, ask the person to type it themselves with ${ASK_PERSON_TOOL}.`;
+  }
+  if (code === "browser_restarted") {
+    return "The browser had to be restarted before the password could be typed, so nothing was typed. It is open again: read the page again (its numbers changed and its fields are empty; open the sign-in if it isn't there), then run that step again. The person doesn't need to do anything.";
   }
   // Its code stays ahead of the words: `vaultTypingRefusal` reads it for a login and words it its own way.
   if (code === "in_frame") {
@@ -635,6 +658,7 @@ function trailOf(report: PlanReport) {
         tool,
         ...(detail ? { detail } : {}),
         ...(s.status === "failed" && !s.ran ? { failed: true as const } : {}),
+        ...(tool === "browser_open" && s.status === "done" ? { opened: true as const } : {}),
       };
     });
 }
@@ -728,12 +752,7 @@ const STEP_SCHEMA: JsonSchema = {
 };
 
 /** A `browser_do` step from the model's input (unknown fields dropped). */
-function stepOf(v: unknown): ScreenStep | null {
-  const out = screenStepOf(v, VERBS);
-  // The browser scrolls the page: a scroll's target (scrolling over an element, on a desktop) isn't looked for.
-  if (out?.do === "scroll") delete out.target;
-  return out;
-}
+const stepOf = (v: unknown): ScreenStep | null => screenStepOf(v, VERBS);
 
 /** Without a judge, words can't be matched: only numbers and exact names work. */
 const NO_JUDGE: Judge = {
@@ -755,7 +774,9 @@ const NO_JUDGE: Judge = {
  * are typed by the runner from what `request_secret` delivered: the value
  * never reaches the server.
  */
-export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { readPage: BrowserPageReader } {
+export function createBrowserToolSource(
+  deps: BrowserToolDeps,
+): ToolSource & { readPage: BrowserPageReader; screens: ScreenRenderer } {
   const hub = deps.machines?.hub;
   const judge = deps.judge ?? NO_JUDGE;
   const targets = deps.targets ?? createTargetCache();
@@ -816,7 +837,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
 
   async function machineOf(ctx: ToolContext) {
     const mission = await missionOfRun(ctx);
-    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null);
+    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null, ctx);
   }
 
   /**
@@ -838,6 +859,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         emulated: () => NonNullable<BrowserViewport> | undefined;
         /** Its tabs at its last answer; undefined from a runner that doesn't say. */
         tabs: () => BrowserTabs | undefined;
+        /** What a request of another kind carries (ADR 0276): the agent, its sites, its desktop, the profile. */
+        target: { agent: AgentScope; allowedDomains?: string[]; desktop?: true; profile?: { id: string } };
+        /** The profile's turn renewed before a request (null: still this run's, or the agent's own browser). */
+        renew: () => Promise<BrowserReply | null>;
       }
     | { ok: false; text: string }
   > {
@@ -927,6 +952,8 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     const reachedOnce = async () => {
       if (reached || profileId) return;
       reached = true;
+      // Its turn's end takes the page's picture for the agent's card (ADR 0040 §22).
+      if (ctx.runId) noteBrowserRun(ctx.runId, { orgId: ctx.orgId, agentId: ctx.agentId, machineId: status.machineId });
       await rememberBrowserMachine(ctx.db, ctx.orgId, ctx.agentId, status.machineId).catch(() => {});
     };
     const failed = (error: string | undefined, code?: string): BrowserReply => ({
@@ -950,7 +977,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
           ctx.signal,
         );
       } catch (error) {
-        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+          db: ctx.db,
+          pubsub: deps.pubsub,
+        });
         refuseIfOff(error, status);
         return { ok: false, text: explain(error, status.machineName) };
       }
@@ -993,7 +1023,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
             ctx.signal,
           );
         } catch (error) {
-          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+            db: ctx.db,
+            pubsub: deps.pubsub,
+          });
           refuseIfOff(error, status);
           return [{ ok: false, text: explain(error, status.machineName) }];
         }
@@ -1045,6 +1078,13 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       profile: turn ? { id: turn.profile.id, name: turn.profile.name } : null,
       emulated: () => emulated,
       tabs: () => tabs,
+      target: {
+        agent: scope,
+        ...(domains ? { allowedDomains: domains } : {}),
+        ...(desktop ? { desktop: true as const } : {}),
+        ...(profileId ? { profile: { id: profileId } } : {}),
+      },
+      renew,
     };
   }
 
@@ -1213,7 +1253,6 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     // A take over that begins and ends within one step leaves no open handoff to see: it is checked too.
     const started = new Date();
     let handedBack = false;
-    const shadow: ScreenJudgmentShadow[] = [];
     const report = await runPlan(
       {
         judge,
@@ -1246,7 +1285,6 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         before: seen.within(key, KNOWN_LOOK_MS),
         vision: deps.vision?.() === true && linked.status.protocol >= BROWSER_FAST_PROTOCOL,
         now,
-        shadow,
       },
       steps,
     );
@@ -1271,7 +1309,6 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       ...(options.trail ? { browserTrail: trailOf(report) } : {}),
       ...profileData(linked.profile),
       timing,
-      ...screenJudgmentsData(shadow),
     };
     const waiting = paused as ToolOutput | null;
     if (waiting) {
@@ -1498,7 +1535,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   const definitions: ToolDefinition[] = [
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} For search results use web_search, not a search engine here. Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
       {
         type: "object",
         properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: STEP_SCHEMA } },
@@ -1658,7 +1695,6 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         const sized = emulatedLine(linked.emulated()).slice(1);
         const head = `${url ? `Page: ${neutralizeUntrusted(url)}\n` : ""}${sized ? `${sized}\n` : ""}`;
         if (question && page && deps.judge) {
-          const shadow: ScreenJudgmentShadow[] = [];
           const found = await findInPage({
             judge,
             orgId: ctx.orgId,
@@ -1666,7 +1702,6 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
             runId: ctx.runId,
             question,
             observation: page,
-            shadow,
           }).catch(() => null);
           const part = found?.searched
             ? ` (searched ${found.searched.lines} of the page's ${found.searched.of} lines)`
@@ -1675,13 +1710,13 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
             const partly = found.answered === "partly" ? " (it may only partly answer it)" : "";
             return {
               content: `${head}Where the page answers "${question}"${partly}${part}:\n${wrapPage(found.text)}`,
-              data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...screenJudgmentsData(shadow) },
+              data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
             };
           }
           if (found) {
             return {
               content: `${head}Nothing on the page answers "${question}"${part}. Read the whole page (no \`find\`) to look yourself, or go where it would be.`,
-              data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...screenJudgmentsData(shadow) },
+              data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
             };
           }
         }
@@ -1695,7 +1730,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     step(
       "browser_click",
-      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be, without agreeing to anything. ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_click.description} A banner or dialog in the way (cookies, a pop-up) is closed first when it clearly can be (a cookie banner is accepted). ${changes}`,
       targetSchema(),
       (input) => ({ do: "click", target: str(input.target) }),
     ),
@@ -1740,6 +1775,11 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         properties: {
           direction: { type: "string", enum: ["up", "down", "left", "right"] },
           pixels: { type: "integer", minimum: 50, maximum: 10_000, description: "Default 800." },
+          target: {
+            ...targetProp,
+            description:
+              "A list or panel that scrolls inside the page (a chat list, a sidebar): its number (`e7`) or words. Without it the page scrolls.",
+          },
         },
         required: ["direction"],
         additionalProperties: false,
@@ -1748,6 +1788,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         do: "scroll",
         direction: str(input.direction) as ScreenStep["direction"],
         pixels: int(input.pixels, 800, 50, 10_000),
+        ...(str(input.target).trim() ? { target: str(input.target) } : {}),
       }),
     ),
     tool(
@@ -1765,20 +1806,28 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         ["path"],
       ),
       async (input, ctx) => {
-        const path = agentFolderPath(str(input.path));
-        if (!path) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
+        const rel = agentFolderPath(str(input.path));
+        if (!rel) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
         if (await runBrowserProfile(ctx.db, ctx)) {
           return { content: PROFILE_FILES_TEXT, isError: true };
         }
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
+        // In a code session, on its computer, the file is in the session's folder (ADR 0215 §3).
+        const at = sessionFolder(ctx, { machineId: linked.status.machineId });
+        let path: string;
+        try {
+          path = sessionPathOn(ctx, linked.status.machineId, rel);
+        } catch (error) {
+          return { content: error instanceof Error ? error.message : String(error), isError: true };
+        }
         const field = await selectorFor(ctx, str(input.target), linked.link, "upload");
         if (typeof field !== "string") return { content: field.error, isError: true };
         const r = await linked.link.act({ command: "upload", args: [field, path], timeoutSeconds: OPEN_SECONDS });
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
         return {
-          content: `Sent ${path}. Read the page (browser_read) to see what the site did with it.`,
+          content: `Sent ${shownPath(path, at)}. Read the page (browser_read) to see what the site did with it.`,
           data: url ? { url } : {},
         };
       },
@@ -1786,7 +1835,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     step(
       "browser_type_secret",
-      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). It is typed only into password or one-time-code fields, and only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
+      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). A password is typed only into a password field; a code asked for with request_secret's \`code\` goes into the code's field (a plain text box too). Only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
       {
         type: "object",
         properties: {
@@ -1939,16 +1988,27 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       },
       async (input, ctx) => {
         const given = str(input.path);
-        const chosen = given
-          ? agentFolderPath(given)
-          : `screenshots/${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
-        if (!chosen) return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
-        // The image is a PNG, whatever the name asked for; and agent-browser's `screenshot [selector] [path]` reads a
-        // lone name without a slash or an image extension (`notes.txt`, `code`) as a selector, not where to save it.
-        const path = /\.png$/i.test(chosen) ? chosen : `${chosen.replace(/\.[^./]*$/, "")}.png`;
+        const rel = given ? agentFolderPath(given) : "";
+        if (rel === null) {
+          return { content: "Give a path inside your own folder (relative, without `..`).", isError: true };
+        }
         if (await runBrowserProfile(ctx.db, ctx)) return { content: PROFILE_FILES_TEXT, isError: true };
         const linked = await linkFor(ctx);
         if (!linked.ok) return { content: linked.text, isError: true };
+        // In a code session, on its computer, it goes in the session's folder: by default under its `.agentes/`, which
+        // git doesn't track (ADR 0215 §3).
+        const at = sessionFolder(ctx, { machineId: linked.status.machineId });
+        let chosen: string;
+        try {
+          chosen = rel
+            ? sessionPathOn(ctx, linked.status.machineId, rel)
+            : `${at ? `${at}/.agentes/` : ""}screenshots/${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+        } catch (error) {
+          return { content: error instanceof Error ? error.message : String(error), isError: true };
+        }
+        // The image is a PNG, whatever the name asked for; and agent-browser's `screenshot [selector] [path]` reads a
+        // lone name without a slash or an image extension (`notes.txt`, `code`) as a selector, not where to save it.
+        const path = /\.png$/i.test(chosen) ? chosen : `${chosen.replace(/\.[^./]*$/, "")}.png`;
         const r = await linked.link.act({
           command: "screenshot",
           args: [path, ...(input.full_page === true ? ["--full"] : [])],
@@ -1956,8 +2016,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         });
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
+        const where = at ? `${shownPath(path, at)} in this session's folder` : `${path} in your folder`;
         const saved = {
-          content: `Saved ${path} in your folder.${emulatedLine(linked.emulated())}`,
+          // A computer brain (Claude Code, Codex) sees pictures only when it opens them with its own Read.
+          content: `Saved ${where}.${ctx.bridge ? " Open it with your own Read tool to look at it." : ""}${emulatedLine(linked.emulated())}`,
           data: { ...(url ? { url } : {}), path },
         };
         if (input.share !== true) return { ...saved, content: `${saved.content} ${SHARE_HINT}` };
@@ -1986,21 +2048,94 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
    * serves one; null otherwise.
    */
   async function readPage(ctx: ToolContext, url: string) {
-    if (!hub) return null;
-    const open = definitions.find((d) => d.name === "browser_open");
-    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
-    if (!open || !isAllowed(toolAccess(granted, open))) return null;
+    if (!hub || !(await mayBrowse(ctx))) return null;
     const linked = await linkFor(ctx, { own: true });
     if (!linked.ok) return null;
-    const [opened, look] = await linked.link.batch([
-      { command: "open", args: [url], timeoutSeconds: OPEN_SECONDS },
-      { command: "snapshot", args: [], timeoutSeconds: COMMAND_SECONDS },
-    ]);
+    // A cookie wall (Google's consent, from an exit in Europe) is accepted before the page is read.
+    const commands = [{ command: "open", args: [url], timeoutSeconds: OPEN_SECONDS }, ...OPENED_PAGE, LOOK];
+    const replies = await linked.link.batch(commands);
+    const opened = replies[0];
+    const look = replies.length === commands.length ? replies.at(-1) : undefined;
     // The agent has a browser, the page didn't open (a site off its list, a timeout): an empty page, so a search
     // tries its next engine.
     if (!opened?.ok || !look?.ok) return { text: "", url: null };
     return { text: dataText(look.data), url: urlOf(look.data) };
   }
+
+  /** Whether the agent may use its browser at all (`browser:use`), as its tools are gated. */
+  async function mayBrowse(ctx: ToolContext) {
+    const open = definitions.find((d) => d.name === "browser_open");
+    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+    return !!open && isAllowed(toolAccess(granted, open));
+  }
+
+  /**
+   * A canvas's screens laid out by the agent's own browser, and its tab captured as markup (ADR 0276). Behind
+   * `browser:use`, as `readPage`. A layout never goes to a shared profile (`own`): its context is the agent's own
+   * Chrome's, with no network. A capture is of the tab the run's commands go to, a profile's included (§4).
+   */
+  const screens: ScreenRenderer = {
+    async layout(ctx, request: PageLayoutRequest) {
+      if (!hub || !(await mayBrowse(ctx))) return { layout: null };
+      const linked = await linkFor(ctx, { own: true });
+      if (!linked.ok) return { layout: null };
+      const { status } = linked;
+      if (!status.online || status.chromeMissing || status.protocol < BROWSER_LAYOUT_PROTOCOL) return { layout: null };
+      try {
+        const reply = await hub.call<"browser.layout">(
+          status.machineId,
+          {
+            op: "browser.layout",
+            request,
+            agent: linked.target.agent,
+            ...(linked.target.desktop ? { desktop: true } : {}),
+          },
+          { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 10) * 1000 },
+        );
+        return { layout: reply.layout };
+      } catch (error) {
+        if (error instanceof MachineRequestError)
+          return { layout: null, why: runnerFailureText(error.message, error.code) };
+        return { layout: null, why: explain(error, status.machineName) };
+      }
+    },
+    async snapshot(ctx) {
+      if (!hub) throw new ValidationError("Connected computers are not available on this server.");
+      if (!(await mayBrowse(ctx))) {
+        throw new ValidationError("You may not use the browser. Ask for it with request_permission.");
+      }
+      const caller = hub;
+      const linked = await linkFor(ctx);
+      if (!linked.ok) throw new ValidationError(linked.text);
+      const { status } = linked;
+      if (status.protocol < BROWSER_LAYOUT_PROTOCOL) {
+        throw new ValidationError(vaultUpdateText({ name: status.machineName, kind: status.kind }, "capture pages"));
+      }
+      const refused = await linked.renew();
+      if (refused && !refused.ok) throw new ValidationError(refused.text);
+      const { desktop: _desktop, ...target } = linked.target;
+      try {
+        const reply = await callWhenBack(
+          caller,
+          status.machineId,
+          () =>
+            caller.call<"browser.snapshot">(
+              status.machineId,
+              { op: "browser.snapshot", ...target },
+              { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 25) * 1000 },
+            ),
+          ctx.signal,
+        );
+        return reply.snapshot;
+      } catch (error) {
+        // The runner's words: the browser off on that computer, nothing open, a page off the agent's sites.
+        if (error instanceof MachineRequestError && error.code !== "timeout" && error.code !== "canceled") {
+          throw new ValidationError(runnerFailureText(error.message, error.code));
+        }
+        throw new ValidationError(explain(error, status.machineName));
+      }
+    },
+  };
 
   /** `browser_profile` (ADR 0110): one switch for the run instead of a parameter on every tool. */
   const profileTool = (profiles: { id: string; name: string; machineId: string }[]): ToolDefinition => ({
@@ -2072,6 +2207,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   return {
     name: "browser",
     readPage,
+    screens,
     async tools(ctx) {
       if (!hub) return [];
       // Most agents have no browser: the cached grants decide before any machine lookup. Without them the

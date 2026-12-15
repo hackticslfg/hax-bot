@@ -8,6 +8,7 @@ import { AGENT_ACTION_KINDS, keys } from "@agenteschat/client";
 import { en, ptBR } from "@agenteschat/i18n";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { RECEIPT_ICONS } from "@/components/AgentActions";
+import { workConversation } from "../stories/chat/background-work";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, ORG_ID, seedDm, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -63,9 +64,17 @@ const priority = (over: Partial<AgentAction> = {}) =>
     params: { number: 23, title: "Prompt", fields: ["priority"], priority: "high" },
     ...over,
   });
-const memory = (over: Partial<AgentAction> = {}) =>
+const page = (over: Partial<AgentAction> = {}) =>
   action({
     id: "act-3",
+    kind: "wiki.page_created",
+    target: { type: "wiki_page", id: "pg-9", title: "Prompt por evento" },
+    params: { title: "Prompt por evento" },
+    ...over,
+  });
+const memory = (over: Partial<AgentAction> = {}) =>
+  action({
+    id: "act-4",
     kind: "memory.saved",
     target: { type: "memory", id: "mem-9" },
     params: { text: "o prompt é por evento" },
@@ -109,6 +118,25 @@ const click = async (el: HTMLElement) => {
 };
 
 describe("receipts under the agent's reply", () => {
+  test("the reply's changes form one bubble, with the agent's face at its foot", async () => {
+    await open(withActions([action(), memory()]));
+    expect(article().querySelector(".ac-msg__text + .ac-msgcard--bubble")).toBe(receipts());
+    expect(article().querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
+    expect(article().querySelector(".ag-rcs + .ac-msg__bubble-end > .ac-msg__bubble-face")).toBeTruthy();
+  });
+
+  test("a work update after the changes keeps the only face, above the reactions", async () => {
+    const state = workConversation(seedState());
+    const message = state.messages.find((m) => m.id === "import");
+    if (!message) throw new Error("Missing work update");
+    message.actions = [action({ messageId: message.id }), page({ messageId: message.id })];
+    await open(state);
+    const turn = document.querySelector('article[data-message-id="import"]') as HTMLElement;
+    expect(turn.querySelector(".ac-msg__text + .ag-rcg.ac-msgcard--bubble + .work-card")).toBeTruthy();
+    expect(turn.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
+    expect(turn.querySelector(".work-card + .ac-msg__bubble-end + .ac-reacts")).toBeTruthy();
+  });
+
   test("one change: a quiet row, its words whole with no tip repeating them, the target links to the issue, nothing else", async () => {
     // Who sees the task is the task's own: the receipt says nothing of it.
     await open(withActions([action({ params: { ...action().params, audience: "everyone" } })]));
@@ -133,13 +161,13 @@ describe("receipts under the agent's reply", () => {
         params: { number: n, title, audience: "everyone" },
       });
     };
-    await open(withActions([made(58), memory(), made(59), made(60)]));
+    await open(withActions([made(58), page(), made(59), made(60)]));
     const group = receipts();
     expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("4 mudanças · agora");
     const rows = [...group.querySelectorAll<HTMLElement>(".ag-rcg__it")];
     expect(rows.map((r) => r.textContent)).toEqual([
       "Criei as tarefas #58, #59 e #60",
-      "Guardei na memória: o prompt é por evento",
+      "Criei a página Prompt por evento na wiki",
     ]);
     const tasks = rows[0] as HTMLElement;
     expect(
@@ -206,52 +234,100 @@ describe("receipts under the agent's reply", () => {
     expect((row.querySelector(".ag-rc__ic svg") as SVGElement).style.width).toBe("16px");
   });
 
+  test("Drive files moved to the trash together are one line naming each, the longest name whole", async () => {
+    const trashed = (n: number, title: string) =>
+      action({
+        id: `del-${n}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `file-${n}`, title },
+        params: { action: "drive_file", title, variant: "delete" },
+      });
+    const long = "relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada_pela_diretoria.png";
+    await open(withActions([trashed(1, "Rascunho do 3º trimestre"), trashed(2, long), trashed(3, "Notas do kickoff")]));
+    const group = receipts();
+    expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("3 mudanças · agora");
+    const rows = [...group.querySelectorAll<HTMLElement>(".ag-rcg__it")];
+    expect(rows.map((r) => r.textContent)).toEqual([
+      `Apaguei os arquivos Rascunho do 3º trimestre, ${long} e Notas do kickoff`,
+    ]);
+    expect([...(rows[0] as HTMLElement).querySelectorAll("b")].map((b) => b.textContent)).toEqual([
+      "Rascunho do 3º trimestre",
+      long,
+      "Notas do kickoff",
+    ]);
+  });
+
+  test("a file shared here from a DM: its whole name, then where it went, never cut", async () => {
+    const title = "relatorio_final_consolidado_campanha_black_friday_2026_versao_revisada_pela_diretoria.png";
+    await open(
+      withActions([
+        action({
+          kind: "workspace.changed",
+          target: { type: "workspace", id: "file-1", title },
+          params: { action: "drive_file", title, variant: "share" },
+        }),
+      ]),
+    );
+    const row = receipts().querySelector(".ag-rc") as HTMLElement;
+    expect(row.querySelector(".ag-rc__sentence")?.textContent).toBe(`Compartilhei o arquivo ${title} aqui`);
+    expect(row.querySelector(".ag-rc__sentence b")?.textContent).toBe(title);
+    expect(row.querySelector(".ag-rc__line")).toBeNull();
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
+  test("a folder of 40 files is one line: three names, then how many more, each named one opening its file", async () => {
+    const trashed = (n: number) =>
+      action({
+        id: `del-${n}`,
+        kind: "workspace.changed",
+        target: { type: "workspace", id: `file-${n}`, title: `rascunho-${n}.png` },
+        params: { action: "drive_file", title: `rascunho-${n}.png`, variant: "delete" },
+      });
+    await open(withActions(Array.from({ length: 40 }, (_, i) => trashed(i + 1))));
+    const group = receipts();
+    expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("40 mudanças · agora");
+    const rows = [...group.querySelectorAll<HTMLElement>(".ag-rcg__it")];
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Apaguei os arquivos rascunho-1.png, rascunho-2.png, rascunho-3.png e mais 37",
+    ]);
+    // The tip still says each one, one a line.
+    expect(rows[0]?.querySelector(".ag-rc__sentence")?.getAttribute("title")?.split("\n")).toHaveLength(40);
+    (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
   test("several: 'N mudanças · agora' and one row each, with no Desfazer anywhere", async () => {
-    await open(withActions([action(), priority(), memory()]));
+    await open(withActions([action(), priority(), page()]));
     const group = receipts();
     expect(group.querySelector(".ag-rcg__hd")?.textContent).toBe("3 mudanças · agora");
     expect(within(group).queryAllByRole("button")).toHaveLength(0);
     expect(group.textContent).not.toContain("Desfazer");
     expect(group.textContent).toContain("Prioridade alta na #23");
-    expect(group.textContent).toContain("Guardei na memória: o prompt é por evento");
+    expect(group.textContent).toContain("Criei a página Prompt por evento na wiki");
   });
 
-  test("a memory's link opens that memory: its page at the item, and in a conversation Memória beside it, landed on it", async () => {
-    await open(withActions([memory({ target: { type: "memory", id: "mem-5" } })]));
-    const link = within(receipts()).getByRole("link", { name: "memória" });
-    expect(link.getAttribute("href")).toBe(`/org/${ORG_ID}/agents/${ADA_ID}/memory?item=mem-5`);
-    await click(link);
-    await settle(6);
-    const panel = document.querySelector(".thread-panel") as HTMLElement;
-    expect(
-      within(panel)
-        .getByRole("tab", { name: /Memória/ })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
-    const landed = [...panel.querySelectorAll<HTMLElement>(".is-landed")];
-    expect(landed.map((el) => el.dataset.itemId)).toEqual(["mem-5"]);
-    expect(landed[0]?.textContent).toContain("O login usa tokens de 15 minutos");
-  });
-
-  test("a skill's link opens the skill in Skills for who manages agents", async () => {
+  test("what it learned or how it works takes no receipt: the reply's own words say it", async () => {
     await open(
       withActions([
+        memory(),
         action({
+          id: "act-5",
           kind: "skill.updated",
           target: { type: "skill", id: "sk-1", title: "deploy" },
           params: { name: "deploy" },
         }),
       ]),
     );
-    const link = receipts().querySelector("a.ag-rc__target") as HTMLAnchorElement;
-    expect(link.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/skills?skill=sk-1`);
+    expect(within(article()).queryByRole("group", { name: "Mudanças de Ada" })).toBeNull();
+    expect(article().textContent).not.toContain("Guardei");
+    expect(article().querySelector(".ac-msg__text > .ac-msg__bubble-face")).toBeTruthy();
+    expect(article().querySelector(".ac-msg__bubble-end")).toBeNull();
   });
 
   test("one undone before stays as history: struck through, 'Desfeito por …', nothing to press", async () => {
     await open(
       withActions([
         action({ undoableUntil: inMs(200_000) }),
-        memory({ undoneAt: inMs(-60_000), undoneByUserId: "u-joao" }),
+        page({ undoneAt: inMs(-60_000), undoneByUserId: "u-joao" }),
       ]),
     );
     const group = receipts();
@@ -280,7 +356,7 @@ describe("receipts under the agent's reply", () => {
           target: { type: "issue", id: "iss-23", number: 23, title },
           params: { number: 23, title, files: [file] },
         }),
-        memory(),
+        page(),
       ]),
     );
     const rows = [...receipts().querySelectorAll<HTMLElement>(".ag-rcg__it")];
@@ -365,26 +441,6 @@ describe("receipts under the agent's reply", () => {
     expect(screen().getByRole("dialog", { name: second.title })).toBeTruthy();
   });
 
-  test("several memories saved: each one's words open that memory", async () => {
-    await open(
-      withActions([
-        memory({ id: "m-a", target: { type: "memory", id: "mem-a" }, params: { text: "a regra do deploy" } }),
-        memory({ id: "m-b", target: { type: "memory", id: "mem-b" }, params: { text: "o prazo do relatório" } }),
-      ]),
-    );
-    const row = receipts().querySelector(".ag-rcg__it") as HTMLElement;
-    expect(row.textContent).toBe("Guardei na memória: a regra do deploy e o prazo do relatório");
-    expect(
-      within(row)
-        .getAllByRole("link")
-        .map((l) => [l.textContent, l.getAttribute("href")]),
-    ).toEqual([
-      ["memória", `/org/${ORG_ID}/agents/${ADA_ID}/memory?item=mem-a`],
-      ["a regra do deploy", `/org/${ORG_ID}/agents/${ADA_ID}/memory?item=mem-a`],
-      ["o prazo do relatório", `/org/${ORG_ID}/agents/${ADA_ID}/memory?item=mem-b`],
-    ]);
-  });
-
   test("live: message.actions replaces the receipts for everyone", async () => {
     const { socket } = await open(withActions([action()]));
     await act(async () =>
@@ -396,7 +452,7 @@ describe("receipts under the agent's reply", () => {
           channelId: ENG_ID,
           threadId: null,
           messageId: "m-act",
-          actions: [action({ undoneAt: inMs(-500), undoneByUserId: "u-joao" }), memory()],
+          actions: [action({ undoneAt: inMs(-500), undoneByUserId: "u-joao" }), page()],
         },
       }),
     );
@@ -457,13 +513,13 @@ describe("receipts this build doesn't expect", () => {
         await settle(3);
       };
       // They change live and still break: drawn again, still one line, reported again.
-      await receiptsLive([broken, memory()]);
+      await receiptsLive([broken, page()]);
       expect(unshown()).toHaveLength(1);
       expect(reports()).toHaveLength(2);
       // Fixed live: the receipts are back.
-      await receiptsLive([memory()]);
+      await receiptsLive([page()]);
       expect(unshown()).toHaveLength(0);
-      expect(receipts().textContent).toContain("Guardei na memória: o prompt é por evento");
+      expect(receipts().textContent).toContain("Criei a página Prompt por evento na wiki");
       expect(reports()).toHaveLength(2);
       // Broken again: one line, reported once (the change that broke them is not tried a second time at once).
       await receiptsLive([broken]);

@@ -178,7 +178,9 @@ Consequences of the amendment:
   run. A workspace's "every command asks" switch (sandbox settings) is no longer the only way to get that.
 - Still unasked at `always`, each stated because it is not closed: a mission's turns and tasks, which follow the
   mission's own command setting. A Claude Code turn that loads the computer owner's own settings and MCP servers
-  (`personalMcp`), where a rule in the owner's settings can allow a command before our prompt sees it. A
+  (`personalMcp`), where a rule in the owner's settings can allow a command before our prompt sees it: *corrected
+  2026-12-02*, only on runners before protocol 100. From 100 on the turn loads the picked servers into its own config
+  and none of the owner's settings, and each of their tools asks by this level (ADR 0032, addendum 2026-12-02). A
   background task started with `start_task` runs under its own rules once its start was approved. What speaks in
   the run's own conversation and the run's own bookkeeping (item 6).
 - A kept "Aprovar sempre" rule now covers runs that outside text feeds (a routine reading mail, a webhook, and
@@ -256,3 +258,40 @@ agent now proposes the change where it was asked, as a card a person confirms. W
 The other settings people ask for in words already had a way: who may use a computer (`set_permission_holders`, the
 computers row), an agent's model and AI account (`propose_settings_change`), a routine on or off (`update_routine`
 `active`), their own notifications (`set_notifications`).
+
+## Addendum 2026-12-08: an agent's level and "Aprovar sempre" apply when the person says so
+
+Amends 1 of the addendum of 2026-11-26 for one agent's level, under the rule that what a person who may decide asks
+in their own words is made at once with Undo, and text others wrote waits for their click. Product decision, confirmed
+by the product owner on 2026-12-09: this reversal of the 2026-11-26 confirm card stands, for an agent's approvals
+level, "Aprovar sempre" and creating an agent in the app (`propose_agent`, Undo archives it).
+
+1. `set_agent_approvals_level` and `approve_always` are `mode: "now"`. A new catalog action, `approve_always_off`,
+   takes an "Aprovar sempre" back (`removeApprovalRule`, as the agent page's list of approved actions); its Undo keeps
+   the same rules again.
+2. `propose_settings_change` and `request_settings_change` (`approvals`, `always_approve`, `always_approve_off`) run
+   these actions through `workspace_action`'s own flow: made at once with Undo when the run answers the person's own
+   message (`askedFor`) and the screen's rule lets them, else the card for whoever may. 3 still holds: only the
+   person's own typed words put either in front of anyone (`levelRefusal`).
+3. The workspace's level (`set_approvals_level`) and the action check stay cards.
+
+## Addendum 2026-12-02: on the phone, a request's own screen holds when its agent asks
+
+The phone's approval card in a conversation now says only what it asks (ADR 0273): no kind line, and no "Change when
+it asks" under its buttons, on the card of one request and on a card of several. The link never said what the choice
+was now. What each level means, and who may change it (`changesWhenAsks`), are unchanged.
+
+1. **A request's own screen** (`approvals/ApprovalSheet.tsx`, opened by "See the whole request" on the card of one,
+   and by each request's words on a card of several) has, under "Next time", one row: "Ask before acting", the
+   agent's choice now as its value ("Always", "Only when risky", "Never"), the label and the value one sentence with
+   the three choices' own verb. While the agent follows the workspace, "like the workspace" follows the value. The
+   row opens the same three choices in place (`when-asks.tsx`, `useWhenAsks`), approves nothing, saves at once and
+   says the new choice in a toast with Undo, as the link did.
+2. **The right hand's digest of routine requests**, when one agent asked them all, keeps it as one line of the same
+   words, which wraps ("Ask before acting: Only when risky"), and opens the same choices.
+3. **Nowhere else on the phone.** The conversation's cards and the inbox (which decides nothing on its rows, ADR
+   0218) don't offer it; the agent's profile keeps its "Approvals" row. The web keeps "Change when it asks" on every
+   waiting approval (the addendum of 2026-11-15).
+4. **The saved choice stays in view.** A saved change, and its Undo, write the levels the server now holds into the
+   agents' list (and the workspace's into its settings) before they are read again (`changeWhenAsksMutation`,
+   `undoWhenAsksMutation` in the client), so a row showing the level never goes back to the old one in between.

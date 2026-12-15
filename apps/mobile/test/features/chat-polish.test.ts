@@ -52,7 +52,7 @@ describe("the floating date while the conversation scrolls", () => {
     // The faces hold still while it moves (`useStillWhileScrolling`): a drag or a glide holds them, the end lets go.
     // (A drag also takes the list's reach to a screen's height at once: `setReachStep`.)
     expect(screen).toMatch(
-      /const onDragStart = useCallback\(\(\) => \{\s*dragging\.current = true;\s*setReachStep\(REACH_LAST\);\s*still\.hold\(\);\s*showDay\(\);/,
+      /const onDragStart = useCallback\(\(\) => \{\s*dragging\.current = true;\s*setReachStep\(lastStep\);\s*still\.hold\(\);\s*showDay\(\);/,
     );
     expect(screen).toContain("onScrollBeginDrag={onDragStart}");
     expect(screen).toMatch(/const onGlide = useCallback\(\(\) => \{\s*still\.hold\(\);\s*showDay\(\);/);
@@ -146,12 +146,24 @@ describe("my message's clock from the moment it is sent", () => {
 describe("a conversation with a pinned message", () => {
   test("no header fade over the first messages: the list starts below the pinned bar, whose hairline is the edge", () => {
     const screen = chatScreenSource();
-    const fade = screen.indexOf("styles.topFade, { height: headerHeight + 28 }");
+    const fade = screen.indexOf("{underBar}");
     expect(fade).toBeGreaterThan(0);
     // Inside the keyboard's gesture area (`DockGestureArea`), only without a pinned bar or card.
     expect(screen.lastIndexOf("<DockGestureArea", fade)).toBeGreaterThan(0);
-    expect(screen.lastIndexOf("{!hasPin ? (", fade)).toBeGreaterThan(screen.lastIndexOf("<DockGestureArea", fade));
+    expect(screen).toContain("const underBar = hasPin ? null : ");
+    expect(screen).toContain("topEdge={edgeInList && !hasPin ? topEdge : null}");
     expect(src("features/chat/PinsSheet.tsx")).not.toMatch(/boxShadow|shadowOpacity|elevation/);
+  });
+
+  test("on Android a pinned mission's card stands under the bar's own band, as the conversation does", () => {
+    const screen = chatScreenSource();
+    // First in the card's box, under the clear header: the bar's tone, exactly its height, nothing over the card.
+    const box = screen.indexOf("{hasPin ? (");
+    const band = screen.indexOf("{barBand}", box);
+    expect(box).toBeGreaterThan(0);
+    expect(band).toBeGreaterThan(box);
+    expect(screen.indexOf("<MissionCardView mission={pinned} pinned />", band)).toBeGreaterThan(band);
+    expect(screen).toContain("style={[styles.topFade, { height: headerHeight, backgroundColor: c.chrome }]}");
   });
 });
 
@@ -179,7 +191,7 @@ describe("back to the latest messages", () => {
     const button = screen.indexOf("<ToLatest unseen={unseen} onPress={toEnd} />", dock);
     expect(button).toBeGreaterThan(dock);
     expect(screen.indexOf("ref={composerRef}", dock)).toBeGreaterThan(button);
-    expect(screen).toContain('jumpAt: { alignSelf: "flex-end", marginRight: DOCK_SIDE + 4, marginBottom: 10 },');
+    expect(screen).toContain('jumpAt: { alignSelf: "flex-end", marginRight: DOCK_SIDE + JUMP_END, marginBottom: 10 },');
     expect(screen).not.toContain("bottom: composerHeight + 10");
   });
 });

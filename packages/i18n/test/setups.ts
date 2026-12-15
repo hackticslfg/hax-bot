@@ -57,7 +57,11 @@ export const PHRASES: Record<Condition, Record<Locale, readonly RegExp[]>> = {
     en: [/\bwithout a mention\b/i, /\bno @ needed\b/i],
     "pt-BR": [/\bsem menção\b/i, /\bsem precisar de @/i],
   },
-  /** One system's words: say {{device}} or {{system}}, or list the key with the code that checks the system. */
+  /**
+   * One system's words: say {{device}} or {{system}}, or list the key with the code that checks the system. In
+   * Portuguese "Aplicativos" alone is also Settings › Apps (ADR 0016, addendum of 2026-12-13), so the Mac's folder is
+   * the one dragged to or named a folder there, and English's "Applications" still catches the rest of its keys.
+   */
   system: {
     en: [/\b(this|the) Mac\b/i, /\bfor (the )?Mac\b/i, /\bmenu bar\b/i, /\bFinder\b/, /\bApplications\b/, /\bsudo\b/],
     "pt-BR": [
@@ -65,7 +69,7 @@ export const PHRASES: Record<Condition, Record<Locale, readonly RegExp[]>> = {
       /\bpara (o )?Mac\b/i,
       /\bbarra de menus\b/i,
       /\bFinder\b/,
-      /\bAplicativos\b/,
+      /\b(pasta|para) Aplicativos\b/,
       /\bsudo\b/,
     ],
   },
@@ -95,12 +99,14 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     // The computer step's plan offer: only where the workspace gets its own computer (`setupView`, as
     // `computerSetup.`) and waits for its first plan (ADR 0079).
     "onboarding.computer.payment.",
-    // The plan step's lead, and the team's photo after it: where the workspace waits for its first plan, so its
-    // computer is the Cloud's, always on (ADR 0264).
-    "onboarding.hire.lead",
+    // The team's photo after the plan step: where the workspace waits for its first plan, so its computer is the
+    // Cloud's, always on (ADR 0264).
     "onboarding.celebrate.lead",
   ],
   selfhost: [
+    // The column's Settings menu names this computer "This server" only on the server the app runs here
+    // (`useLocalServerHere`, Sidebar.tsx `SettingsTile`).
+    "sidebarColumn.settingsServer",
     // Settings › About's newer release and computers ahead: self-hosted servers only (`useServerUpdate`).
     "settings.about.update.",
     "settings.about.computersAhead_one",
@@ -113,7 +119,11 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "auth.owner.",
     "auth.flow.ownerWaits",
     "auth.flow.ownerWaitsLead",
-    "auth.flow.noPasswordLead",
+    // Only where the owner key is set: the run-here owner's way in from another computer (`ownerOnItsComputer`).
+    "auth.flow.ownerElsewhere",
+    "mobile.auth.flow.ownerElsewhere",
+    // An account with no password on a server that sends no email (`passwordReset` false).
+    "mobile.auth.flow.noPasswordScan",
     "access.unavailable",
     "agentPage.computer.unavailable",
     "agentPage.work.browserDialog.noComputer",
@@ -124,6 +134,10 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "aiAccounts.connect.noComputer",
     // A connector of ours whose developer app this server lacks: the listing marks it off the Cloud only (`needsApp`).
     "connectors.needsApp",
+    // An MCP server can't fetch the client ID metadata document from a non-public `PUBLIC_URL`: the Cloud's is public.
+    "connectFlow.needsPublicUrl",
+    // The server's own GitHub App lacks its callback URL: an app made from Settings, which the Cloud never has.
+    "githubApp.callback.",
     "brain.reasons.no_computer",
     "browser.inCard.noComputer",
     "browser.live.noComputer",
@@ -146,18 +160,15 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "missions.new.noEligibleText",
     "missions.new.reason.no_computer",
     "missions.pinned.noComputers",
-    "onboarding.computer.hostConnecting",
-    "onboarding.computer.hostReady",
-    "onboarding.computer.otherComputer",
     // A self-hosted server on a private host, which AI apps on the internet can't reach.
     "onboarding.import.aiApp.private",
     // A desktop app's or terminal install's server at its own computer's address (`phone.local_only`).
     "openOnPhone.localOnly",
+    "openOnPhone.localOnlyComputer",
     "openOnPhone.stepTailscale",
     // The same server where people invite (`auth-config.localOnly`).
     "invites.localOnly",
     "invites.localOnlyHow",
-    "invites.localOnlyHere",
     "outage.dialog.none",
     "settings.platformAvailable",
     "settings.telemetry.",
@@ -184,7 +195,6 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "settings.media.giphy.",
     // The speech key's card, in Settings › Voice: only the owner of a self-hosted server gets it (ADR 0100).
     "voice.settings.own",
-    "voice.settings.sealed",
     "voice.settings.invalid",
     // No speech engine yet: Settings › Voice, a tab only a self-hosted server shows.
     "voice.settings.noEngineAsk",
@@ -195,6 +205,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "voice.local.",
     // The right hand's card to turn voice on: it asks only where voice doesn't become text (never on the Cloud).
     "voice.offer.askOwner",
+    // What turns voice into text, and Settings › Voice: only a self-hosted server shows them (ADR 0100).
+    "voiceSetup.",
     // Deleting: computers people connected, and the person who set up the server, only a self-hosted server has.
     "deleteOrg.goes.computers",
     "deleteAccount.computers_one",
@@ -216,6 +228,9 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     // the admins' line about it only where `ownerCreates` (false on agentes.chat, ADR 0156).
     "githubApp.server.",
     "githubApp.ownerHint",
+    // Agents check GitHub every minute only where GitHub's webhook can't reach the server (`githubPolls`: no webhook
+    // secret, or a private address), never on agentes.chat.
+    "githubApp.polled",
     // The same app as a line of Settings › Connectors: listed only where `setup` is there (its owner, off agentes.chat).
     "connectors.store.appMissing",
     "connectors.store.appLine",
@@ -229,7 +244,6 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "onboarding.confirmation.sent",
     "onboarding.done.invited_one",
     "onboarding.done.invited_other",
-    "onboarding.team.emailsHint",
     "computerSetup.email.",
     "connectAi.wait.email",
     "deleteOrg.goes.people",
@@ -242,11 +256,6 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     // An address never confirmed holds anything back only where the server sends e-mail (`emailConfirmation`).
     "auth.confirm.",
     "errors.org.createUnconfirmed",
-    // A link to choose the PIN is emailed only where the server sends email (ADR 0226).
-    "surface.page.emailed",
-    "surface.page.emailMe",
-    "surface.page.setFirstLeadEmail",
-    "errors.surface.emailUnverified",
   ],
   apiKey: [],
   // A message nobody mentions still gets an agent: routing.mine (the chip and its help line), routing.by (Settings),
@@ -272,13 +281,12 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "appIcon.hintMac",
     "desktop.prefs.updates.",
     "desktop.server.reveal",
-    "desktop.cover.tailnetUp",
     // The install guide: the Mac's steps and its Finder scenes show only in the Mac guide, and the download page's
-    // "why it asks" names the Mac with Windows beside it.
+    // "why it asks" for the Mac only when the Mac is picked.
     "install.mac.",
     "install.scene.finder",
     "install.scene.applications",
-    "install.page.whyText",
+    "install.page.whyMac",
     // An iPhone works only through a Mac, so its states and steps name the Mac; "This Mac" shows only on a Mac.
     "devices.iphone.",
     "devices.reason.untrusted",
@@ -306,6 +314,8 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "mobile.devices.iphone.wifi.",
     // The iPhone setup window opens only on a Mac.
     "desktop.iphone.checkingStall",
+    // "Get this computer ready" names the menu bar only on a Mac (ReadySheet.tsx); Windows and Linux say the app's icon.
+    "desktop.sheets.ready.foldersDescMac",
   ],
 };
 
@@ -319,7 +329,6 @@ export const ANYWHERE: readonly string[] = [
   "database.widenText_one",
   "database.widenText_other",
   "mobile.connectors.needsKey",
-  "mobile.connectors.review.waiting",
   "mobile.auth.server.",
   "mobile.auth.connect.",
   "desktop.first.",

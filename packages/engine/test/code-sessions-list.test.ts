@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { schema } from "@agenteschat/db";
-import { listCodeSessions } from "../src";
+import { eq, schema } from "@agenteschat/db";
+import { listCodeSessions, recordCodeSessionPlan } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
@@ -59,4 +59,32 @@ test("each session's last activity is its conversation's newest message left, an
     ["deleted", 20],
     ["older", 40],
   ]);
+});
+
+test("the plan the writing turn's CLI keeps is the session's, the whole list each time; the same list again changes nothing", async () => {
+  f = await setup();
+  await session(f, "plan", [5]);
+  const [row] = await f.db.select().from(schema.codeSessions);
+  const deps = { db: f.db, pubsub: f.pubsub };
+  const items = [
+    { title: "Ler as duas telas", status: "done" as const },
+    { title: "Abrir o PR", status: "doing" as const },
+  ];
+  // The turn that changes the files keeps the plan (ADR 0215 §15).
+  const writer = crypto.randomUUID();
+  await f.db
+    .update(schema.codeSessions)
+    .set({ writerRunId: writer })
+    .where(eq(schema.codeSessions.id, row?.id ?? ""));
+  const first = await recordCodeSessionPlan(deps, f.org.id, row?.channelId ?? "", items, writer);
+  expect(first?.plan?.items).toEqual(items);
+  const again = await recordCodeSessionPlan(deps, f.org.id, row?.channelId ?? "", items, writer);
+  expect(again?.plan?.at).toBe(first?.plan?.at);
+  const [listed] = await listCodeSessions(f.db, f.owner.id, f.org.id);
+  expect(listed?.plan?.items).toEqual(items);
+  // A turn that only reads keeps none of its own.
+  const reader = await recordCodeSessionPlan(deps, f.org.id, row?.channelId ?? "", items.slice(1), crypto.randomUUID());
+  expect(reader?.plan?.items).toEqual(items);
+  // Another conversation holds no session: nothing to keep.
+  expect(await recordCodeSessionPlan(deps, f.org.id, f.general.id, items, writer)).toBeNull();
 });

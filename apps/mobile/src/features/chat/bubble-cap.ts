@@ -40,6 +40,9 @@ export function useBubbleCap() {
   const pending = useRef(false);
   const check = useCallback(() => {
     if (pending.current) return;
+    if (!(box.current > 0) || !(content.current > 0)) return;
+    // Fast path: 99%+ of messages fit inside their bubble — skip scheduling an rAF on every row mount/layout.
+    if (bubbleCapAfter(capNow.current, box.current, content.current, BUBBLE_PAD_V) === capNow.current) return;
     pending.current = true;
     requestAnimationFrame(() => {
       pending.current = false;

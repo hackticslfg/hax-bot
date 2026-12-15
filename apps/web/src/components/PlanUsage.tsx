@@ -1,13 +1,10 @@
 import type { AiAccounts, PlanAccountInfo, PlanAccountUsage, PlanUseKind } from "@agenteschat/client";
-import { keys, useAiAccounts, useApi, useModels, usePlanUsage } from "@agenteschat/client";
-import { removableLogins } from "@agenteschat/client/lib/ai-accounts";
-import { computerNameOf } from "@agenteschat/client/lib/computer";
+import { keys, useApi, useModels, usePlanUsage } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatPercent, formatTokensShort, formatUsd, joinNames } from "@agenteschat/client/lib/format";
-import { accountKinds } from "@agenteschat/client/lib/plan-usage";
+import { formatPercent, formatUsd, joinNames } from "@agenteschat/client/lib/format";
+import { accountKinds, apiBudgetShare, budgetLevel } from "@agenteschat/client/lib/plan-usage";
 import { planName } from "@agenteschat/client/lib/plans";
 import { AUTO, apiProviderOf } from "@agenteschat/client/lib/providers";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   agentGradient,
   Button,
@@ -15,58 +12,26 @@ import {
   CardHeader,
   Dialog,
   DialogFooter,
-  Disclosure,
-  EmptyState,
   Icon,
-  InfoHint,
-  List,
   Meter,
-  PLAN_ALMOST,
-  PlanMeter,
   ProviderLogo,
-  planLevel,
-  planLine,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-
-import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
-import { useConnectAi, useMayConnectAi } from "@/components/connect-ai-context";
-import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useRightHandLook } from "@/hooks/useRightHandLook";
-import {
-  accountName,
-  accountOwner,
-  accountShares,
-  accountWhere,
-  accountWhose,
-  groupUsageAccounts,
-  loginsText,
-  noWindowsText,
-  planMeterText,
-  servesText,
-  shareCells,
-  splitUsage,
-} from "@/lib/plan-usage";
+import { accountName, type accountShares, accountWhose, shareCells } from "@/lib/plan-usage";
 import { useToast } from "@/lib/toast";
-import { PlanModels } from "./PlanModels";
 import "./plan-usage.css";
 
 /*
- * The usage views (ADR 0063): an account's head, shared with the agent's
- * "Uso" tab, and Configurações › IA e uso: the workspace's plan accounts, each
- * window with every agent's estimated part, and the API per agent. Money
- * only where the server sent it (`view_usage`).
+ * The usage views (ADR 0063): an account's head, shared with the agent's "Uso" tab; an account's agents and kinds of
+ * use, shown in its detail (Contas de IA); and the API per agent. Money only where the server sent it (`view_usage`).
  */
-
-/** An en space between a row's name, its plan and whose it is: it ends a line unseen where a margin would indent the next. */
-const WIDE_SPACE = "\u2002";
 
 /** An account's head: the maker's mark (it names the maker), its name and plan, and whose it is. */
 export function AccountHead({ account, extra }: { account: PlanAccountInfo; extra?: string | null }) {
@@ -87,258 +52,6 @@ export function AccountHead({ account, extra }: { account: PlanAccountInfo; extr
         </span>
       </span>
       {sub && <span className="ac-mediarow__body plan-acct__sub">{sub}</span>}
-    </div>
-  );
-}
-
-/**
- * Configurações › IA e uso, "Contas": every plan account of the workspace as one row that opens. The API per agent is
- * `ApiCard`, its own card, only where the workspace bills per use.
- */
-export function PlanUsageCards() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const usage = usePlanUsage(org.id);
-  const mine = useAiAccounts(org.id);
-  const look = useRightHandLook();
-  const connectAi = useConnectAi();
-  const mayConnect = useMayConnectAi();
-  const hold = usePlanHold();
-  // Looking at the plans: their usage is looked up again (it comes back as `machine.updated`).
-  useEffect(() => {
-    void api.machines.refreshAccountUsage(org.id).catch(() => undefined);
-  }, [api, org.id]);
-  if (usage.isLoading) {
-    return (
-      <Card>
-        <LoadingList count={3} avatar={false} trailing />
-      </Card>
-    );
-  }
-  if (!usage.data) {
-    return (
-      <Card>
-        <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />
-      </Card>
-    );
-  }
-  const { money } = usage.data;
-  // The viewer's own logins of one account are one row, as their plans group them.
-  const accounts = groupUsageAccounts(usage.data.accounts, mine.data);
-  const several = new Set(accounts.map((a) => a.machineId)).size > 1;
-  // One Grok login per agent is what connecting the same account for every agent left behind (issue #319): the batch
-  // removal takes them all at once, and only ever the viewer's own.
-  const grokLogins = removableLogins(mine.data?.accounts ?? [], "grok");
-  return (
-    <Card aria-labelledby="sec-usage-plans">
-      <CardHeader
-        id="sec-usage-plans"
-        icon="computer"
-        title={t("usageViews.accounts.title")}
-        hint={{ name: t("common.about", { label: t("usageViews.accounts.title") }), text: t("usageViews.estimate") }}
-      />
-      {/* What comes first: an invitation to connect a plan would contradict it. */}
-      {hold && <PlanHold hold={hold} />}
-      {accounts.length === 0 && !hold && (
-        <EmptyState
-          size="panel"
-          agent={look}
-          title={t("aiAccounts.page.emptyTitle")}
-          actions={
-            connectAi &&
-            mayConnect && (
-              <Button variant="primary" icon="plus" onClick={() => connectAi.open({})}>
-                {t("aiAccounts.page.connect")}
-              </Button>
-            )
-          }
-        >
-          {t(mayConnect ? "usageViews.accounts.empty" : "aiAccounts.page.emptyViewer")}
-        </EmptyState>
-      )}
-      {accounts.length > 0 && (
-        <List className="plan-rows">
-          {accounts.map((a) => (
-            <AccountRow
-              key={a.key}
-              account={a}
-              money={money}
-              computer={several ? computerNameOf(t, org.name, a.machineName, isPersonal(org)) : null}
-            />
-          ))}
-        </List>
-      )}
-      {grokLogins.length > 1 && <RemoveGrokLogins logins={grokLogins} />}
-    </Card>
-  );
-}
-
-/**
- * A plan account as a row that opens. Closed: its maker's mark, its name and plan, whose it is and one meter, the
- * window closest to its limit, with what matters near the limit on a line under them. Open: every window with when it
- * renews (the head's meter fades), near the limit why when handoffs led, then one quiet "Detalhes" holding its agents
- * and kinds in columns (the bars split by agent while it is open), the month's tokens and its address; for its owner,
- * what they do with it. Every row starts closed: the head's meter and its limit line already say where it stands.
- */
-function AccountRow({
-  account,
-  money,
-  computer,
-}: {
-  account: PlanAccountUsage;
-  money: boolean;
-  computer: string | null;
-}) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const text = planMeterText(t, i18n.language);
-  const line = account.usage ? planLine(account.usage, text) : null;
-  const [open, setOpen] = useState(false);
-  // What the row holds leaves the page once it has closed, so a closed list of many accounts stays light.
-  const [held, setHeld] = useState(false);
-  const body = useId();
-  // Split by agent only while the agents that explain the colours are open under the bars.
-  const [details, setDetails] = useState(false);
-  const shares = accountShares(account);
-  const window = shares.window ? text.short(shares.window) : null;
-  const hasShares = shares.shown.length > 0;
-  const where = accountWhere(t, account, computer);
-  const hasDetails = hasShares || account.monthTokens > 0 || Boolean(where);
-  // Whose it is, who uses it and how many logins it stands for: each moves to the next line whole.
-  const facts = [accountOwner(t, account), servesText(t, account), loginsText(t, account)].filter((f): f is string =>
-    Boolean(f),
-  );
-  const owner = facts.length > 0;
-  const chips = Boolean(account.plan) || Boolean(account.signedOut);
-  return (
-    <div className="plan-row" data-open={open || undefined}>
-      <button
-        type="button"
-        // The kit's line of a row that opens under it: the row's room is above the line and below what it unfolds.
-        className="plan-row__head ac-foldrow__head"
-        aria-expanded={open}
-        aria-controls={body}
-        onClick={() => {
-          if (!open) setHeld(true);
-          setOpen(!open);
-        }}
-      >
-        <ProviderLogo id={account.provider ?? account.kind} size="sm" off={account.signedOut} />
-        {/* Two parts: one line of words on a wide row, and on a phone the name beside the mark with the plan and
-            whose it is under both. The space that parts them ends the name, so neither starts with it. */}
-        <span className="plan-acct__name">
-          <span className="plan-row__title">
-            {accountName(t, account)}
-            {(chips || owner) && WIDE_SPACE}
-          </span>
-          {(chips || owner) && (
-            <span className="plan-row__facts">
-              {account.plan && <span className="plan-acct__chip">{planName(account.plan)}</span>}
-              {account.plan && account.signedOut && WIDE_SPACE}
-              {account.signedOut && (
-                <span className="plan-acct__chip plan-acct__chip--out">{t("usageViews.signedOut")}</span>
-              )}
-              {chips && owner && WIDE_SPACE}
-              {facts.map((f, i) => (
-                <Fragment key={f}>
-                  {i > 0 && " "}
-                  <span className="plan-row__owner">{i > 0 ? `· ${f}` : f}</span>
-                </Fragment>
-              ))}
-            </span>
-          )}
-        </span>
-        {line?.top && (
-          <span
-            className="ac-planmeter ac-planmeter--compact plan-row__meter"
-            data-level={planLevel(line.top.used, line.state === "limited")}
-          >
-            <span className="ac-planmeter__line">{`${text.short(line.top)} ${line.top.used}%`}</span>
-            <Meter value={line.top.used} max={100} label={text.window(line.top)} marks={[PLAN_ALMOST]} />
-          </span>
-        )}
-        <Icon name="chevronRight" size={16} className="plan-row__chevron" />
-        {line?.alert && (
-          <span
-            className="ac-planmeter__state plan-row__alert"
-            data-level={planLevel(line.top?.used ?? 0, line.state === "limited")}
-          >
-            {/* Each window's bar says when it renews: near the limit the warning keeps just its words. */}
-            {line.state === "limited" ? line.alert : text.almost}
-          </span>
-        )}
-      </button>
-      <div
-        id={body}
-        className="plan-row__fold"
-        inert={!open}
-        aria-hidden={!open}
-        onTransitionEnd={(e) => {
-          if (e.target === e.currentTarget && !open) setHeld(false);
-        }}
-      >
-        <div className="plan-row__body">
-          {held && (
-            <>
-              {account.usage ? (
-                <>
-                  <PlanMeter
-                    usage={
-                      details
-                        ? splitUsage(account.usage, (id) => agentGradient(colorOf(dir.agentById.get(id))))
-                        : account.usage
-                    }
-                    text={text}
-                  />
-                  <PlanModels usage={account.usage} provider={account.provider} />
-                </>
-              ) : (
-                <p className="plan-empty">{noWindowsText(t, account)}</p>
-              )}
-              {line && line.state !== "ok" && <HandoffNudge account={account} />}
-              {hasDetails && (
-                <Disclosure summary={t("common.details")} onOpenChange={setDetails} className="plan-details">
-                  {hasShares && (
-                    <>
-                      <AgentShares shares={shares} window={window} />
-                      <KindShares account={account} window={window} />
-                    </>
-                  )}
-                  {(account.monthTokens > 0 || where) && (
-                    <div className="plan-details__facts">
-                      {account.monthTokens > 0 && (
-                        <span>
-                          {t("usageViews.monthTokens", {
-                            tokens: formatTokensShort(t, i18n.language, account.monthTokens),
-                          })}
-                          {money && typeof account.equivalentUsd === "number" && (
-                            <>
-                              {" · "}
-                              <span className="ac-hintline">
-                                <span>
-                                  {t("usageViews.equivalent", {
-                                    amount: formatUsd(i18n.language, account.equivalentUsd),
-                                  })}
-                                </span>
-                                <InfoHint name={t("common.about", { label: t("usageViews.apiPrice") })}>
-                                  {t("usageViews.apiPriceHint")}
-                                </InfoHint>
-                              </span>
-                            </>
-                          )}
-                        </span>
-                      )}
-                      {where && <span className="plan-acct__sub">{where}</span>}
-                    </div>
-                  )}
-                </Disclosure>
-              )}
-            </>
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -365,7 +78,7 @@ function ShareCells({ name, cells }: { name: string; cells: ReturnType<typeof sh
 }
 
 /** The account's agents, biggest share first, in columns; past the first few, one row that opens the rest in place. */
-function AgentShares({ shares, window }: { shares: ReturnType<typeof accountShares>; window: string | null }) {
+export function AgentShares({ shares, window }: { shares: ReturnType<typeof accountShares>; window: string | null }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -414,7 +127,7 @@ const KIND_ICONS = { handoffs: "swap", people: "person", routines: "routines" } 
 >;
 
 /** Under the agents, what the account's use was for, in the same columns. */
-function KindShares({ account, window }: { account: PlanAccountUsage; window: string | null }) {
+export function KindShares({ account, window }: { account: PlanAccountUsage; window: string | null }) {
   const { t, i18n } = useTranslation();
   const kinds = accountKinds(account);
   if (kinds.length === 0) return null;
@@ -442,7 +155,7 @@ function KindShares({ account, window }: { account: PlanAccountUsage; window: st
  * Near or at the limit, when handoffs led the week: one line on why, with the way to ask the agent that took most of
  * them directly. Far from the limit it would only be noise.
  */
-function HandoffNudge({ account }: { account: PlanAccountUsage }) {
+export function HandoffNudge({ account }: { account: PlanAccountUsage }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -462,20 +175,13 @@ function HandoffNudge({ account }: { account: PlanAccountUsage }) {
   );
 }
 
-/** "US$ 0,32 de US$ 50,00 (padrão do workspace)": the closing "(…)" wraps as one piece, not split across lines. */
-function noteWhole(text: string) {
-  const m = /^(.*\S)\s+(\(.+\))$/.exec(text);
-  if (!m) return text;
-  return (
-    <>
-      {m[1]} <span className="plan-api__note">{m[2]}</span>
-    </>
-  );
-}
-
-/** The API per agent this month: each one's share of its budget, and the money where the server sent it. */
+/**
+ * The API per agent this month: each one's share of its budget, the bar in the agent's colour beside its face, and the
+ * money where the server sent it. The rows share one grid's columns, so every bar starts and ends on one edge.
+ */
 export function ApiCard() {
   const { t, i18n } = useTranslation();
+  const locale = i18n.language;
   const { org } = useOrg();
   const data = usePlanUsage(org.id).data;
   const dir = useDirectory(org.id);
@@ -483,12 +189,20 @@ export function ApiCard() {
   if (!data || data.api.length === 0) return null;
   return (
     <Card aria-labelledby="sec-usage-api">
-      <CardHeader id="sec-usage-api" icon="key" mark={provider} title={t("usageViews.api.title")} />
-      <div className="plan-api">
+      <CardHeader
+        id="sec-usage-api"
+        icon="key"
+        mark={provider}
+        title={t("usageViews.api.title")}
+        hint={{ name: t("common.about", { label: t("usageViews.api.title") }), text: t("usageViews.api.hint") }}
+      />
+      <div className="plan-api" data-money={data.money || undefined}>
         {data.api.map((a) => {
-          const name = dir.agentById.get(a.agentId)?.name ?? a.name;
-          // The server's percent has one decimal, so a tiny spend comes as 0: the money, when sent, is exact.
-          const percent = a.costUsd !== undefined && a.budgetUsd ? (a.costUsd / a.budgetUsd) * 100 : a.budgetPercent;
+          const agent = dir.anyAgent(a.agentId);
+          const name = agent?.name ?? a.name;
+          const percent = apiBudgetShare(a);
+          const [light, deep] = agentGradient(colorOf(agent));
+          const shown = Math.min(100, percent);
           return (
             <Link
               key={a.agentId}
@@ -498,26 +212,21 @@ export function ApiCard() {
               search={{ tab: "usage" }}
             >
               <AgentAvatar agentId={a.agentId} size="sm" name={name} />
-              <span className="plan-api__name">
-                <b>{name}</b>
-                <small>{t("usageViews.tokens", { tokens: formatTokensShort(t, i18n.language, a.tokens) })}</small>
-              </span>
+              <b className="plan-api__name">{name}</b>
               <span className="plan-api__meter">
-                <Meter value={Math.min(100, percent)} max={100} label={t("settings.usageAgentMeter", { name })} />
+                <Meter value={shown} max={100} label={t("settings.usageAgentMeter", { name })} fill={{ light, deep }} />
               </span>
-              <span className="plan-api__value">
-                {t("usageViews.budgetShare", { percent: formatPercent(i18n.language, percent) })}
-                {a.costUsd !== undefined && a.budgetUsd !== undefined && (
-                  <small>
-                    {noteWhole(
-                      t(a.budgetIsDefault ? "settings.usageAgentLineDefault" : "settings.usageAgentLine", {
-                        spent: formatUsd(i18n.language, a.costUsd),
-                        budget: formatUsd(i18n.language, a.budgetUsd),
-                      }),
-                    )}
-                  </small>
-                )}
-              </span>
+              <b className="plan-api__pct" data-level={budgetLevel(percent) ?? undefined}>
+                {formatPercent(locale, percent)}
+              </b>
+              {a.costUsd !== undefined && a.budgetUsd !== undefined && (
+                <span className="plan-api__value">
+                  {t("settings.usageAgentLine", {
+                    spent: formatUsd(locale, a.costUsd),
+                    budget: formatUsd(locale, a.budgetUsd),
+                  })}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -531,7 +240,7 @@ export function ApiCard() {
  * agent, and nobody removes eighteen of them one by one. One confirmation takes every Grok login the viewer owns, on
  * every computer; another person's stays (the server refuses those anyway), and so does every other program's.
  */
-function RemoveGrokLogins({ logins }: { logins: AiAccounts["accounts"] }) {
+export function RemoveGrokLogins({ logins }: { logins: AiAccounts["accounts"] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
@@ -566,14 +275,15 @@ function RemoveGrokLogins({ logins }: { logins: AiAccounts["accounts"] }) {
           title={t("aiAccounts.page.removeAllTitle", { n: logins.length })}
           description={t("aiAccounts.page.removeAllText", { computers })}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogFooter>
             <Button disabled={busy} onClick={() => setOpen(false)}>
               {t("common.cancel")}
             </Button>
+            {/* The title says what and how many: the button says the act alone. */}
             <Button variant="danger" loading={busy} disabled={busy} onClick={() => void remove()}>
-              {t("aiAccounts.page.removeAllGrok")}
+              {t("aiAccounts.page.removeCopies")}
             </Button>
           </DialogFooter>
         </Dialog>

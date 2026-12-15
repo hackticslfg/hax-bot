@@ -474,3 +474,88 @@ test("a save turns into text only the queries that changed since the last one", 
   expect(next.getQueryData(keys.agents("o1"))).toEqual([{ id: "a1" }, { id: "a2" }]);
   expect(next.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1" }]);
 });
+
+test("tiered snapshot keeps the startup shell lightweight and hydrates each chat synchronously on demand", async () => {
+  let shell: string | null = null;
+  const chatBlobs = new Map<string, string>();
+  const chatWrites: string[] = [];
+  const store: SnapshotStorage = {
+    read: async () => shell,
+    readNow: () => shell,
+    write: async (v) => {
+      shell = v;
+    },
+    remove: async () => {
+      shell = null;
+    },
+    chats: {
+      readNow: (chat) => chatBlobs.get(chat) ?? null,
+      write: async (chat, v) => {
+        chatWrites.push(chat);
+        chatBlobs.set(chat, v);
+      },
+      remove: async (chat) => {
+        chatBlobs.delete(chat);
+      },
+    },
+  };
+
+  const qc = new QueryClient();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }, { id: "c2" }]);
+  qc.setQueryData(keys.messages("o1", "c1"), [msg("m1", { channelId: "c1" })], { updatedAt: 2_000 });
+  qc.setQueryData(keys.consultations("o1", "c1"), [{ id: "q1" }]);
+  qc.setQueryData(keys.messages("o1", "c2"), [msg("m2", { channelId: "c2" })], { updatedAt: 1_000 });
+  const first = createSnapshot(qc, store, { maxChats: 2, revalidate: "stale" });
+  await first.flush();
+
+  // Shell has home lists and chat index, never message bodies.
+  expect(shell).not.toBeNull();
+  expect(shell).not.toContain('"m1"');
+  expect(shell).not.toContain('"m2"');
+  expect(chatBlobs.has("o1/c1")).toBe(true);
+  expect(chatBlobs.has("o1/c2")).toBe(true);
+  expect(chatWrites).toEqual(["o1/c1", "o1/c2"]);
+
+  // Updating only c1 rewrites only c1, not c2.
+  qc.setQueryData(keys.messages("o1", "c1"), [msg("m1", { channelId: "c1" }), msg("m1b", { channelId: "c1" })], {
+    updatedAt: 3_000,
+  });
+  chatWrites.length = 0;
+  await first.flush();
+  expect(chatWrites).toEqual(["o1/c1"]);
+
+  // Fresh launch restores only the shell; chats hydrate on demand in <1ms.
+  const next = new QueryClient();
+  const second = createSnapshot(next, store, { maxChats: 2, revalidate: "stale" });
+  const saved = readSnapshot(shell);
+  expect(saved?.chats).toEqual(["o1/c1", "o1/c2"]);
+  second.restoreSaved(saved as NonNullable<typeof saved>);
+  expect(next.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1" }, { id: "c2" }]);
+  expect(next.getQueryData(keys.messages("o1", "c1"))).toBeUndefined();
+  expect(second.storedChats()).toEqual(["o1/c1", "o1/c2"]);
+
+  // Flushing before opening c2 keeps c2 on disk instead of dropping un-hydrated chats.
+  await second.flush();
+  expect(chatBlobs.has("o1/c2")).toBe(true);
+
+  // After launch revalidation, hydrating a chat paints it immediately and marks it invalidated to revalidate on mount.
+  await second.revalidateRestored();
+  expect(second.hydrateChat("o1", "c1")).toBe(true);
+  expect(second.hydrateChat("o1", "c1")).toBe(false);
+  expect(next.getQueryData<Message[]>(keys.messages("o1", "c1"))?.map((m) => m.id)).toEqual(["m1", "m1b"]);
+  expect(next.getQueryData(keys.consultations("o1", "c1"))).toEqual([{ id: "q1" }]);
+  expect(next.getQueryState(keys.messages("o1", "c1"))?.isInvalidated).toBe(true);
+
+  // Eviction beyond maxChats removes the oldest tier-2 chat.
+  next.setQueryData(keys.messages("o1", "c3"), [msg("m3", { channelId: "c3" })], { updatedAt: 4_000 });
+  await second.flush();
+  expect(chatBlobs.has("o1/c3")).toBe(true);
+  expect(chatBlobs.has("o1/c1")).toBe(true);
+  expect(chatBlobs.has("o1/c2")).toBe(false);
+
+  // Wipe clears both shell and all remaining tier-2 chats.
+  await second.wipe();
+  expect(shell).toBeNull();
+  expect(chatBlobs.size).toBe(0);
+});

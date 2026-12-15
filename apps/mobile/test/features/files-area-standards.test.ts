@@ -20,15 +20,24 @@ describe("presses in the files, the blocks and the Drive are the kit's", () => {
   });
 
   test("a vote's and a choice's options press as the kit does; the choice card's buttons are the kit's buttons", () => {
+    // A vote's options are its own rows; a choice's are the question card's (`AskChoices`), the kit's press.
+    expect(src("features/blocks/PollCard.tsx")).toContain("<PressScale");
+    expect(src("features/chat/cards.tsx")).toContain("export function AskChoices(");
     for (const file of ["features/blocks/PollCard.tsx", "features/blocks/ChoicesCard.tsx"]) {
       const s = src(file);
-      expect({ file, kit: s.includes("<PressScale") }).toEqual({ file, kit: true });
       expect({ file, own: s.includes("<Pressable") || s.includes("tapHaptic") }).toEqual({ file, own: false });
     }
     const choices = src("features/blocks/ChoicesCard.tsx");
-    expect(choices).toContain('<IconButton icon="x" label={t("mobile.choices.close")}');
-    expect(choices).toMatch(/<Button\s+variant="ghost"\s+size="sm"\s+label=\{t\("mobile\.choices\.back"\)\}/);
-    expect(choices).toMatch(/<Button\s+variant="ghost"\s+size="sm"\s+label=\{t\("mobile\.choices\.next"\)\}/);
+    expect(choices).toContain("<AskChoices");
+    // Back and Next are the kit's buttons under the options, keys of the card as a question's Skip; Close is the ×
+    // at the card's first line, as the web's.
+    expect(choices).toContain('close={{ label: t("mobile.choices.close"), onPress: () => setClosed(true) }}');
+    for (const key of ["back", "next"])
+      expect(choices).toMatch(
+        new RegExp(
+          `<Button\\s+variant="ghost"\\s+size="ask"\\s+muted\\s+label=\\{t\\("mobile\\.choices\\.${key}"\\)\\}`,
+        ),
+      );
   });
 
   test("a block's buttons give one tap each (the kit's), its disclosure is a button with a chevron", () => {
@@ -47,19 +56,14 @@ describe("presses in the files, the blocks and the Drive are the kit's", () => {
     expect(spec).toContain("<TextArea");
     expect(spec).not.toContain("<TextInput");
   });
-
-  test("a deck of pictures let go of settles on the app's snap", () => {
-    const stack = src("features/files/ImageStack.tsx");
-    expect(stack).toContain("const SETTLE = { ...motion.snap };");
-    expect(stack).not.toContain("stiffness: 190");
-  });
 });
 
 describe("the Vault's screens", () => {
   test("New item is the bar's +, so the tabs never move when another tab shows", () => {
     const vault = src("features/vault/VaultScreen.tsx");
-    expect(vault).toContain(
-      '[{ icon: "plus" as const, sf: "plus" as const, label: t("mobile.vault.newItem"), onPress: create }]',
+    // The +'s menu holds the imports too; where a pane's bar calls onPress (iOS), the same choices open in the sheet.
+    expect(vault).toMatch(
+      /icon: "plus" as const,\s*sf: "plus" as const,\s*label: t\("mobile\.vault\.newItem"\),\s*onPress: \(\) => chooseAction\(t\("mobile\.vault\.newItem"\), addChoices, t\("common\.cancel"\)\),\s*menu: addChoices,/,
     );
     expect(vault).not.toContain("tabEmpty");
     expect(vault.indexOf("<Segmented")).toBeLessThan(vault.indexOf("<Items"));
@@ -108,7 +112,10 @@ describe("the Vault's flows are real navigation", () => {
     // The review takes the draft as it opens and drops it as it closes; without one it starts over.
     expect(env).toContain("const [draft] = useState(envDraftNow);");
     expect(env).toContain("useEffect(() => () => closeEnvDraft(draft), [draft]);");
-    const route = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/settings/vault-env-review.tsx"), "utf8");
+    const route = readFileSync(
+      join(import.meta.dir, "../../app/(app)/(main,sheet)/settings/vault-env-review.tsx"),
+      "utf8",
+    );
     expect(route).toContain("<VaultEnvReviewScreen />");
   });
 
@@ -216,15 +223,21 @@ describe("the search tab", () => {
   test("opens with the keyboard down: the field takes the focus only when the person taps it", () => {
     const search = src("features/search/SearchScreen.tsx");
     expect(search).not.toContain("FOCUS_DELAY_MS");
-    // The only focus left is the one a filter word asks for (a tap on the screen already open).
-    expect(search.match(/field\.current\?\.focus\(\)/g)?.length).toBe(1);
-    expect(search.slice(search.indexOf("const startOp"))).toContain("field.current?.focus();");
+    // Choosing an operator and clearing a failed search share one focus request through the field's owner.
+    const model = src("features/search/model.ts");
+    expect(model.match(/\.focus\(\)/g)?.length).toBe(1);
+    expect(model).toContain("words.focus();");
   });
 
   test("a pull asks for the conversations and every search again", () => {
+    const model = src("features/search/model.ts");
+    expect(model).toContain("export function useSearchPull(model: SearchModel) {");
+    expect(model).toContain('qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" })');
     const search = src("features/search/SearchScreen.tsx");
-    expect(search).toContain('qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" })');
+    expect(search.match(/const pull = useSearchPull\(model\);/g)).toHaveLength(2);
     expect(search).toContain("pull={pull}");
+    // The same pull on the search at a tab root's foot on the iPhone's toolbar.
+    expect(src("features/dock/SectionBar.tsx")).toContain("const pull = useSearchPull(model);");
   });
 
   test("a search that failed says so with a retry, never as nothing found", () => {

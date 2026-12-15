@@ -29,6 +29,9 @@ export type ReceiptPhase =
   | "outage"
   | "queued"
   | "away"
+  /** Its computer has no internet (`agentsReach`); `reconnecting` while our side reconnects it. */
+  | "offline"
+  | "reconnecting"
   | "plan"
   | "budget"
   /** Long work waiting in the agent's line of work (ADR 0121): nobody is asked anything. */
@@ -84,7 +87,7 @@ export type ReceiptsState = Record<string, MessageReceipt>;
 const phaseOf = (
   status: RunStatus | "done" | "failed" | "waiting_approval" | "waiting_input" | "canceled",
   outage?: boolean,
-  computer?: "queued" | "away" | "line",
+  computer?: "queued" | "away" | "line" | "offline" | "reconnecting",
   passed?: boolean,
   usage?: "plan" | "budget",
 ): ReceiptPhase =>
@@ -119,6 +122,8 @@ const RANK: Record<ReceiptPhase, number> = {
   outage: 2,
   queued: 2,
   away: 2,
+  offline: 2,
+  reconnecting: 2,
   plan: 2,
   budget: 2,
   line: 2,
@@ -476,6 +481,8 @@ export interface ReceiptView {
           | "asking"
           | "outage"
           | "away"
+          | "offline"
+          | "reconnecting"
           | "queued"
           | "plan"
           | "budget"
@@ -510,6 +517,20 @@ export function steerWords(steer: SteerState, receipt: MessageReceipt | undefine
   return steer.state === "waiting" && computer ? "computer" : steer.state;
 }
 
+/**
+ * Whether a failed run's failure is said on the line under the person's message it answers: that message's receipt
+ * follows this run for its agent, and the agent is the only one that failed there (the line names it and says why).
+ * The run's own row then says nothing of it.
+ */
+export function failureSaidUnder(state: ReceiptsState, run: { runId: string; agentId: string }): boolean {
+  for (const receipt of Object.values(state)) {
+    if (receipt.byAgent || receipt.runOf?.[run.agentId] !== run.runId) continue;
+    const status = receiptView(receipt).status;
+    return status?.kind === "failed" && status.agents.length === 1 && status.agents[0] === run.agentId;
+  }
+  return false;
+}
+
 export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
   if (receipt?.picking && !receipt.routed)
     return { seen: [], status: null, done: false, referenced: [], picking: true };
@@ -527,6 +548,8 @@ export function receiptView(receipt: MessageReceipt | undefined): ReceiptView {
     "failed",
     "outage",
     "away",
+    "offline",
+    "reconnecting",
     "queued",
     "plan",
     "budget",

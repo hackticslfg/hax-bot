@@ -131,13 +131,7 @@ export function LookDialog({
   // Whose name the preview paints: someone who holds it, else the viewer.
   const sample = (isEveryone(role) ? undefined : peopleWith(role, people)[0]?.name) ?? me.user.name;
   return (
-    <Dialog
-      open={open}
-      onOpenChange={close}
-      title={t("rolesPage.lookTitle")}
-      closeLabel={t("common.close")}
-      width={440}
-    >
+    <Dialog open={open} onOpenChange={close} title={t("rolesPage.lookTitle")} closeLabel={t("common.close")} size="sm">
       <Locked when={update.isPending}>
         <DialogBody>
           {/* The mark is a word of the name's line, on its capitals' middle; a long name wraps under it. */}
@@ -294,12 +288,8 @@ export function NewRoleDialog({
     ...ROLE_TEMPLATES.map((x) => ({
       value: x.id as string,
       label: t(`rolesPage.templates.${x.id}`),
-      leading:
-        x.id === "blank" ? (
-          <RoleMark color="graphite" icon="audienceEveryone" size={18} />
-        ) : (
-          <RoleMark color={x.color} icon={x.icon} size={18} />
-        ),
+      // The mark the new role will have: Nothing's too, never Everyone's (which read as copying it).
+      leading: <RoleMark color={x.color} icon={x.icon} size={18} />,
     })),
     ...copies.map((r) => ({
       value: `copy:${r.id}`,
@@ -314,7 +304,7 @@ export function NewRoleDialog({
       ? t("rolesPage.full", { max: ROLES_MAX })
       : errorText(t, create.error));
   return (
-    <Dialog open={open} onOpenChange={close} title={t("rolesPage.newTitle")} closeLabel={t("common.close")} width={440}>
+    <Dialog open={open} onOpenChange={close} title={t("rolesPage.newTitle")} closeLabel={t("common.close")} size="sm">
       <Locked when={create.isPending}>
         <DialogBody>
           <Field
@@ -394,7 +384,7 @@ export function DeleteRoleDialog({
       title={t("rolesPage.deleteTitle", { name })}
       description={t("common.joinSentences", { a: t("rolesPage.deleteText"), b: t("common.cantUndo") })}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {(reading || leaving.length > 0) && (
         <DialogBody>

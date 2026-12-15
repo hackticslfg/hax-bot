@@ -136,16 +136,18 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   color: var(--ink2);
 }
 
-/* Numbers: tiles in a row, the cut corner of the app's cards. */
+/* Numbers: tiles in a row, the cut corner of the app's cards. A row that wraps is filled by its tiles, one left alone
+   takes the row's width (the phone app's `stats`), never a hole beside it. */
 .spec-block__stats {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
 }
 .spec-block__stat {
+  flex: 1 1 96px;
   padding: 10px 12px;
   border-radius: 12px 12px 12px 4px;
-  background: color-mix(in srgb, var(--sunken) 45%, var(--raised));
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, var(--raised));
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .spec-block__stat span {
@@ -181,7 +183,7 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   padding: 10px 14px 12px;
   text-align: center;
   border-radius: 14px 14px 14px 4px;
-  background: color-mix(in srgb, var(--sunken) 45%, var(--raised));
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, var(--raised));
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
@@ -242,41 +244,10 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   overflow-x: auto;
 }
 
-.spec-block__more summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  list-style: none;
-  border-radius: 6px;
-}
-.spec-block__more summary::-webkit-details-marker {
-  display: none;
-}
-.spec-block__more summary::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.6px solid;
-  border-bottom: 1.6px solid;
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-}
-.spec-block__more[open] summary::before {
-  transform: rotate(45deg);
-}
-html:not([data-pointer]) .spec-block__more summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
 .spec-block__more-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 8px;
   font-size: 12.5px;
   line-height: 18px;
   color: var(--muted);

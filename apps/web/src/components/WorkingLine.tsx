@@ -1,24 +1,18 @@
 import { elapsedClock } from "@agenteschat/client";
 import {
   type ActivityEntry,
-  activitySentence,
-  activityVerb,
   barAsking,
   barFaces,
   barWords,
-  facesOf,
-  listNames,
   markedPieces,
   markFaced,
   markInk,
-  peopleGroups,
 } from "@agenteschat/client/lib/activity";
-import { Avatar, Icon } from "@agenteschat/ui";
-import { Fragment, type ReactNode, useState } from "react";
+import { Avatar } from "@agenteschat/ui";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, AgentWho } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
-import { WaitMark } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 
 /**
@@ -50,17 +44,11 @@ export function boldNames(text: string): ReactNode[] {
   );
 }
 
-/** The sentence with names in bold (its text content equals `activityText`). */
-export function WorkingWords({ entries }: { entries: ActivityEntry[] }) {
-  const { t } = useTranslation();
-  return <>{boldNames(activitySentence(t, entries, markInk, markFaced))}</>;
-}
-
 /**
- * The card's phrase: one agent on its own is just its name (its row in the conversation says what it does), several
- * the sentence. Who is typing comes after it, in a piece of its own that keeps its width (`barWords`), and who records
- * a voice message last, after their mark and faces. While both are at it, each verb is a group with its own mark and
- * faces, and the second takes a line of its own when one is short of room.
+ * The phrase: one agent on its own is just its name (its row in the conversation says what it does), several the
+ * sentence. People (the line above the composer) come in pieces that keep their width (`barWords`): who types, then who
+ * records a voice message, after their mark. While both are at it, each verb is a group with its own mark, and the
+ * second takes a line of its own when one is short of room. No faces: their words say who.
  */
 export function BarPhrase({ entries }: { entries: ActivityEntry[] }) {
   const { t } = useTranslation();
@@ -84,7 +72,6 @@ export function BarPhrase({ entries }: { entries: ActivityEntry[] }) {
         (recording ? (
           <span className="ac-typing__group">
             <TypingMark />
-            <WorkingStack entries={entries} faces={facesOf(entries, "typing")} />
             {people(typers, typing, voiceSep)}
           </span>
         ) : (
@@ -93,7 +80,6 @@ export function BarPhrase({ entries }: { entries: ActivityEntry[] }) {
       {recording && (
         <span className="ac-typing__group">
           <RecordingMark />
-          <WorkingStack entries={entries} faces={facesOf(entries, "recordingVoice")} />
           {people(recorders, recording)}
         </span>
       )}
@@ -124,9 +110,9 @@ export function RecordingMark() {
 }
 
 /**
- * One agent whose row is out of view: its name and its row's step ("Nina consultando o Email · …"). The step keeps
- * one width (cut with "…"), so its time and the controls after it never move under the pointer as it turns; the
- * whole step stays for screen readers and as the tip.
+ * One agent at work: its name and its step ("Nina consultando o Email · 2 min"). The step is as wide as its words, its
+ * time right after them; short of room it gives way first, cut with "…" (the whole step stays for screen readers and
+ * as the tip). Its controls (the globe, "Ver código") stand at the line's end, so a turning step never moves them.
  */
 export function BarStep({ name, step }: { name: string; step: string }) {
   return (
@@ -137,21 +123,6 @@ export function BarStep({ name, step }: { name: string; step: string }) {
       </span>
     </span>
   );
-}
-
-/**
- * Who is typing or recording beside that agent, after its time: "· Marina digitando · Rui gravando áudio…". The names
- * give way first, never what they do; the time and the stop stay the agent's.
- */
-export function BarAlsoTyping({ entries }: { entries: ActivityEntry[] }) {
-  const { t } = useTranslation();
-  const groups = peopleGroups(entries);
-  return groups.map((g, i) => (
-    <span key={g.kind} className="ac-typing__also">
-      <span className="ac-typing__typers">{boldNames(listNames(t, g.names, markInk))}</span>
-      {` ${activityVerb(t, { kind: g.kind })}${i === groups.length - 1 ? "…" : ""}`}
-    </span>
-  ));
 }
 
 /**
@@ -180,10 +151,9 @@ export function TurnText({ text }: { text: string }) {
 }
 
 /**
- * The stacked mini bodies, a few at most (`barFaces`, or the `faces` given): each on a plate so overlaps stay
- * readable. An agent on its own asking another, or handing it work, shows both, with an arrow (the one asked is
- * thinking). When the one asked waits on the person reading, the pulsing wait mark takes the arrow's place and it
- * looks up; when it waits on someone else, a quiet clock does and it rests. Nothing when there is no face to stack.
+ * The faces of who is on it, a few at most (`barFaces`, or the `faces` given). Agents stand in their tile, as the one
+ * in the row's face column, side by side so each one's aura (an agent at work) shows whole; people stack on a plate so
+ * overlaps stay readable. Nothing when there is no face.
  */
 export function WorkingStack({
   entries,
@@ -194,10 +164,9 @@ export function WorkingStack({
 }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const asking = barAsking(entries);
   if (faces.length === 0) return null;
-  const tok = (key: string, node: ReactNode) => (
-    <span key={key} className="ac-typing__tok">
+  const tok = (key: string, node: ReactNode, agent = true) => (
+    <span key={key} className="ac-typing__tok" data-agent={agent || undefined}>
       {node}
     </span>
   );
@@ -205,40 +174,17 @@ export function WorkingStack({
     <span className="ac-typing__avatars" aria-hidden="true">
       {faces.map((e) => {
         if (e.type === "person")
-          return tok(`p:${e.id}`, <Avatar size="xs" name={e.name} imageUrl={dir.memberById.get(e.id)?.image} />);
-        if (asking && e.consult === asking)
-          return (
-            <Fragment key={`c:${e.id}`}>
-              {tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="xs" name={e.name} state="idle" />)}
-              <span className="ac-typing__to">
-                {asking.yours ? (
-                  <WaitMark />
-                ) : asking.wait ? (
-                  <Icon name="clock" size={14} />
-                ) : (
-                  <Icon name="arrowRight" size={14} />
-                )}
-              </span>
-              {tok(
-                `t:${asking.to}`,
-                <AgentAvatar
-                  agentId={asking.to}
-                  size="xs"
-                  name={asking.toName}
-                  state={asking.yours ? "waiting" : asking.wait ? "idle" : "thinking"}
-                />,
-              )}
-            </Fragment>
-          );
-        return tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="xs" name={e.name} state="writing" />);
+          return tok(`p:${e.id}`, <Avatar size="xs" name={e.name} imageUrl={dir.memberById.get(e.id)?.image} />, false);
+        return tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="sm" name={e.name} state="writing" />);
       })}
     </span>
   );
 }
 
 /**
- * "0:41" next to the question the line tells while its colleague is at it (tabular figures); null when it tells none
- * (`barAsking`), or tells work handed off or a wait (they carry their own time, `barConsultTime`).
+ * "0:41" right after the question the line tells while its colleague is at it, in the look of a hand-off's time
+ * (`ac-typing__elapsed`); null when it tells none (`barAsking`), or tells work handed off or a wait (they carry their
+ * own time, `barConsultTime`).
  */
 export function ConsultClock({ entries, now }: { entries: ActivityEntry[]; now: number }) {
   const { t } = useTranslation();
@@ -246,7 +192,11 @@ export function ConsultClock({ entries, now }: { entries: ActivityEntry[]; now: 
   if (!asking || asking.kind === "note" || asking.wait || asking.yours) return null;
   const time = elapsedClock(now - asking.since);
   return (
-    <span className="ac-typing__clock ac-num" role="timer" aria-label={t("chat.consult.clock", { time })}>
+    <span
+      className="ac-typing__elapsed ac-typing__clock ac-num"
+      role="timer"
+      aria-label={t("chat.consult.clock", { time })}
+    >
       {time}
     </span>
   );

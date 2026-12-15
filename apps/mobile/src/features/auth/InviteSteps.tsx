@@ -1,6 +1,6 @@
 import { ApiError, type AskToJoinResult, keys, useApi, useAuthConfig } from "@agenteschat/client";
 import { formatTimeLeft } from "@agenteschat/client/lib/actions";
-import { errorCode, invitedErrorText } from "@agenteschat/client/lib/errors";
+import { deviceFailure, errorCode, invitedErrorText, networkThrow } from "@agenteschat/client/lib/errors";
 import { INVITATION_MAIL_HEADER, INVITATION_TOKEN_HEADER } from "@agenteschat/client/lib/guards";
 import { humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { CODE_LENGTH, JOIN_NAME_MAX, JOIN_NOTE_MAX, typedCode } from "@agenteschat/client/lib/join-requests";
@@ -14,6 +14,7 @@ import { AccessibilityInfo, Linking, type TextInput, View } from "react-native";
 import { useNow } from "@/features/shared/hooks";
 import { firstName } from "@/features/shared/logic";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { serverUrl } from "@/lib/server";
 import { writeValue } from "@/lib/storage";
 import { useSession } from "@/providers/session";
@@ -24,7 +25,6 @@ import { PasswordField } from "@/ui/auth/PasswordField";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { goBack, router } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
-import { LAST_EMAIL, NameHint, Quiet } from "./AuthFlow";
 import { rememberConfirmationSent } from "./confirmation";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText, refusalOf, refusalText, signUpClosed } from "./human-check";
@@ -32,6 +32,7 @@ import { forgetInvite, rememberInvite } from "./invite";
 import { updateEmailInvite, updateLinkInvite, useInviteStepFlow } from "./invite-flow";
 import { ErrorLine, InviteTerms, LeaveButton, LockedEmail } from "./invite-parts";
 import { type AskStep, askAction, askProgress } from "./invite-steps";
+import { LAST_EMAIL, NameHint, Quiet } from "./sign-in-parts";
 
 /*
  * An invitation's steps after its first screen (`EmailSteps`, `LinkSteps`), each pushed over the one before
@@ -71,7 +72,8 @@ function useRun(setError: (error: string | null) => void) {
       await work();
     } catch (e) {
       if (e instanceof CheckCancelled) return;
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     } finally {
       running.current = false;
@@ -263,12 +265,8 @@ export function InviteForgot() {
     );
 
   return (
-    <AuthScaffold
-      title={t("auth.flow.forgot")}
-      subtitle={t("auth.flow.forgotLead")}
-      agentMode={pending ? "run" : "idle"}
-      overlay={human.view}
-    >
+    // The address is right under the question, on its plate: no line to say "check it".
+    <AuthScaffold title={t("auth.flow.forgot")} agentMode={pending ? "run" : "idle"} overlay={human.view}>
       <LockedEmail email={invited} />
       <ErrorLine error={error} />
       <Button
@@ -282,11 +280,10 @@ export function InviteForgot() {
   );
 }
 
-/** "1 de 3 · Seu e-mail": where an ask's step stands. */
+/** "Passo 1 de 3": where an ask's step stands, as the first run says it (the title names the step). */
 function useAskProgress(step: AskStep) {
   const { t } = useTranslation();
-  const { n, total } = askProgress(step);
-  return t("mobile.invite.ask.stepOf", { n, total, name: t(`mobile.invite.ask.step.${step}`) });
+  return t("invite.ask.stepOf", askProgress(step));
 }
 
 /**
@@ -359,9 +356,12 @@ export function InviteCode() {
   };
 
   return (
+    // The address on a line of its own under the question (in the title, a long one stood alone on its second line), as
+    // the sign-in's code says it.
     <AuthScaffold
-      title={t("invite.ask.codeTitle", { email: typed })}
-      subtitle={t("invite.ask.codeLead")}
+      title={t("auth.flow.emailCode")}
+      subtitle={typed}
+      subtitleStrong
       progress={progress}
       // One sky for the three steps, the lower one the "you" step's fields need.
       sky="low"
@@ -555,7 +555,7 @@ export function InviteYou() {
           {t("mobile.invite.ask.emailConfirmed")}
         </Text>
       </View>
-      <Locked when={asking} keepKeyboard style={{ gap: 8 }}>
+      <Locked when={asking} keepKeyboard style={{ gap: 16 }}>
         <AuthField
           value={name}
           onChangeText={setName}
@@ -609,10 +609,19 @@ export function InviteYou() {
 }
 
 /**
- * Under the code: how long until another may go, then "Resend code" (unless `hidden`). Its own clock, so only this
- * line repaints each second while it counts down, never the step's field.
+ * Under the code: how long until another may go, said with what it waits for ("Send another in 0:42": a bare 1:00 read
+ * as nothing), then "Send another code" in the same words (unless `hidden`). Its own clock, so only this line repaints
+ * each second while it counts down, never the step's field.
  */
-function ResendLine({ resendAt, hidden, onResend }: { resendAt: number; hidden: boolean; onResend: () => void }) {
+export function ResendLine({
+  resendAt,
+  hidden,
+  onResend,
+}: {
+  resendAt: number;
+  hidden: boolean;
+  onResend: () => void;
+}) {
   const { t } = useTranslation();
   const left = Math.max(0, resendAt - Date.now());
   // A repaint every second while it counts down; the time itself is read just above.
@@ -625,8 +634,8 @@ function ResendLine({ resendAt, hidden, onResend }: { resendAt: number; hidden: 
         accessibilityLabel={t("invite.ask.resendIn", { count: Math.ceil(left / 1000) })}
         style={[CENTER, { fontVariant: ["tabular-nums"] }]}
       >
-        {formatTimeLeft(left)}
+        {t("proof.resendIn", { time: formatTimeLeft(left) })}
       </Text>
     );
-  return hidden ? null : <Quiet label={t("invite.ask.resendCode")} onPress={onResend} />;
+  return hidden ? null : <Quiet label={t("auth.flow.resendCode")} onPress={onResend} />;
 }
