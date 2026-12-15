@@ -409,6 +409,8 @@ export const organizationSettings = pgTable("organization_settings", {
   personLimits: jsonb().$type<Record<string, unknown>>().notNull().default({}),
   /** Agents check what the team already did before an outside action (ADR 0064). On unless an admin turns it off. */
   actionCheck: boolean().notNull().default(true),
+  /** The Nifty bot (ADR 0269): mentions in Nifty start runs and replies go back. Off until an admin turns it on. */
+  nifty: boolean().notNull().default(false),
   /**
    * The models "Automático" picks per tier on a provider's key where the workspace chose its own
    * (`{ openrouter: { small, medium, large } }`); a tier left out is the provider's default (ADR 0087).
