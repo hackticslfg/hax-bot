@@ -102,6 +102,7 @@ import {
   createWorkspaceToolSource,
   createWorkToolSource,
   DevinBrain,
+  deliverNiftyReply,
   deliverToApp,
   deviceWaitHooks,
   type EmailArt,
@@ -127,6 +128,7 @@ import {
   type McpConnect,
   messageRouter,
   missionTurnPermissions,
+  NIFTY_REPLY_JOB,
   noteWakeIntent,
   notifyOwnerOnBudget,
   OpencodeBrain,
@@ -988,6 +990,12 @@ export function buildEngine(o: EngineOptions) {
   handlers[INTEGRATION_DELIVERY_JOB] = async (job) => {
     if (!job.orgId) return;
     await deliverToApp(integrationDelivery, job.orgId, String(job.payload.appId), String(job.payload.messageId));
+  };
+  // An agent's answer to a Nifty mention, to the task as the bot (ADR 0269).
+  const niftyDelivery = { db, keyWrappers, fetch: o.http ?? outboundFetch() };
+  handlers[NIFTY_REPLY_JOB] = async (job) => {
+    if (!job.orgId) return;
+    await deliverNiftyReply(niftyDelivery, job.orgId, String(job.payload.installId), String(job.payload.messageId));
   };
   // A failing block of one of the right hand's lanes is left out of its prompt: it shows here.
   reportLodiLaneErrors((lane, error) => {

@@ -40,3 +40,8 @@ export const authorIdOf = (m: {
 export const INTEGRATION_DELIVERY_JOB = "integration_app.deliver";
 /** Tries of one delivery, with the outbox's backoff between them (about a day in all). */
 export const INTEGRATION_DELIVERY_ATTEMPTS = 8;
+
+/** The Nifty bot's job for an agent's message in its channel (ADR 0269), queued by the message's own insert. */
+export const NIFTY_REPLY_JOB = "nifty.reply";
+/** Tries of one reply, with the outbox's backoff between them. */
+export const NIFTY_REPLY_ATTEMPTS = 6;
