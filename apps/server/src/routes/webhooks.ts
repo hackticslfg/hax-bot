@@ -178,7 +178,7 @@ export function registerRoutineHooks(api: OpenAPIHono, deps: AppDeps) {
   });
 }
 
-const Provider = z.enum(["github", "sentry"]);
+const Provider = z.enum(["github", "sentry", "nifty"]);
 
 const Setup = z
   .object({
