@@ -10,12 +10,13 @@ import { connectionToken } from "./git/branches";
 import { appTokenForRepo, boundInstallations, type GitHubAppConfig, type GitHubHttp } from "./git/github-app";
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
+import { handleNiftyEvent, verifyNiftySignature, wakeNiftyAgent } from "./nifty-events";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
 
 const { webhookEndpoints } = schema;
 
-export type WebhookProvider = "github" | "sentry";
-export const WEBHOOK_PROVIDERS: readonly WebhookProvider[] = ["github", "sentry"];
+export type WebhookProvider = "github" | "sentry" | "nifty";
+export const WEBHOOK_PROVIDERS: readonly WebhookProvider[] = ["github", "sentry", "nifty"];
 
 export interface WebhookDeps {
   db: Database;
@@ -398,7 +399,9 @@ export async function handleWebhook(
   const ok =
     provider === "github"
       ? validSignature(secret, rawBody, headers.get("x-hub-signature-256"), "sha256=")
-      : validSignature(secret, rawBody, headers.get("sentry-hook-signature"), "");
+      : provider === "nifty"
+        ? verifyNiftySignature(secret, rawBody, headers.get("x-webhook-signature"))
+        : validSignature(secret, rawBody, headers.get("sentry-hook-signature"), "");
   await deps.db
     .update(webhookEndpoints)
     .set(ok ? { lastDeliveryAt: new Date() } : { lastRefusedAt: new Date() })
@@ -409,6 +412,15 @@ export async function handleWebhook(
     payload = JSON.parse(jsonOf(rawBody, headers)) as Record<string, unknown>;
   } catch {
     throw new ValidationError("The body is not JSON");
+  }
+  // Nifty events wake one agent (the seat that was mentioned), not a routine: decided in ./nifty-events.
+  if (provider === "nifty") {
+    const decision = await handleNiftyEvent(deps, endpoint.orgId, headers, payload);
+    if (decision.action === "wake") {
+      const who = (payload as { triggeredBy?: { email?: string } } | null)?.triggeredBy?.email ?? null;
+      await wakeNiftyAgent(deps, endpoint.orgId, who, decision);
+    }
+    return { fired: decision.action === "wake" ? 1 : 0, event: null };
   }
   const what = webhookEvent(provider, headers, payload);
   if (!what) return { fired: 0, event: null };
