@@ -7837,13 +7837,54 @@
       "action": "Zarchiwizuj agenta {{name}}",
       "action_female": "Zarchiwizuj agentkę {{name}}",
       "button": "Zarchiwizuj",
-      "help": "Znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
+      "help": "Opuszcza zespół. Ty wybierasz, kto przejmie rutyny, zadania i kanały. Rozmowy i pamięć zostają.",
       "title": "Zarchiwizować agenta {{name}}?",
       "title_female": "Zarchiwizować agentkę {{name}}?",
       "text": "{{name}} znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
       "text_female": "{{name}} znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
       "done": "{{name}} został zarchiwizowany.",
-      "done_female": "{{name}} została zarchiwizowana."
+      "done_female": "{{name}} została zarchiwizowana.",
+      "intro": "{{name}} opuszcza zespół. Wybierz, co stanie się z tym, co od niego zależy.",
+      "intro_female": "{{name}} opuszcza zespół. Wybierz, co stanie się z tym, co od niej zależy.",
+      "alone": "{{name}} opuszcza zespół. Nic od niego nie zależy.",
+      "alone_female": "{{name}} opuszcza zespół. Nic od niej nie zależy.",
+      "kept": "Zostaje: pamięć, rozmowy, aplikacje, klucze, komputer i logowanie. Wszystko wróci po przywróceniu z archiwum.",
+      "handTo": "Przekaż agentowi {{name}}",
+      "handTo_female": "Przekaż agentce {{name}}",
+      "takesOver": "{{name}} przejmuje",
+      "keepPaused": "Zostaw wstrzymane",
+      "unassigned": "Zostaw bez przypisania",
+      "nobody": "Nikt",
+      "who": "Kto przejmuje: {{group}}",
+      "routinesKept_one": "{{count}} rutyna pozostała wstrzymana.",
+      "routinesKept_few": "{{count}} rutyny pozostały wstrzymane.",
+      "routinesKept_many": "{{count}} rutyn pozostało wstrzymanych.",
+      "routinesKept_other": "{{count}} rutyny pozostało wstrzymanych.",
+      "groups": {
+        "routines": "Rutyny",
+        "widgets": "Widżety dashboardów",
+        "tasks": "Otwarte zadania",
+        "channels": "Kanały",
+        "approvals": "Czeka na zatwierdzenie"
+      },
+      "widgetsOn_one": "Na dashboardzie {{boards}}",
+      "widgetsOn_few": "Na dashboardach {{boards}}",
+      "widgetsOn_many": "Na dashboardach {{boards}}",
+      "widgetsOn_other": "Na dashboardach {{boards}}",
+      "widgetsAny": "Na dashboardach przestrzeni roboczej",
+      "channelsLeads": "Prowadzi {{channels}}",
+      "channelsAnswers": "Pracuje w {{channels}}",
+      "channelsBoth": "Prowadzi {{leads}} i pracuje w {{answers}}",
+      "approvalsText": "Prośby, o których nikt jeszcze nie zdecydował",
+      "surfacesText_one": "{{accounts}} przestaje odpowiadać",
+      "surfacesText_few": "{{accounts}} przestają odpowiadać",
+      "surfacesText_many": "{{accounts}} przestają odpowiadać",
+      "surfacesText_other": "{{accounts}} przestają odpowiadać",
+      "outcome": {
+        "widgets": "Idą razem z rutynami",
+        "approvals": "Zostaną anulowane",
+        "surfaces": "Zostaje wstrzymany"
+      }
     },
     "delete": {
       "action": "Usuń agenta {{name}}",
@@ -9542,6 +9583,10 @@
     "telegram_messages_read": {
       "label": "Czytanie wiadomości",
       "description": "Lista czatów bota i odczyt tego, co ludzie do niego napisali lub tam, gdzie jest."
+    },
+    "clarity_insights_read": {
+      "label": "Odczyt pulpitu",
+      "description": "Odczyt danych projektu z ostatnich 1–3 dni według przeglądarki, urządzenia, kraju, źródła, kampanii lub strony. Clarity pozwala na 10 odczytów dziennie na projekt."
     },
     "telegram_messages_write": {
       "label": "Wysyłanie wiadomości",
@@ -16127,6 +16172,10 @@
         "1": "Podgląd wizyt, lejków i przychodów",
         "2": "Tworzenie i edycja lejków"
       },
+      "clarity": {
+        "1": "Ruch i zaangażowanie z ostatnich 3 dni",
+        "2": "Wykrywanie gniewnych kliknięć, martwych kliknięć i błędów"
+      },
       "meta_ads": {
         "1": "Podgląd kampanii i wyników",
         "2": "Tworzenie i dostosowywanie kampanii",
@@ -16529,6 +16578,7 @@
       "mixpanel": "Zdarzenia, raporty i lejki.",
       "amplitude": "Wykresy, dashboardy i eksperymenty.",
       "himetrica": "Odwiedzający, lejki, przychody i ruch z wyszukiwarek.",
+      "clarity": "Ruch, zaangażowanie i sygnały frustracji projektu Clarity z ostatnich 3 dni.",
       "meta_ads": "Kampanie reklamowe na Facebooku i Instagramie oraz ich wyniki.",
       "tiktok_ads": "Kampanie, grupy reklam i reklamy w TikToku oraz ich wyniki.",
       "klaviyo": "Kampanie, przepływy, listy i profile.",
@@ -17445,6 +17495,7 @@
       "ignore_usage_limit": "Ignoruj limit użycia",
       "send_feedback": "Wyślij opinię",
       "offer_feedback": "Zaproponuj zgłoszenie problemu",
+      "live_insights": "Odczyt pulpitu Clarity",
       "list_chats": "Lista czatów",
       "read_messages": "Czytaj wiadomości",
       "get_chat": "Pokaż czat",
@@ -17873,6 +17924,10 @@
         "bitbucket": "Token dostępu workspace’u lub repozytorium z prawem zapisu do repozytoriów i pull requestów. Przy własnym tokenie API wpisz swój e-mail Atlassian, dwukropek i token: you@company.com:TOKEN.",
         "git": "Token, który serwer przyjmuje jako hasło git. Jeśli wymaga nazwy użytkownika, wpisz username:token."
       }
+    },
+    "clarity": {
+      "token": "Token API",
+      "steps": "W Clarity otwórz projekt, przejdź do Settings › Data Export i wybierz Generate new API token. Skopiuj token i wklej go tutaj. Każdy token odczytuje jeden projekt. Clarity pozwala na 10 odczytów dziennie na projekt."
     },
     "telegram": {
       "token": "Token bota",
@@ -19031,7 +19086,8 @@
       "undoForbidden": "Cofnąć to może tylko osoba, dla której agent pracował, jego właściciel albo administrator.",
       "undoSkillsAdmins": "Cofnąć lub ponowić zmianę umiejętności agenta może tylko ktoś, kto może go edytować.",
       "ownerBoth": "Właścicielem jest osoba albo rola, nie obie naraz. Wybierz jedno.",
-      "ownerRoleUnknown": "Tej roli nie ma już w tej przestrzeni roboczej. Wybierz innego właściciela."
+      "ownerRoleUnknown": "Tej roli nie ma już w tej przestrzeni roboczej. Wybierz innego właściciela.",
+      "archiveSuccessor": "Wybierz agenta z zespołu, któremu możesz to przekazać."
     },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",
@@ -27659,7 +27715,6 @@
       "place": "Rozmowa głosowa w: {{place}}",
       "dm": "Połączenie głosowe",
       "decline": "Odrzuć",
-      "reply": "Odpisz",
       "answer": "Odbierz"
     },
     "stillHere": {
@@ -27718,6 +27773,9 @@
     "recap": "Podsumowanie",
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
-    "due": "Termin: {{date}}"
+    "due": "Termin: {{date}}",
+    "writing": "Piszę podsumowanie",
+    "failed": "Nie udało się napisać podsumowania",
+    "readTranscript": "Przeczytaj transkrypcję"
   }
 }

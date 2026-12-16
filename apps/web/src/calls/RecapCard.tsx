@@ -1,8 +1,18 @@
 import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
-import { parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "@agenteschat/client/lib/call-card";
+import { parseCallIdentity, recapCanMakeTasks, recapStateOf, transcriptTurns } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
-import { AvatarStack, Button, Card, CardHeader, DetailsDialog, Notice, TabPanel, Tabs } from "@agenteschat/ui";
+import {
+  AvatarStack,
+  Button,
+  Card,
+  CardHeader,
+  DetailsDialog,
+  Notice,
+  PixelSpinner,
+  TabPanel,
+  Tabs,
+} from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
@@ -85,14 +95,17 @@ function RecapDialog({
   card,
   open,
   onOpenChange,
+  first = "recap",
 }: {
   card: CallRecapCard;
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** The tab it opens on: the transcript when the recap couldn't be written. */
+  first?: "recap" | "transcript";
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const [tab, setTab] = useState<"recap" | "transcript">("recap");
+  const [tab, setTab] = useState<"recap" | "transcript">(first);
   const transcript = useCallTranscript(org.id, card.callId, open && tab === "transcript");
   const nameOf = (speaker: string) => {
     const who = parseCallIdentity(speaker);
@@ -149,16 +162,28 @@ function RecapDialog({
 }
 
 /**
- * A call's recap in its conversation (ADR 0297): action items with their owners first, then decisions; Make tasks
- * turns the items into tasks once; Open the recap shows the summary and the transcript.
+ * A call's recap in its conversation (ADR 0297): there the moment the call ends, writing, then action items with their
+ * owners first, then decisions; Make tasks turns the items into tasks once; Open the recap shows the summary and the
+ * transcript. A recap that couldn't be written opens on the transcript. Posted with no sender, its `time` leads its
+ * facts.
  */
-export function RecapCard({ message, card }: { message: Pick<Message, "channelId">; card: CallRecapCard }) {
+export function RecapCard({
+  message,
+  card,
+  time,
+}: {
+  message: Pick<Message, "channelId">;
+  card: CallRecapCard;
+  time?: string;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const make = useMakeRecapTasks(org.id, message.channelId);
   const [open, setOpen] = useState(false);
+  const state = recapStateOf(card);
   const facts = [
+    ...(time ? [time] : []),
     t("callRecap.minutes", { count: minutesOf(card) }),
     t("callRecap.joined", { count: card.participants.length }),
   ].join(" · ");
@@ -170,7 +195,18 @@ export function RecapCard({ message, card }: { message: Pick<Message, "channelId
         subtitle={facts}
         action={card.participants.length > 0 && <RecapFaces card={card} />}
       />
-      <RecapBody card={card} />
+      {state === "writing" ? (
+        <p className="call-recap__state ac-iconline" role="status">
+          <PixelSpinner size={14} />
+          <span>{t("callRecap.writing")}</span>
+        </p>
+      ) : state === "failed" ? (
+        <p className="call-recap__state" role="status">
+          {t("callRecap.failed")}
+        </p>
+      ) : (
+        <RecapBody card={card} />
+      )}
       <div className="ac-acts">
         {card.actionItems.length > 0 && (
           <Button
@@ -183,11 +219,18 @@ export function RecapCard({ message, card }: { message: Pick<Message, "channelId
             {card.state === "tasks_made" ? t("callRecap.tasksMade") : t("callRecap.makeTasks")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-          {t("callRecap.open")}
+        <Button size="sm" variant="ghost" disabled={state === "writing"} onClick={() => setOpen(true)}>
+          {state === "failed" ? t("callRecap.readTranscript") : t("callRecap.open")}
         </Button>
       </div>
-      {open && <RecapDialog card={card} open={open} onOpenChange={setOpen} />}
+      {open && (
+        <RecapDialog
+          card={card}
+          open={open}
+          onOpenChange={setOpen}
+          first={state === "failed" ? "transcript" : "recap"}
+        />
+      )}
     </Card>
   );
 }

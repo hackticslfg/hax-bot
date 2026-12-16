@@ -80,6 +80,10 @@ describe("receipts under an agent's reply", () => {
     const cards = replyCards(reply, 1);
     expect(cards).toMatchObject({ workIndex: 1, routineIndex: 1, requestIndex: 3, cardCount: 4 });
     expect(bubbleAt("solo", cards.requestIndex, cards.cardCount)).toBe("end");
+    const withSummary = replyCards(reply, 1, true);
+    expect(withSummary).toMatchObject({ summaryIndex: 3, requestIndex: 4, cardCount: 5 });
+    expect(bubbleAt("solo", withSummary.summaryIndex, withSummary.cardCount)).toBe("mid");
+    expect(bubbleAt("solo", withSummary.requestIndex, withSummary.cardCount)).toBe("end");
   });
 
   test("the group's age is its first change", () => {

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -21,6 +21,30 @@ const reply = notification({
   actors: [{ type: "agent", id: ADA_ID }],
   source: { channelId: GENERAL_ID, messageId: "m-1" },
   latest: { text: "Não tô contra, mas acho que vale testar antes." },
+});
+
+test("the clock sleeps when empty or open, and a new arrival replaces a leaving notice", async () => {
+  const ticks = spyOn(island, "tick");
+  const tick = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 320)));
+  try {
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
+    await tick();
+    expect(ticks).not.toHaveBeenCalled();
+    await act(async () => island.arrive(reply));
+    await tick();
+    expect(ticks).toHaveBeenCalled();
+    await act(async () => fireEvent.click(document.querySelector(".ni__pill") as HTMLElement));
+    ticks.mockClear();
+    await tick();
+    expect(ticks).not.toHaveBeenCalled();
+    await act(async () => island.clear());
+    expect(document.querySelector(".ni-wrap--leaving")).toBeTruthy();
+    await act(async () => island.arrive({ ...reply, id: "next", latest: { text: "Segunda mensagem" } }));
+    expect(document.querySelector(".ni-wrap--leaving")).toBeNull();
+    expect(document.querySelector(".ni__pill")?.textContent).toContain("Segunda mensagem");
+  } finally {
+    ticks.mockRestore();
+  }
 });
 
 test("the closed island ends in 'Ver', which opens the message where it happened", async () => {

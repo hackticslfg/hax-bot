@@ -94,7 +94,8 @@ async function reportsOf(tx: Executor, run: AgentRun, askerRunId: string) {
 }
 
 /**
- * A hand-off moved the turn out of the main timeline (ADR 0095). Keep its progress and cards in that thread.
+ * A hand-off moved the turn out of the main timeline (ADR 0095; only threads made before its 2026-12-15 addendum,
+ * since a hand-off no longer moves a turn). Keep its progress and cards in that thread.
  * Once the agent answers the returned result, show just the answer back under the person's request as well.
  * When no relay is needed the delegates' own reports are the result. Do this in the transaction that closes the
  * run or claims the reports, so a retry can never send it twice.

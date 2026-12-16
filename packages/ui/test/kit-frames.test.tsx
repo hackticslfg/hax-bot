@@ -348,6 +348,24 @@ describe("BulkBar and useSelection", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Limpar" }));
     expect(cleared).toBe(1);
   });
+
+  test("the last visible toolbar releases the room under the list and toasts", () => {
+    const show = () =>
+      render(
+        <BulkBar label="Conversas" count="1" clear={{ label: "Limpar", onClear: () => {} }}>
+          <Button>Fechar</Button>
+        </BulkBar>,
+      );
+    const reserved = () => document.documentElement.hasAttribute("data-bulkbar");
+    expect(reserved()).toBe(false);
+    const first = show();
+    const next = show();
+    expect(reserved()).toBe(true);
+    first.unmount();
+    expect(reserved()).toBe(true);
+    next.unmount();
+    expect(reserved()).toBe(false);
+  });
 });
 
 describe("the one automatic line, and the approval's one row", () => {

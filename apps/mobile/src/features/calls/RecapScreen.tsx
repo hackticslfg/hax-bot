@@ -1,3 +1,4 @@
+import { recapStateOf } from "@agenteschat/client/lib/call-card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -21,7 +22,8 @@ export function RecapScreen({ callId }: { callId: string }) {
   const { colors } = useTheme();
   const dir = useDirectory();
   const card = recapOpened(callId);
-  const [tab, setTab] = useState<Tab>("recap");
+  // A recap that couldn't be written opens on what was said.
+  const [tab, setTab] = useState<Tab>(card && recapStateOf(card) === "failed" ? "transcript" : "recap");
   const transcript = useTranscript(callId, tab === "transcript");
   if (!card)
     return (

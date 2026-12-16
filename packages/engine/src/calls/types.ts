@@ -45,7 +45,8 @@ export type CallRecapCard = {
   decisions: string[];
   sections: { title: string; text: string; atMs: number | null }[];
   words: number;
-  state: "posted" | "tasks_made";
+  /** writing: posted as the call ended, its job still summing up; failed: the job gave up, the transcript stays. */
+  state: "writing" | "posted" | "tasks_made" | "failed";
 };
 
 export type CallUtteranceView = {

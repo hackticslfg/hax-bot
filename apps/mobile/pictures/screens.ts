@@ -1,3 +1,4 @@
+import { views as ALBUM_VIEWS } from "../../web/stories/chat/album";
 import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, ENG_ID, GENERAL_ID, ORG_ID } from "../../web/test/fake-api";
 import {
   AUDIT_ID,
@@ -5,6 +6,7 @@ import {
   BROWSER_PROFILE_ID,
   CALL_LIVE_ID,
   CALL_RINGING_ID,
+  CALL_STAGE_ID,
   CONSULTATION_ID,
   DESIGN_ID,
   DM_ADA_ID,
@@ -892,6 +894,18 @@ const CALLS: Shot[] = [
     main("chat/[channelId].tsx"),
     `/chat/${ENG_ID}`,
   ),
+  // The album's own screen, as a tap on any of its seven photos opens it (`albumRoute`): every photo at 16:10.
+  inWorld("bubble-album")(
+    "Files",
+    "Album",
+    "A message's seven photos",
+    main("album.tsx"),
+    `/album?files=${Object.keys(ALBUM_VIEWS)
+      .map((id) => `${id}@1~i`)
+      .join(",")}&r=${Object.keys(ALBUM_VIEWS)
+      .map(() => "1.6")
+      .join(",")}&at=0&c=${ENG_ID}&m=album`,
+  ),
   inWorld("bubble-tall-photo")(
     "Chat",
     "Conversation",
@@ -922,6 +936,28 @@ const CALLS: Shot[] = [
   C("Agents", "Agent profile", "In a call", main("agent/[id].tsx"), `/agent/${ADA_ID}`),
   C("Chat", "Chats", "In a call", main("(tabs)/(chats)/index.tsx"), "/"),
   inWorld("calls-free")("Agents", "Agents", "In a call", main("(tabs)/agents/index.tsx"), "/agents"),
+  inWorld("calls-recap-writing")(
+    "Chat",
+    "Conversation",
+    "A call's recap card, writing",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
+  inWorld("calls-recap-failed")(
+    "Chat",
+    "Conversation",
+    "A call's recap card, not written",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
+  inWorld("call-stage")(
+    "Chat",
+    "Call",
+    "In it: agents speaking, thinking and listening",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_STAGE_ID}`,
+    "sheet",
+  ),
 ];
 
 export const SHOTS: Shot[] = [
@@ -1279,9 +1315,25 @@ export const SHOTS: Shot[] = [
   },
   {
     area: "Chat",
+    screen: "Daily summary",
+    state: "One pending question",
+    world: "daily-summary",
+    route: "(app)/(main,sheet)/chat/[channelId].tsx",
+    path: `/chat/${DM_LODI_ID}`,
+  },
+  {
+    area: "Chat",
     screen: "Agent package",
     state: "Awaiting confirmation",
     world: "package-review",
+    route: "(app)/(main,sheet)/chat/[channelId].tsx",
+    path: `/chat/${DM_LODI_ID}`,
+  },
+  {
+    area: "Chat",
+    screen: "Agent package",
+    state: "More agents than visible portraits",
+    world: "package-large",
     route: "(app)/(main,sheet)/chat/[channelId].tsx",
     path: `/chat/${DM_LODI_ID}`,
   },

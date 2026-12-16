@@ -17922,7 +17922,7 @@
     "value": "Archive"
   },
   "agentPage.archive.help": {
-    "value": "Leaves the agent list and the channels, and routines stop. Conversations, memory and history are kept."
+    "value": "Leaves the team. You choose who takes over its routines, tasks and channels. Conversations and memory are kept."
   },
   "agentPage.archive.title": {
     "value": "Archive {{name}}?"
@@ -17932,6 +17932,90 @@
   },
   "agentPage.archive.done": {
     "value": "{{name}} was archived."
+  },
+  "agentPage.archive.intro": {
+    "value": "{{name}} leaves the team. Choose what happens to what depends on it."
+  },
+  "agentPage.archive.alone": {
+    "value": "{{name}} leaves the team. Nothing depends on it."
+  },
+  "agentPage.archive.kept": {
+    "value": "Kept: memory, conversations, apps, keys, its computer and sign-in. Unarchiving brings it all back."
+  },
+  "agentPage.archive.handTo": {
+    "value": "Hand to {{name}}"
+  },
+  "agentPage.archive.takesOver": {
+    "value": "{{name}} takes over"
+  },
+  "agentPage.archive.keepPaused": {
+    "value": "Leave paused"
+  },
+  "agentPage.archive.unassigned": {
+    "value": "Leave unassigned"
+  },
+  "agentPage.archive.nobody": {
+    "value": "Nobody"
+  },
+  "agentPage.archive.who": {
+    "value": "Who takes over: {{group}}"
+  },
+  "agentPage.archive.routinesKept": {
+    "value": {
+      "one": "1 routine stayed paused.",
+      "other": "{{count}} routines stayed paused."
+    }
+  },
+  "agentPage.archive.groups.routines": {
+    "value": "Routines"
+  },
+  "agentPage.archive.groups.widgets": {
+    "value": "Dashboard widgets"
+  },
+  "agentPage.archive.groups.tasks": {
+    "value": "Open tasks"
+  },
+  "agentPage.archive.groups.channels": {
+    "value": "Channels"
+  },
+  "agentPage.archive.groups.approvals": {
+    "value": "Waiting for approval"
+  },
+  "agentPage.archive.widgetsOn": {
+    "value": {
+      "one": "On the {{boards}} board",
+      "other": "On the {{boards}} boards"
+    }
+  },
+  "agentPage.archive.widgetsAny": {
+    "value": "On the workspace's dashboards"
+  },
+  "agentPage.archive.channelsLeads": {
+    "value": "Leads {{channels}}"
+  },
+  "agentPage.archive.channelsAnswers": {
+    "value": "Works in {{channels}}"
+  },
+  "agentPage.archive.channelsBoth": {
+    "value": "Leads {{leads}} and works in {{answers}}"
+  },
+  "agentPage.archive.approvalsText": {
+    "value": "Requests nobody has decided yet"
+  },
+  "agentPage.archive.surfacesText": {
+    "value": {
+      "one": "{{accounts}} stops answering",
+      "other": "{{accounts}} stop answering"
+    }
+  },
+  "agentPage.archive.outcome.widgets": {
+    "value": "Go with the routines"
+  },
+  "agentPage.archive.outcome.approvals": {
+    "value": "Get canceled"
+  },
+  "agentPage.archive.outcome.surfaces": {
+    "value": "Stays paused"
   },
   "agentPage.delete.action": {
     "value": "Delete {{name}}"
@@ -21581,6 +21665,12 @@
   },
   "scopes.telegram_messages_read.description": {
     "value": "List the bot's chats and read what people wrote to it or where it is."
+  },
+  "scopes.clarity_insights_read.label": {
+    "value": "Read the dashboard"
+  },
+  "scopes.clarity_insights_read.description": {
+    "value": "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project."
   },
   "scopes.telegram_messages_write.label": {
     "value": "Send messages"
@@ -36432,6 +36522,12 @@
   "connectors.can.himetrica.2": {
     "value": "Create and edit funnels"
   },
+  "connectors.can.clarity.1": {
+    "value": "See traffic and engagement for the last 3 days"
+  },
+  "connectors.can.clarity.2": {
+    "value": "Spot rage clicks, dead clicks and errors"
+  },
   "connectors.can.meta_ads.1": {
     "value": "See campaigns and results"
   },
@@ -37169,6 +37265,9 @@
   },
   "connectors.descriptions.himetrica": {
     "value": "Visitors, funnels, revenue and search traffic."
+  },
+  "connectors.descriptions.clarity": {
+    "value": "A Clarity project's traffic, engagement and frustration signals for the last 3 days."
   },
   "connectors.descriptions.meta_ads": {
     "value": "Facebook and Instagram ad campaigns and results."
@@ -39894,6 +39993,9 @@
   "toolNames.label.offer_feedback": {
     "value": "Offer to report a problem"
   },
+  "toolNames.label.live_insights": {
+    "value": "Read the Clarity dashboard"
+  },
   "toolNames.label.list_chats": {
     "value": "List chats"
   },
@@ -40847,6 +40949,12 @@
   },
   "connectFlow.git.tokenHelp.git": {
     "value": "The token the server takes as git's password. If it wants a username, type username:token."
+  },
+  "connectFlow.clarity.token": {
+    "value": "API token"
+  },
+  "connectFlow.clarity.steps": {
+    "value": "In Clarity, open your project, then Settings › Data Export, and select Generate new API token. Copy the token and paste it here. Each token reads one project. Clarity allows 10 reads a day per project."
   },
   "connectFlow.telegram.token": {
     "value": "Bot token"
@@ -43508,6 +43616,9 @@
   },
   "errors.agent.ownerRoleUnknown": {
     "value": "That role no longer exists in this workspace. Pick another owner."
+  },
+  "errors.agent.archiveSuccessor": {
+    "value": "Choose an agent of the team you can hand this to."
   },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
@@ -54620,9 +54731,6 @@
   "billing.shareUsed": {
     "value": "{{share}} used"
   },
-  "billing.files": {
-    "value": "Files"
-  },
   "referrals.open": {
     "value": "Affiliates"
   },
@@ -63568,9 +63676,6 @@
   "call.ring.decline": {
     "value": "Decline"
   },
-  "call.ring.reply": {
-    "value": "Reply"
-  },
   "call.ring.answer": {
     "value": "Answer"
   },
@@ -63702,5 +63807,14 @@
   },
   "callRecap.due": {
     "value": "Due {{date}}"
+  },
+  "callRecap.writing": {
+    "value": "Writing the recap"
+  },
+  "callRecap.failed": {
+    "value": "The recap couldn't be written"
+  },
+  "callRecap.readTranscript": {
+    "value": "Read the transcript"
   }
 }

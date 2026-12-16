@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { atRule, declarations, topLevel } from "./built-css";
+import { atRule, builtCss, declarations, topLevel } from "./built-css";
 
 const css = await Bun.file(join(import.meta.dir, "../src/layout.css")).text();
 const tiles = await Bun.file(join(import.meta.dir, "../src/components/artifacts/attachment-tiles.css")).text();
@@ -8,6 +8,28 @@ const last = (sheet: string, selector: string, property: string) =>
   declarations(sheet, selector)
     .filter(([p]) => p === property)
     .at(-1)?.[1];
+
+test("inserting messages does not invalidate time labels across every retained conversation in WebKit", async () => {
+  const sheet = await builtCss();
+  const labels = sheet.match(/[^{}]*\.ac-msg__via-label::?after[^{}]*(?=\{)/g) ?? [];
+  expect(labels.length).toBeGreaterThan(0);
+  // A sibling lookup on the mark followed by a descendant lookup on the label scans unrelated rows on insertion.
+  for (const selector of labels) expect(selector).not.toMatch(/:has\(\s*\+/);
+});
+
+test("the package fan counts cards without watching every descendant for a third child", async () => {
+  // The package styles load with chat. Even a page with no fan paid for this scan when a message arrived.
+  const sheet = await builtCss("src/components/agent-package.css");
+  expect(sheet).toContain(".agent-package__card");
+  expect(sheet).not.toMatch(/:has\(\s*:nth-child\(/);
+});
+
+test("changing link icons in chat does not invalidate the issue assignee stack in WebKit", async () => {
+  // Even a direct-child image check invalidated unrelated conversations with the board closed.
+  const sheet = await builtCss("src/pages/issues.css");
+  expect(sheet).toContain(".issue-faces");
+  expect(sheet).not.toMatch(/\.issue-faces[^{}]*:has\(\s*>?\s*img\b/);
+});
 
 test("the activity bar's room opens and closes in a glide (by its cap, from 0), still with reduced motion", () => {
   // Room while something waits on the reader, someone types (`data-typing`) or comes back here (a return,
@@ -81,7 +103,7 @@ test("two tiles to a row on a small phone: a document's cover is drawn smaller, 
 test("the newest rows are never skipped: a message I send is its own height when the glide down reads the end", () => {
   // A row that just came in would start skipped, at the 56px placeholder: the glide would stop short of its real
   // height, and the list jump up the rest once it ends.
-  const newest = ".channel__messages > .ac-msg:nth-last-of-type(-n + 3)";
+  const newest = ".channel__messages > [data-newest]";
   expect(last(topLevel(css), newest, "content-visibility")).toBe("visible");
   expect(last(topLevel(css), ".channel__messages .ac-msg", "content-visibility")).toBe("auto");
 });

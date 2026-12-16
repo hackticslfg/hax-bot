@@ -4,7 +4,8 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { fireEvent, render, within } from "@testing-library/react";
-import { Avatar, CallControls, CallTile } from "../src";
+import { Avatar, CallControls, CallTile, CallTileSky } from "../src";
+import { RIPPLE_FACE_V, ripplesField, ripplesMotes } from "../src/sky/ripples";
 
 const words = {
   mute: "Mute",
@@ -141,5 +142,45 @@ describe("CallTile", () => {
     expect(tile.hasAttribute("data-speaking")).toBe(true);
     expect(tile.querySelector(".ac-call-tile__face")).toBeNull();
     expect(tile.textContent).toContain("Ada will join in a moment");
+  });
+});
+
+describe("CallTileSky", () => {
+  // A ring born at t = 0 stands at half its reach (0.475 of the height) at t = 0.45 while speaking (0.9 s a ring).
+  const onRing = (mode: Parameters<typeof ripplesField>[3], level = 0) =>
+    ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, mode, level, 16 / 9);
+
+  test("speaking sends rings out from behind the face, brighter as the voice is louder", () => {
+    expect(onRing("speaking")).toBeGreaterThan(onRing("quiet") + 0.1);
+    expect(onRing("speaking", 1)).toBeGreaterThan(onRing("speaking", 0.2) + 0.3);
+    // Between two rings the field is the quiet one.
+    expect(ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "speaking", 1, 16 / 9)).toBeCloseTo(
+      ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "quiet", 1, 16 / 9),
+      2,
+    );
+  });
+
+  test("thinking and joining draw no rings; the field is lightest behind the face", () => {
+    for (const t of [0, 1.3, 2.9]) {
+      expect(ripplesField(0.3, 0.8, t, "thinking", 1, 1)).toBe(ripplesField(0.3, 0.8, t, "quiet", 1, 1));
+    }
+    expect(ripplesField(0.5, RIPPLE_FACE_V, 0, "quiet", 0, 1)).toBeGreaterThan(ripplesField(0, 0, 0, "quiet", 0, 1));
+  });
+
+  test("three motes circle the face, apart from each other and off its middle", () => {
+    const motes = ripplesMotes(0, 120, 68);
+    expect(motes).toHaveLength(3);
+    expect(new Set(motes.map((m) => m.join())).size).toBe(3);
+    for (const [x, y] of motes) expect(Math.hypot(x - 60, y - 68 * RIPPLE_FACE_V)).toBeGreaterThan(68 * 0.25);
+    expect(ripplesMotes(1, 120, 68)).not.toEqual(motes);
+  });
+
+  test("one canvas behind the tile, its mode from the tile's state", () => {
+    const { container } = render(
+      <CallTile name="Ada" face={<Avatar name="Ada" size="fill" />} backdrop={<CallTileSky state="joining" />} />,
+    );
+    const sky = container.querySelector(".ac-call-tile__backdrop > .ac-call-sky");
+    expect(sky?.getAttribute("data-mode")).toBe("quiet");
+    expect(sky?.querySelectorAll("canvas.ac-sky")).toHaveLength(1);
   });
 });

@@ -127,7 +127,10 @@ describe("Issues (board and list)", () => {
     // height and the page scrolls down to it (over-pages.css), with nothing for its columns to run over.
     let el: Element | null = document.querySelector(".issues-boardframe.page-split");
     expect(el).toBeTruthy();
-    for (; el && !el.matches(".shell__main"); el = el.parentElement) expect(el.nextElementSibling).toBeNull();
+    for (; el && !el.matches(".shell__main"); el = el.parentElement) {
+      expect(el.nextElementSibling).toBeNull();
+      expect(el.parentElement?.hasAttribute("data-has-split")).toBe(true);
+    }
   });
 
   test("a click opens the details dialog (kept in the URL); Escape closes it", async () => {

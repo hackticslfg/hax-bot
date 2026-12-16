@@ -53,7 +53,7 @@ import type { CallView } from "./types";
 const CAPTION_FACE = 20;
 
 /**
- * A call, over everything (ADR 0297): it rings here (Answer, Message, Decline), it is on and this phone may join it, this
+ * A call, over everything (ADR 0297): it rings here (Decline, Answer), it is on and this phone may join it, this
  * phone is in it (the stage), or it ended. Pulled down, the call goes on and the line over the tabs brings it back.
  */
 export function CallScreen({ callId }: { callId: string }) {
@@ -122,12 +122,6 @@ function Ring({ call, meId }: { call: CallView; meId: string }) {
           danger
           disabled={busy}
           onPress={() => void decline()}
-        />
-        <RoundControl
-          icon="message"
-          label={t("mobile.phoneCall.reply")}
-          disabled={busy}
-          onPress={() => router.push(`/chat/${call.channelId}?end=1`)}
         />
         <RoundControl
           icon="call"

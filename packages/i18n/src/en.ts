@@ -8228,10 +8228,53 @@ export const en = {
     archive: {
       action: "Archive {{name}}",
       button: "Archive",
-      help: "Leaves the agent list and the channels, and routines stop. Conversations, memory and history are kept.",
+      help: "Leaves the team. You choose who takes over its routines, tasks and channels. Conversations and memory are kept.",
       title: "Archive {{name}}?",
       text: "{{name}} leaves the agent list and the channels, and routines stop. Conversations, memory and history are kept.",
       done: "{{name}} was archived.",
+      /** The archive dialog (what depends on the agent): above the groups. */
+      intro: "{{name}} leaves the team. Choose what happens to what depends on it.",
+      /** The same dialog when nothing depends on the agent. */
+      alone: "{{name}} leaves the team. Nothing depends on it.",
+      /** Its last line: what archiving keeps. */
+      kept: "Kept: memory, conversations, apps, keys, its computer and sign-in. Unarchiving brings it all back.",
+      /** A group's choice: another agent takes its routines or tasks. */
+      handTo: "Hand to {{name}}",
+      /** The channels' choice: another agent leads them and answers without a mention. */
+      takesOver: "{{name}} takes over",
+      keepPaused: "Leave paused",
+      unassigned: "Leave unassigned",
+      nobody: "Nobody",
+      /** A group's select, for screen readers: `group` is its title. */
+      who: "Who takes over: {{group}}",
+      /** After the toast's "was archived": routines the chosen agent can't run. */
+      routinesKept_one: "1 routine stayed paused.",
+      routinesKept_other: "{{count}} routines stayed paused.",
+      groups: {
+        routines: "Routines",
+        widgets: "Dashboard widgets",
+        tasks: "Open tasks",
+        channels: "Channels",
+        approvals: "Waiting for approval",
+      },
+      /** `boards`: dashboard names, already joined. */
+      widgetsOn_one: "On the {{boards}} board",
+      widgetsOn_other: "On the {{boards}} boards",
+      widgetsAny: "On the workspace's dashboards",
+      /** `channels`, `leads`, `answers`: channel names with their #, already joined. */
+      channelsLeads: "Leads {{channels}}",
+      channelsAnswers: "Works in {{channels}}",
+      channelsBoth: "Leads {{leads}} and works in {{answers}}",
+      approvalsText: "Requests nobody has decided yet",
+      /** `accounts`: a Telegram bot or WhatsApp number, already joined. */
+      surfacesText_one: "{{accounts}} stops answering",
+      surfacesText_other: "{{accounts}} stop answering",
+      /** What happens to a group nobody chooses for, on its right. */
+      outcome: {
+        widgets: "Go with the routines",
+        approvals: "Get canceled",
+        surfaces: "Stays paused",
+      },
     },
     delete: {
       action: "Delete {{name}}",
@@ -9899,6 +9942,11 @@ export const en = {
     telegram_messages_read: {
       label: "Read messages",
       description: "List the bot's chats and read what people wrote to it or where it is.",
+    },
+    clarity_insights_read: {
+      label: "Read the dashboard",
+      description:
+        "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project.",
     },
     telegram_messages_write: {
       label: "Send messages",
@@ -16128,6 +16176,10 @@ export const en = {
       mixpanel: { "1": "Query events, reports and funnels" },
       amplitude: { "1": "See charts and dashboards", "2": "Create charts" },
       himetrica: { "1": "See visits, funnels and revenue", "2": "Create and edit funnels" },
+      clarity: {
+        "1": "See traffic and engagement for the last 3 days",
+        "2": "Spot rage clicks, dead clicks and errors",
+      },
       meta_ads: {
         "1": "See campaigns and results",
         "2": "Create and adjust campaigns",
@@ -16403,6 +16455,7 @@ export const en = {
       mixpanel: "Events, reports and funnels.",
       amplitude: "Charts, dashboards and experiments.",
       himetrica: "Visitors, funnels, revenue and search traffic.",
+      clarity: "A Clarity project's traffic, engagement and frustration signals for the last 3 days.",
       meta_ads: "Facebook and Instagram ad campaigns and results.",
       tiktok_ads: "TikTok ad campaigns, ad groups, ads and their results.",
       klaviyo: "Campaigns, flows, lists and profiles.",
@@ -17350,6 +17403,7 @@ export const en = {
       ignore_usage_limit: "Ignore the usage limit",
       send_feedback: "Send feedback",
       offer_feedback: "Offer to report a problem",
+      live_insights: "Read the Clarity dashboard",
       list_chats: "List chats",
       read_messages: "Read messages",
       get_chat: "See chat",
@@ -17779,6 +17833,11 @@ export const en = {
           "A workspace or repository access token with repository write and pull request write. With your own API token, type your Atlassian email, a colon and the token: you@company.com:TOKEN.",
         git: "The token the server takes as git's password. If it wants a username, type username:token.",
       },
+    },
+    clarity: {
+      token: "API token",
+      steps:
+        "In Clarity, open your project, then Settings › Data Export, and select Generate new API token. Copy the token and paste it here. Each token reads one project. Clarity allows 10 reads a day per project.",
     },
     telegram: {
       token: "Bot token",
@@ -18956,6 +19015,7 @@ export const en = {
       ownerBoth: "The owner is a person or a role, not both. Pick one.",
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "That role no longer exists in this workspace. Pick another owner.",
+      archiveSuccessor: "Choose an agent of the team you can hand this to.",
     },
     account: {
       notRestorable: "This account can't be restored anymore.",
@@ -28121,7 +28181,6 @@ export const en = {
       /** Under "{{name}} is calling", in a DM. */
       dm: "Voice call",
       decline: "Decline",
-      reply: "Reply",
       answer: "Answer",
     },
     stillHere: {
@@ -28181,6 +28240,9 @@ export const en = {
     transcript: "Transcript",
     noTranscript: "This call has no transcript.",
     due: "Due {{date}}",
+    writing: "Writing the recap",
+    failed: "The recap couldn't be written",
+    readTranscript: "Read the transcript",
   },
 };
 

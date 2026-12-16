@@ -140,6 +140,11 @@ p {
   gap: var(--form-gap) var(--space-3);
 }
 
+/* Keep the page in place when the sidebar floats over its rail. The title bar spans the same rail. */
+:root {
+  --sidebar-rail-width: 68px;
+  --sidebar-tool-width: 64px;
+}
 /* Workspace shell */
 .shell {
   position: relative;
@@ -239,6 +244,7 @@ p {
   flex-direction: column;
   border-bottom: 1px solid var(--line);
   background: var(--surface-raised);
+  --stack-ring: var(--surface-raised);
 }
 /* The notices on top of the work area (`MorphRoom`): their room glides, never shrinks. */
 .shell__notices {
@@ -287,7 +293,6 @@ p {
 }
 .outage__crew {
   display: inline-flex;
-  gap: 2px;
 }
 .outage__acts {
   flex: none;
@@ -501,10 +506,13 @@ p {
    panels, the wiki's and the calendar's) shows its thumb only while the pointer is on it or the keyboard moves through
    it. The scrollbar is still drawn, clear, so nothing moves when it shows. Through the token: Chrome repaints a
    scrollbar when its element's style changes, never for a `:hover` that only its pseudo-elements read. A list of
-   columns, not every box: a rule on every box would restyle a long chat's whole subtree on each hover. */
+   columns, not every box: a rule on every box would restyle a long chat's whole subtree on each hover.
+   In a chat only the messages scroll. Changing an inherited token on the whole page whenever the composer
+   gains focus restyled the entire history on every switch. */
 :is(
   .sidebar__scroll,
-  .shell__main,
+  .shell__main:not(.shell__main--chat),
+  .channel__messages,
   .shell__main .page-split > *,
   .issues-col > .issues-col__cards,
   .side-col__scroll,
@@ -5713,7 +5721,7 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
  */
 @media (prefers-reduced-motion: no-preference) {
   .shell__main:not(.thread-panel__chat, [data-continues]) {
-    will-change: transform;
+    contain: layout;
   }
 }
 /* "Carregando mensagens anteriores…": floats over the top, takes no space (no jump). */
@@ -5796,8 +5804,11 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
  * it was laid out once (`data-sized`, set by the list's ResizeObserver): skipped from then on, it keeps the height it
  * remembers. Such a browser draws a skipped row only once it reaches the screen: one never drawn would come in at the
  * 56px placeholder and grow as it crosses the list's top edge, pushing what the person reads down by hundreds of pixels
- * on every long message scrolled into view from above.
+ * on every long message scrolled into view from above. On a short history (the latest page and up to one more),
+ * keep the rows drawn. In WebKit, skipping and restoring them as the viewport moves costs more than scrolling the
+ * measured page. Long histories still skip distant rows.
  */
+.channel__messages[data-manual-anchor="page"] .ac-msg,
 .channel__messages[data-manual-anchor] .ac-msg:not([data-sized]) {
   content-visibility: visible;
 }
@@ -5828,7 +5839,7 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
 .channel__messages .ac-msg:is(:hover, :focus-within, .ac-msg--streaming),
 .channel__messages .ac-msg:has(.ac-msg__actions[data-open="true"], [aria-expanded="true"]),
 .channel__messages > .dm-intro,
-.channel__messages > .ac-msg:nth-last-of-type(-n + 3) {
+.channel__messages > [data-newest] {
   content-visibility: visible;
   overflow-anchor: auto;
 }
@@ -7268,9 +7279,9 @@ html:not([data-pointer]) .run-continue:focus-visible {
 
 /* ── Calendário: pages/calendar.css ── */
 .sidebar[data-rail="true"] {
-  flex: 0 0 68px;
-  width: 68px;
-  min-width: 68px;
+  flex: 0 0 var(--sidebar-rail-width);
+  width: var(--sidebar-rail-width);
+  min-width: var(--sidebar-rail-width);
   align-items: center;
   gap: 14px;
   padding: 14px 10px;
@@ -7287,8 +7298,8 @@ html:not([data-pointer]) .run-continue:focus-visible {
   z-index: var(--z-floating);
   box-shadow: var(--e3);
 }
-.shell:has(> .sidebar[data-float="true"]) {
-  padding-left: 68px;
+.sidebar[data-float="true"] ~ .shell__work {
+  margin-left: var(--sidebar-rail-width);
 }
 .sidebar[data-rail="true"] .sidebar__org-text,
 .sidebar[data-rail="true"] .sidebar__org-button > .ac-icon,
@@ -11447,6 +11458,25 @@ html:not([data-pointer]) .agp-subnav__item:focus-visible {
   list-style: none;
   color: var(--ink2);
 }
+/* Archiving an agent: what depends on it, a group a row, then what stays. */
+.agp-archive {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.agp-archive__count {
+  font-weight: 400;
+  color: var(--muted);
+}
+.agp-archive__outcome {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+.agp-archive__kept {
+  margin: 0;
+  color: var(--ink2);
+}
 /* The save bar and its list of changes */
 .agp-savebar {
   position: sticky;
@@ -11584,9 +11614,6 @@ html:not([data-pointer]) .agp-changes__jump:focus-visible {
 .msg-react__agents > .ac-avatar {
   width: 16px;
   height: 16px;
-}
-.msg-react__agents > * + * {
-  margin-left: -4px;
 }
 
 /* After my 👎 on an agent's reply: a private "redo or explain?" under it */
@@ -12046,8 +12073,6 @@ html[data-menu-overlay] .shell {
 }
 .sidebar__menu-crew {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
   margin-left: var(--space-2);
 }
 
@@ -12486,8 +12511,18 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
+/* Keep the focus selector separate on deeper descendants. In WebKit a nested :focus-within
+   there can invalidate the whole workspace every time the composer gets focus. */
 .sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
+  .sidebar__row[data-acts]:hover
+  > .sidebar__item
+  > :is(.sidebar__item-meta, .sidebar__unread),
+.sidebar:not([data-rail="true"])
+  .sidebar__row[data-acts]:focus-within
+  > .sidebar__item
+  > :is(.sidebar__item-meta, .sidebar__unread),
+.sidebar:not([data-rail="true"])
+  .sidebar__row[data-acts]:has([data-state="open"])
   > .sidebar__item
   > :is(.sidebar__item-meta, .sidebar__unread) {
   visibility: hidden;
@@ -14782,7 +14817,7 @@ html:not([data-pointer]) .store-back:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 64px;
+  width: var(--sidebar-tool-width);
   padding: var(--space-4) 0;
   border-right: 1px solid var(--line);
   overflow-y: auto;
@@ -14926,9 +14961,9 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 }
 /* Collapsed (or a tablet at rest): the column alone. */
 .sidebar[data-layout="column"][data-rail="true"] {
-  flex: 0 0 64px;
-  width: 64px;
-  min-width: 64px;
+  flex: 0 0 var(--sidebar-tool-width);
+  width: var(--sidebar-tool-width);
+  min-width: var(--sidebar-tool-width);
   padding: 0;
   gap: 0;
 }
@@ -14993,8 +15028,8 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 .sidebar[data-layout="column"][data-rail="true"] .sidebar__col {
   border-right: 0;
 }
-.shell:has(> .sidebar[data-layout="column"][data-float="true"]) {
-  padding-left: 64px;
+.sidebar[data-layout="column"][data-float="true"] ~ .shell__work {
+  margin-left: var(--sidebar-tool-width);
 }
 /* "Convite enviado" after an invited address: the tag is a word and stays whole, the address gives way and ends in an
    ellipsis (the row's title has it whole). */
@@ -15046,10 +15081,9 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   > .sidebar__item:is(.sidebar__item--line, .sidebar__item--lines) {
   padding-right: 8px;
 }
-.sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
-  > .sidebar__item
-  .sidebar__unread {
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:hover > .sidebar__item .sidebar__unread,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:focus-within > .sidebar__item .sidebar__unread,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:has([data-state="open"]) > .sidebar__item .sidebar__unread {
   visibility: hidden;
 }
 /*
@@ -15061,7 +15095,10 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   .sidebar__time {
     visibility: hidden;
   }
-  :is(.sidebar__item:is(:hover, :focus-visible), .sidebar__row:is(:hover, :focus-within)) .sidebar__time {
+  .sidebar__item:hover .sidebar__time,
+  .sidebar__item:focus-visible .sidebar__time,
+  .sidebar__row:hover .sidebar__time,
+  .sidebar__row:focus-within .sidebar__time {
     visibility: visible;
   }
 }
@@ -15070,8 +15107,10 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 .sidebar:not([data-rail="true"]) .sidebar__row:has(> .sidebar__item--lines) > .sidebar__row-acts {
   top: calc(100% - 16px);
 }
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:hover > .sidebar__item--lines .sidebar__lines-sub,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:focus-within > .sidebar__item--lines .sidebar__lines-sub,
 .sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
+  .sidebar__row[data-acts]:has([data-state="open"])
   > .sidebar__item--lines
   .sidebar__lines-sub {
   padding-right: calc(var(--acts-room, 32px) - 8px);

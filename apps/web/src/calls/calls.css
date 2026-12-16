@@ -37,10 +37,6 @@
   aspect-ratio: 16 / 9;
 }
 
-.call-tile-slot__sky {
-  height: 100%;
-}
-
 .call-captions {
   display: flex;
   flex-direction: column;
@@ -79,6 +75,8 @@
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   box-shadow: var(--e2);
+  /* The faces' rings are cut out of this floating card, not the page under it. */
+  --stack-ring: var(--surface-raised);
 }
 
 .call-notice p {
@@ -93,11 +91,6 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.call-strip__faces {
-  display: inline-flex;
-  gap: var(--space-2);
 }
 
 .call-strip__acts,
@@ -235,9 +228,9 @@
 }
 
 /*
- * Decline on the left and Answer on the right share the row, Reply (an icon) between them: one row at 320 too, and on a
- * phone too, where a dialog's foot would stack its buttons (a phone's own call screen keeps the two sides). Its own
- * row, at a dialog foot's insets.
+ * Decline on the left and Answer on the right share the row, halves of it: one row at 320 too, and on a phone too, where
+ * a dialog's foot would stack its buttons (a phone's own call screen keeps the two sides). Its own row, at a dialog
+ * foot's insets.
  */
 .call-ring__acts {
   display: flex;
@@ -246,8 +239,7 @@
   padding: var(--dialog-part-end) var(--dialog-pad) var(--dialog-pad);
 }
 
-.call-ring__acts > :first-child,
-.call-ring__acts > :last-child {
+.call-ring__acts > * {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -275,11 +267,6 @@
 }
 
 .voice-roster__face,
-.call-face {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
 .voice-roster__row[data-joining] {
   color: var(--muted);
 }
@@ -299,6 +286,12 @@
   gap: var(--space-3);
   max-width: var(--msg-card-w);
   margin-top: var(--space-2);
+}
+
+/* "Writing the recap" and "couldn't be written": one quiet line where the items will be. */
+.call-recap__state {
+  margin: 0;
+  color: var(--muted);
 }
 
 .call-recap__sec {
@@ -323,14 +316,17 @@
   list-style: none;
 }
 
+/* The task's number and its due date: quiet facts beside the item's words, in the facts' size. */
 .call-recap__num {
   margin-inline-end: var(--space-1);
   color: var(--muted);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .call-recap__due {
   margin-inline-start: var(--space-2);
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -366,10 +362,9 @@
 }
 
 /* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
-   the search field over them. */
+   the search field over them. Their padding alone keeps them apart: one plate shows at a time. */
 .call-invite {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin-inline: calc(-1 * var(--space-3));
 }

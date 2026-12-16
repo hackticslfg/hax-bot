@@ -1250,6 +1250,35 @@ export const BRAKES_DEFAULTS: AgentBrakes = {
   otherProjects: false,
 };
 
+/** What depends on an agent, for its archive dialog: each group counted, a few names, and who may take over. */
+export interface ArchiveImpact {
+  routines: { count: number; names: string[] };
+  widgets: { count: number; boards: string[] };
+  tasks: { count: number; items: { number: number; title: string }[] };
+  channels: { count: number; leads: string[]; answers: string[] };
+  approvals: { count: number };
+  /** Telegram and WhatsApp: `plugin` its id, `account` the bot or number people know. */
+  surfaces: { plugin: string; account: string | null }[];
+  /** The agents I may hand these to, the suggested one first. */
+  successors: string[];
+  suggested: string | null;
+}
+
+/** Who takes over each group as an agent is archived; null leaves it paused or unassigned. */
+export interface ArchiveChoices {
+  routines?: string | null;
+  tasks?: string | null;
+  channels?: string | null;
+}
+
+/** What an archive handed over; `routinesKept`: routines the new agent couldn't run, left paused. */
+export interface ArchiveHandover {
+  routines: number;
+  routinesKept: number;
+  tasks: number;
+  channels: number;
+}
+
 /** An agent no longer in the team (archived or deleted): what its messages and reports still show. */
 export interface FormerAgent {
   id: string;

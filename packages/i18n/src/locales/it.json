@@ -7561,13 +7561,50 @@
       "action": "Archivia {{name}}",
       "action_female": "Archivia {{name}}",
       "button": "Archivia",
-      "help": "Esce dall'elenco degli agenti e dai canali, e le routine si fermano. Conversazioni, memoria e cronologia restano.",
+      "help": "Lascia il team. Scegli tu chi si occupa di routine, attività e canali. Conversazioni e memoria restano.",
       "title": "Archiviare {{name}}?",
       "title_female": "Archiviare {{name}}?",
       "text": "{{name}} esce dall'elenco degli agenti e dai canali, e le routine si fermano. Conversazioni, memoria e cronologia restano.",
       "text_female": "{{name}} esce dall'elenco degli agenti e dai canali, e le routine si fermano. Conversazioni, memoria e cronologia restano.",
       "done": "{{name}} è stato archiviato.",
-      "done_female": "{{name}} è stata archiviata."
+      "done_female": "{{name}} è stata archiviata.",
+      "intro": "{{name}} lascia il team. Scegli cosa fare con ciò che dipende da lui.",
+      "intro_female": "{{name}} lascia il team. Scegli cosa fare con ciò che dipende da lei.",
+      "alone": "{{name}} lascia il team. Niente dipende da lui.",
+      "alone_female": "{{name}} lascia il team. Niente dipende da lei.",
+      "kept": "Restano: memoria, conversazioni, app, chiavi, il computer e l'accesso. Torna tutto se lo togli dall'archivio.",
+      "handTo": "Passa a {{name}}",
+      "takesOver": "Se ne occupa {{name}}",
+      "keepPaused": "Lascia in pausa",
+      "unassigned": "Lascia senza assegnatario",
+      "nobody": "Nessuno",
+      "who": "Chi se ne occupa: {{group}}",
+      "routinesKept_one": "{{count}} routine è rimasta in pausa.",
+      "routinesKept_many": "{{count}} routine sono rimaste in pausa.",
+      "routinesKept_other": "{{count}} routine sono rimaste in pausa.",
+      "groups": {
+        "routines": "Routine",
+        "widgets": "Widget delle dashboard",
+        "tasks": "Attività aperte",
+        "channels": "Canali",
+        "approvals": "In attesa di approvazione"
+      },
+      "widgetsOn_one": "Nella dashboard {{boards}}",
+      "widgetsOn_many": "Nelle dashboard {{boards}}",
+      "widgetsOn_other": "Nelle dashboard {{boards}}",
+      "widgetsAny": "Nelle dashboard dello spazio di lavoro",
+      "channelsLeads": "Guida {{channels}}",
+      "channelsAnswers": "Lavora in {{channels}}",
+      "channelsBoth": "Guida {{leads}} e lavora in {{answers}}",
+      "approvalsText": "Richieste su cui nessuno ha ancora deciso",
+      "surfacesText_one": "{{accounts}} smette di rispondere",
+      "surfacesText_many": "{{accounts}} smettono di rispondere",
+      "surfacesText_other": "{{accounts}} smettono di rispondere",
+      "outcome": {
+        "widgets": "Seguono le routine",
+        "approvals": "Vengono annullate",
+        "surfaces": "Resta in pausa"
+      }
     },
     "delete": {
       "action": "Elimina {{name}}",
@@ -9245,6 +9282,10 @@
     "telegram_messages_read": {
       "label": "Leggere i messaggi",
       "description": "Elencare le chat del bot e leggere cosa gli hanno scritto o dove si trova."
+    },
+    "clarity_insights_read": {
+      "label": "Leggere la dashboard",
+      "description": "Leggere i dati del progetto degli ultimi 1-3 giorni, per browser, dispositivo, paese, sorgente, campagna o pagina. Clarity consente 10 letture al giorno per progetto."
     },
     "telegram_messages_write": {
       "label": "Inviare messaggi",
@@ -15589,6 +15630,10 @@
         "1": "Vedere visite, funnel e ricavi",
         "2": "Creare e modificare funnel"
       },
+      "clarity": {
+        "1": "Vedere traffico e coinvolgimento degli ultimi 3 giorni",
+        "2": "Trovare clic di rabbia, clic a vuoto ed errori"
+      },
       "meta_ads": {
         "1": "Vedere campagne e risultati",
         "2": "Creare e regolare campagne",
@@ -15987,6 +16032,7 @@
       "mixpanel": "Eventi, report e funnel.",
       "amplitude": "Grafici, dashboard ed esperimenti.",
       "himetrica": "Visitatori, funnel, ricavi e traffico dai motori di ricerca.",
+      "clarity": "Traffico, coinvolgimento e segnali di frustrazione di un progetto Clarity negli ultimi 3 giorni.",
       "meta_ads": "Campagne pubblicitarie e risultati su Facebook e Instagram.",
       "tiktok_ads": "Campagne, gruppi di annunci e annunci su TikTok, con i risultati.",
       "klaviyo": "Campagne, flussi, liste e profili.",
@@ -16903,6 +16949,7 @@
       "ignore_usage_limit": "Ignora il limite di utilizzo",
       "send_feedback": "Invia feedback",
       "offer_feedback": "Offri di segnalare un problema",
+      "live_insights": "Leggere la dashboard di Clarity",
       "list_chats": "Elencare le chat",
       "read_messages": "Leggere i messaggi",
       "get_chat": "Vedere la chat",
@@ -17307,6 +17354,10 @@
         "bitbucket": "Un token di accesso del workspace o del repository, con scrittura su repository e pull request. Con il tuo token API, scrivi la tua email Atlassian, due punti e il token: you@company.com:TOKEN.",
         "git": "Il token che il server accetta come password di git. Se chiede un nome utente, scrivi username:token."
       }
+    },
+    "clarity": {
+      "token": "Token API",
+      "steps": "In Clarity apri il progetto, poi Settings › Data Export, e scegli Generate new API token. Copia il token e incollalo qui. Ogni token legge un progetto. Clarity consente 10 letture al giorno per progetto."
     },
     "telegram": {
       "token": "Token del bot",
@@ -18446,7 +18497,8 @@
       "undoForbidden": "Solo la persona per cui l'agente ha lavorato, il suo responsabile o un admin può annullarlo.",
       "undoSkillsAdmins": "Solo chi può modificare l'agente può annullare o ripetere una modifica alle sue skill.",
       "ownerBoth": "Il proprietario è una persona o un ruolo, non entrambi. Scegline uno.",
-      "ownerRoleUnknown": "Questo ruolo non esiste più in questo workspace. Scegli un altro proprietario."
+      "ownerRoleUnknown": "Questo ruolo non esiste più in questo workspace. Scegli un altro proprietario.",
+      "archiveSuccessor": "Scegli un agente del team a cui puoi passarlo."
     },
     "account": {
       "notRestorable": "Questo account non si può più ripristinare.",
@@ -26960,7 +27012,6 @@
       "place": "Chiamata vocale in {{place}}",
       "dm": "Chiamata vocale",
       "decline": "Rifiuta",
-      "reply": "Rispondi",
       "answer": "Accetta"
     },
     "stillHere": {
@@ -27017,6 +27068,9 @@
     "recap": "Riepilogo",
     "transcript": "Trascrizione",
     "noTranscript": "Questa chiamata non ha trascrizione.",
-    "due": "Scadenza {{date}}"
+    "due": "Scadenza {{date}}",
+    "writing": "Sto scrivendo il riepilogo",
+    "failed": "Non è stato possibile scrivere il riepilogo",
+    "readTranscript": "Leggi la trascrizione"
   }
 }

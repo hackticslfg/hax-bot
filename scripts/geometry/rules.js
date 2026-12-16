@@ -2257,14 +2257,17 @@
      * A picture taller than 1.25 lines leading two lines or more (an `.ac-faceline`, a face, a tile, a logo): the first
      * line's capitals start at its top within 1px. A pill on that line (or ending the row on it, `.ac-captail`) doesn't
      * rise: it never starts above the picture's top, and the name centres on it instead (measured in a MediaRow
-     * `--beside`, whose face box holds the picture).
+     * `--beside`, whose face box holds the picture, as a `--button` row's does).
      */
     captop(out) {
       for (const row of document.body.querySelectorAll("*")) {
         if (!seen(row) || row.closest("svg") || !isRow(style(row))) continue;
         const nodes = flowNodes(row);
         const wordsBeside = row.matches(".ac-mediarow--beside");
-        const pic = wordsBeside && nodes[0]?.nodeType === 1 ? nodes[0].firstElementChild : nodes[0];
+        // A MediaRow whose words stand beside its face (`--beside`) or a row that is one action (`--button`, whose name
+        // and role wrap beside the face): its face box holds the picture.
+        const faceBox = wordsBeside || row.matches(".ac-mediarow--button");
+        const pic = faceBox && nodes[0]?.nodeType === 1 ? nodes[0].firstElementChild : nodes[0];
         // A check's or a radio's look, in a row that is itself the button, leads as that control does: no picture.
         if (pic?.nodeType !== 1 || pic.matches(`${CONTROL},a,.ac-check,.ac-radio`)) continue;
         const tile =
@@ -3039,6 +3042,23 @@
         for (let t = walker.nextNode(); t; t = walker.nextNode())
           for (const r of textRange(t).getClientRects()) if (r.width > 0.5) tops.add(Math.round(r.top / 4));
         if (tops.size > 1) out.push({ rule: "nowrapmeta", node: el, el: sig(el), text });
+      }
+    },
+    /**
+     * A title and its count (`.ac-titlecount`: "Tarefas abertas 3"): one line at any width, the count whole beside the
+     * title. The title gives way first (an ellipsis); a count under its title, or cut, reads as a stray number.
+     */
+    titlecount(out) {
+      for (const el of document.querySelectorAll(".ac-titlecount")) {
+        if (!seen(el)) continue;
+        const kids = [...el.children].filter(seen);
+        const count = kids.at(-1);
+        if (kids.length < 2 || !count) continue;
+        const box = el.getBoundingClientRect();
+        const c = count.getBoundingClientRect();
+        const top = Math.min(...[...kids[0].getClientRects()].map((r) => r.top));
+        const cut = c.right > box.right + 0.5 || count.scrollWidth > count.clientWidth + 0.5;
+        if (Math.abs(c.top - top) > 2 || cut) out.push({ rule: "titlecount", node: el, el: sig(el), text: words(el) });
       }
     },
     /**

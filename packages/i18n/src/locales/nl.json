@@ -7305,13 +7305,47 @@
       "action": "{{name}} archiveren",
       "action_female": "{{name}} archiveren",
       "button": "Archiveren",
-      "help": "Verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
+      "help": "Verlaat het team. Jij kiest wie de routines, taken en kanalen overneemt. Gesprekken en geheugen blijven bewaard.",
       "title": "{{name}} archiveren?",
       "title_female": "{{name}} archiveren?",
       "text": "{{name}} verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
       "text_female": "{{name}} verdwijnt uit de lijst met agents en uit de kanalen, en routines stoppen. Gesprekken, geheugen en geschiedenis blijven bewaard.",
       "done": "{{name}} is gearchiveerd.",
-      "done_female": "{{name}} is gearchiveerd."
+      "done_female": "{{name}} is gearchiveerd.",
+      "intro": "{{name}} verlaat het team. Kies wat er gebeurt met wat van hem afhangt.",
+      "intro_female": "{{name}} verlaat het team. Kies wat er gebeurt met wat van haar afhangt.",
+      "alone": "{{name}} verlaat het team. Niets hangt van hem af.",
+      "alone_female": "{{name}} verlaat het team. Niets hangt van haar af.",
+      "kept": "Blijft bewaard: geheugen, gesprekken, apps, sleutels, de computer en de aanmelding. Alles komt terug als je het uit het archief haalt.",
+      "handTo": "Overdragen aan {{name}}",
+      "takesOver": "{{name}} neemt het over",
+      "keepPaused": "Gepauzeerd laten",
+      "unassigned": "Niet toewijzen",
+      "nobody": "Niemand",
+      "who": "Wie neemt het over: {{group}}",
+      "routinesKept_one": "{{count}} routine blijft gepauzeerd.",
+      "routinesKept_other": "{{count}} routines blijven gepauzeerd.",
+      "groups": {
+        "routines": "Routines",
+        "widgets": "Dashboardwidgets",
+        "tasks": "Open taken",
+        "channels": "Kanalen",
+        "approvals": "Wacht op goedkeuring"
+      },
+      "widgetsOn_one": "Op het dashboard {{boards}}",
+      "widgetsOn_other": "Op de dashboards {{boards}}",
+      "widgetsAny": "Op de dashboards van de werkruimte",
+      "channelsLeads": "Leidt {{channels}}",
+      "channelsAnswers": "Werkt in {{channels}}",
+      "channelsBoth": "Leidt {{leads}} en werkt in {{answers}}",
+      "approvalsText": "Verzoeken waar nog niemand over besliste",
+      "surfacesText_one": "{{accounts}} antwoordt niet meer",
+      "surfacesText_other": "{{accounts}} antwoorden niet meer",
+      "outcome": {
+        "widgets": "Gaan mee met de routines",
+        "approvals": "Worden geannuleerd",
+        "surfaces": "Blijft gepauzeerd"
+      }
     },
     "delete": {
       "action": "{{name}} verwijderen",
@@ -8953,6 +8987,10 @@
     "telegram_messages_read": {
       "label": "Berichten lezen",
       "description": "De chats van de bot tonen en lezen wat mensen hem schreven of waar hij zit."
+    },
+    "clarity_insights_read": {
+      "label": "Dashboard lezen",
+      "description": "De cijfers van het project van de afgelopen 1 tot 3 dagen lezen, per browser, apparaat, land, bron, campagne of pagina. Clarity staat 10 keer lezen per dag per project toe."
     },
     "telegram_messages_write": {
       "label": "Berichten sturen",
@@ -15092,6 +15130,10 @@
         "1": "Bezoeken, funnels en omzet bekijken",
         "2": "Funnels maken en bewerken"
       },
+      "clarity": {
+        "1": "Verkeer en betrokkenheid van de afgelopen 3 dagen zien",
+        "2": "Woedeklikken, dode klikken en fouten vinden"
+      },
       "meta_ads": {
         "1": "Campagnes en resultaten bekijken",
         "2": "Campagnes maken en bijsturen",
@@ -15486,6 +15528,7 @@
       "mixpanel": "Events, rapporten en funnels.",
       "amplitude": "Grafieken, dashboards en experimenten.",
       "himetrica": "Bezoekers, funnels, omzet en zoekverkeer.",
+      "clarity": "Verkeer, betrokkenheid en frustratiesignalen van een Clarity-project over de afgelopen 3 dagen.",
       "meta_ads": "Advertentiecampagnes en resultaten op Facebook en Instagram.",
       "tiktok_ads": "TikTok-advertentiecampagnes, advertentiegroepen, advertenties en hun resultaten.",
       "klaviyo": "Campagnes, flows, lijsten en profielen.",
@@ -16402,6 +16445,7 @@
       "ignore_usage_limit": "Gebruikslimiet negeren",
       "send_feedback": "Feedback sturen",
       "offer_feedback": "Aanbieden om een probleem te melden",
+      "live_insights": "Clarity-dashboard lezen",
       "list_chats": "Chats tonen",
       "read_messages": "Berichten lezen",
       "get_chat": "Chat bekijken",
@@ -16786,6 +16830,10 @@
         "bitbucket": "Een toegangstoken van de workspace of de repository, met schrijfrechten voor repository's en pull requests. Met je eigen API-token typ je je Atlassian-e-mailadres, een dubbele punt en het token: you@company.com:TOKEN.",
         "git": "Het token dat de server als git-wachtwoord accepteert. Als hij een gebruikersnaam wil, typ je username:token."
       }
+    },
+    "clarity": {
+      "token": "API-token",
+      "steps": "Open in Clarity je project, ga naar Settings › Data Export en kies Generate new API token. Kopieer het token en plak het hier. Elk token leest één project. Clarity staat 10 keer lezen per dag per project toe."
     },
     "telegram": {
       "token": "Bottoken",
@@ -17906,7 +17954,8 @@
       "undoForbidden": "Alleen de persoon voor wie de agent werkte, zijn eigenaar of een beheerder kan dit ongedaan maken.",
       "undoSkillsAdmins": "Alleen wie de agent mag bewerken, kan een wijziging in de skills ongedaan maken of opnieuw doen.",
       "ownerBoth": "De eigenaar is een persoon of een rol, niet allebei. Kies er één.",
-      "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar."
+      "ownerRoleUnknown": "Die rol bestaat niet meer in deze werkruimte. Kies een andere eigenaar.",
+      "archiveSuccessor": "Kies een agent uit het team aan wie je dit kunt overdragen."
     },
     "account": {
       "notRestorable": "Dit account kan niet meer hersteld worden.",
@@ -26293,7 +26342,6 @@
       "place": "Spraakgesprek in {{place}}",
       "dm": "Spraakoproep",
       "decline": "Weigeren",
-      "reply": "Antwoorden",
       "answer": "Opnemen"
     },
     "stillHere": {
@@ -26348,6 +26396,9 @@
     "recap": "Samenvatting",
     "transcript": "Transcript",
     "noTranscript": "Dit gesprek heeft geen transcript.",
-    "due": "Deadline {{date}}"
+    "due": "Deadline {{date}}",
+    "writing": "Samenvatting wordt geschreven",
+    "failed": "De samenvatting kon niet worden geschreven",
+    "readTranscript": "Transcript lezen"
   }
 }

@@ -1,12 +1,13 @@
 import type { Message } from "@agenteschat/client";
+import { recapStateOf } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
-import { Button, MESSAGE_CARD_X, Text, useTheme, useToast } from "@/ui";
-import { ACT_LINE } from "@/ui/ActLine";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Button, FacePile, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
+import { AskButtons } from "../chat/asks";
 import { Face } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { callMinutes, callRecapOf, mayMakeTasks } from "./logic";
@@ -17,7 +18,8 @@ import type { CallRecapCard } from "./types";
 const ITEMS_ON_CARD = 3;
 /**
  * An action item: its words (its task and due date under them, muted), and whose it is at the end of its first line,
- * never on a line of its own under the words (the web's `.ac-itemrow`). On the card and on the full recap.
+ * never on a line of its own under the words (the web's `.ac-itemrow`). On the card and on the full recap. On the card,
+ * as narrow as a phone, the owner is a face alone, centred on that first line, its name said to VoiceOver.
  */
 export function ActionItemRow({
   card,
@@ -30,6 +32,9 @@ export function ActionItemRow({
 }) {
   const { t } = useTranslation();
   const dir = useDirectory();
+  const { fontScale } = useWindowDimensions();
+  const variant = big ? "body" : "subhead";
+  const owner = ownerName(t, dir.nameOf, card, item);
   const facts = [
     item.taskNumber !== null ? t("mobile.phoneCall.recap.task", { number: item.taskNumber }) : null,
     item.due ? t("mobile.phoneCall.recap.due", { date: item.due }) : null,
@@ -39,18 +44,24 @@ export function ActionItemRow({
   return (
     <View style={styles.item}>
       <View style={styles.itemText}>
-        <Text variant={big ? "body" : "subhead"}>{item.text}</Text>
+        <Text variant={variant}>{item.text}</Text>
         {facts ? (
           <Text variant="footnote" tone="muted">
             {facts}
           </Text>
         ) : null}
       </View>
-      <View style={styles.by}>
+      <View
+        style={[styles.by, { height: textLineOf(variant, fontScale).height }]}
+        accessible={!big && Boolean(item.owner)}
+        accessibilityLabel={owner}
+      >
         {item.owner ? <Face who={{ type: item.owner.kind, id: item.owner.id }} size={18} live={false} /> : null}
-        <Text variant="footnote" tone="muted" style={styles.byName}>
-          {ownerName(t, dir.nameOf, card, item)}
-        </Text>
+        {big || !item.owner ? (
+          <Text variant="footnote" tone="muted" style={styles.byName}>
+            {owner}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -59,7 +70,7 @@ export function ActionItemRow({
 /** Faces the card's head shows before "+N". */
 const FACES_ON_CARD = 5;
 
-/** Who was in the call, each face over the one before it, cut out of it by a ring of `ground` (what is under them). */
+/** Who was in the call, as a face pile on `ground` (what is under them). */
 export function RecapFaces({
   card,
   ground,
@@ -72,24 +83,12 @@ export function RecapFaces({
   max?: number;
 }) {
   const shown = card.participants.slice(0, max);
-  const more = card.participants.length - shown.length;
-  if (shown.length === 0) return null;
   return (
-    <View style={styles.faces} accessible={false}>
-      {shown.map((p, i) => (
-        <View
-          key={`${p.kind}:${p.id}`}
-          style={i > 0 ? [styles.over, { borderColor: ground, borderRadius: size / 3 }] : null}
-        >
-          <Face who={{ type: p.kind, id: p.id }} size={size} live={false} />
-        </View>
+    <FacePile size={size} ground={ground} more={card.participants.length - shown.length}>
+      {shown.map((p) => (
+        <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={size} live={false} />
       ))}
-      {more > 0 ? (
-        <Text variant="footnote" tone="muted">
-          {` +${more}`}
-        </Text>
-      ) : null}
-    </View>
+    </FacePile>
   );
 }
 
@@ -110,10 +109,12 @@ export function ownerName(
 }
 
 /**
- * A call's recap in its conversation (ADR 0297, Lodi's message): action items with who they are for first, the call's
- * length and who was in it, "Make tasks" once for everyone, and the whole recap with its transcript a tap away.
+ * A call's recap in its conversation (ADR 0297), posted with no sender (`isSystemLine`): there the moment the call
+ * ends, writing, then its title wrapping whole, when, the call's length and who was in it, their faces under that line,
+ * action items with who they are for, "Make tasks" once for everyone and the whole recap with its transcript a tap away,
+ * side by side. A recap that couldn't be written opens on the transcript.
  */
-export function RecapCard({ message }: { message: Message }) {
+export function RecapCard({ message, time }: { message: Message; time?: string }) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
@@ -122,6 +123,7 @@ export function RecapCard({ message }: { message: Message }) {
   // "Make tasks" answers with the card as it is now (its task numbers): shown at once, before the message's update.
   const card = (make.data ? callRecapOf({ callRecap: make.data }) : null) ?? posted;
   if (!card) return null;
+  const state = recapStateOf(card);
   const items = card.actionItems.slice(0, ITEMS_ON_CARD);
   const rest = card.actionItems.length - items.length;
   const open = () => {
@@ -130,21 +132,30 @@ export function RecapCard({ message }: { message: Message }) {
   };
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.line }]}>
-      {/* The faces end the title's line while both fit (the web's card head), else go under it. */}
-      <View style={[ACT_LINE.row, styles.headLine]}>
-        <View style={[ACT_LINE.text, styles.head]}>
-          <Text variant="cardTitle" numberOfLines={2}>
-            {card.title || t("mobile.phoneCall.recap.title")}
-          </Text>
-          <Text variant="footnote" tone="muted">
-            {t("mobile.phoneCall.recap.meta", {
-              count: callMinutes(card.durationMs),
-              people: card.participants.length,
-            })}
-          </Text>
-        </View>
+      <View style={styles.head}>
+        <Text variant="cardTitle">{card.title || t("mobile.phoneCall.recap.title")}</Text>
+        <Text variant="footnote" tone="muted">
+          {[
+            time,
+            t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: card.participants.length }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
         <RecapFaces card={card} ground={colors.raised} />
       </View>
+      {state === "writing" ? (
+        <View style={styles.state} accessibilityRole="progressbar" accessibilityLiveRegion="polite">
+          <PixelOrbit color="sky" size={14} />
+          <Text variant="subhead" tone="muted">
+            {t("mobile.phoneCall.recap.writing")}
+          </Text>
+        </View>
+      ) : state === "failed" ? (
+        <Text variant="subhead" tone="muted" accessibilityLiveRegion="polite">
+          {t("mobile.phoneCall.recap.failed")}
+        </Text>
+      ) : null}
       {items.length > 0 ? (
         <View style={styles.items}>
           <Text variant="label" tone="muted">
@@ -161,45 +172,51 @@ export function RecapCard({ message }: { message: Message }) {
         </View>
       ) : null}
       {mayMakeTasks(card) ? (
-        <Button
-          variant="primary"
-          wide
-          label={t("mobile.phoneCall.recap.makeTasks")}
-          loading={make.isPending}
-          onPress={() =>
-            make.mutate(undefined, {
-              onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
-            })
+        <AskButtons
+          primary={
+            <Button
+              variant="primary"
+              size="card"
+              wide
+              label={t("mobile.phoneCall.recap.makeTasks")}
+              loading={make.isPending}
+              onPress={() =>
+                make.mutate(undefined, {
+                  onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+                })
+              }
+            />
+          }
+          secondary={
+            <Button variant="secondary" size="card" wide label={t("mobile.phoneCall.recap.open")} onPress={open} />
           }
         />
-      ) : null}
-      <Button
-        variant={mayMakeTasks(card) ? "text" : "secondary"}
-        wide
-        label={t("mobile.phoneCall.recap.open")}
-        onPress={open}
-      />
+      ) : (
+        <Button
+          variant="secondary"
+          size="card"
+          wide
+          label={state === "failed" ? t("mobile.phoneCall.recap.readTranscript") : t("mobile.phoneCall.recap.open")}
+          disabled={state === "writing"}
+          onPress={open}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    marginTop: SPACE[2],
-    marginRight: MESSAGE_CARD_X,
     borderRadius: SPACE[3],
     borderWidth: StyleSheet.hairlineWidth,
     padding: SPACE[4],
     gap: SPACE[3],
   },
-  headLine: { alignItems: "center", gap: SPACE[2] },
   head: { gap: SPACE[1] },
-  faces: { flexDirection: "row", alignItems: "center" },
-  // Each face over the one before it, cut out of it by a ring of the card under them.
-  over: { marginLeft: -4, borderWidth: 1.5 },
   items: { gap: SPACE[2] },
+  state: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   item: { flexDirection: "row", gap: SPACE[3], alignItems: "flex-start" },
   itemText: { flex: 1, minWidth: 0, gap: SPACE[1] },
-  by: { flexDirection: "row", alignItems: "center", gap: SPACE[1], maxWidth: "45%", minHeight: 20 },
+  by: { flexDirection: "row", alignItems: "center", gap: SPACE[1], maxWidth: "45%" },
   byName: { flexShrink: 1 },
 });

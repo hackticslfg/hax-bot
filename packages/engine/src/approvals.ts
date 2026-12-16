@@ -987,6 +987,34 @@ export async function cancelMailboxApprovals(tx: Executor, orgId: string, userId
   return rows;
 }
 
+/** Why an archived agent's requests were canceled: what its card, its run and the agent's lessons read. */
+export const AGENT_ARCHIVED_REASON = "The agent was archived";
+
+/**
+ * `agentId` was archived: what it asked that may still run (waiting for a person, or approved and not run) never runs,
+ * and a run waiting on one hears it. In the archive's transaction; then `publishApproval` each row returned.
+ */
+export async function cancelAgentApprovals(tx: Executor, orgId: string, agentId: string, actorId: string) {
+  const rows = await tx
+    .update(approvals)
+    .set({ status: "canceled", decidedByUserId: actorId, decidedAt: new Date(), reason: AGENT_ARCHIVED_REASON })
+    .where(
+      and(
+        eq(approvals.orgId, orgId),
+        eq(approvals.agentId, agentId),
+        isNull(approvals.executedAt),
+        inArray(approvals.status, ["pending", "approved"]),
+      ),
+    )
+    .returning();
+  for (const row of rows) {
+    await enqueueResume(tx, row);
+    await settleAheadRoutine(tx, row);
+    await auditDecision(tx, row, actorId);
+  }
+  return rows;
+}
+
 /** Params that name what an action is about (a message, a recipient, a pull request), besides any `…_id`/`…Id`. */
 const TARGET_KEYS = new Set([
   "to",

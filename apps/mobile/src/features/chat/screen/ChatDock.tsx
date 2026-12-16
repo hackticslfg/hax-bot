@@ -293,11 +293,7 @@ export function ChatDock({
           />
         ) : null}
         {member && waitingFirst ? (
-          <WaitingHereBar
-            count={waitingHere.length}
-            agentId={waitingFirst.asker?.type === "agent" ? waitingFirst.asker.id : null}
-            onSee={seeWaiting}
-          />
+          <WaitingHereBar count={waitingHere.length} item={waitingFirst} onSee={seeWaiting} />
         ) : null}
         {member && !awayAsk && !waitingFirst && !showList ? (
           // As wide as the field under it, its columns the field's.

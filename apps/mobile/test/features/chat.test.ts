@@ -6,6 +6,7 @@ import { runAround, runPosition } from "@agenteschat/client/lib/chat";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
+import { isEventLine } from "@agenteschat/client/lib/notices";
 import {
   latestSecret,
   secretClosedBy,
@@ -1074,6 +1075,26 @@ describe("asking an agent to implement an issue", () => {
     expect(standsAlone(line)).toBe(true);
     expect(issueTakenOf({ issueTaken: { issueId: "x" } })).toBeNull();
     expect(issueWorkOf(message({ id: "plain" }).meta)).toBeNull();
+  });
+
+  test("a line the workspace posts itself (a call's recap, the voice time used up) stands alone, with no sender", () => {
+    const recap = message({
+      id: "recap",
+      author: { type: "agent", id: "lodi" },
+      body: "Call recap: Standup",
+      meta: { bodyCode: "call_recap", bodyParams: { name: "Standup" }, callRecap: { v: 1 } },
+    });
+    const capped = message({
+      id: "capped",
+      author: { type: "agent", id: "lodi" },
+      body: "Voice time for this month is used up.",
+      meta: { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } },
+    });
+    // An automatic line to the list (`isEventLine`: `EventLine` draws it), never a message under a face and a name.
+    for (const m of [recap, capped]) {
+      expect(standsAlone(m)).toBe(true);
+      expect(isEventLine(m.meta)).toBe(true);
+    }
   });
 });
 

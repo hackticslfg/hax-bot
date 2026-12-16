@@ -1,7 +1,13 @@
 import type { AppNotification } from "@agenteschat/client";
 import { useApprovals, useChannels, useNotificationAction, useNotificationReply } from "@agenteschat/client";
 import { approvalTitle } from "@agenteschat/client/lib/approval-words";
-import { type IslandItem, islandChannel, islandLead, noticeLine } from "@agenteschat/client/lib/island";
+import {
+  type IslandItem,
+  type IslandSnapshot,
+  islandChannel,
+  islandLead,
+  noticeLine,
+} from "@agenteschat/client/lib/island";
 import { mediaWord } from "@agenteschat/client/lib/media";
 import {
   opensConnectAi,
@@ -45,6 +51,7 @@ import { useOrg } from "@/components/org-context";
 import { RequestChoices } from "@/components/RequestCard";
 import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePageVisible } from "@/hooks/useWindowActive";
 import { isVisibleInActivity } from "@/lib/activity-dom";
 import { island } from "@/lib/island";
 import { softBreaks } from "@/lib/soft-breaks";
@@ -68,49 +75,48 @@ const LEAVE_MS = 180;
  * notices downwards, with the answer right there. "Ver" opens the source directly without expanding the island.
  */
 export function NoticeIsland() {
+  const snap = useSyncExternalStore(island.subscribe, island.get, island.get);
+  // Keep the last list for its exit. The empty island needs no queries, route updates or clock.
+  const [last, setLast] = useState(snap.items);
+  const leaving = !snap.items.length && last.length > 0;
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => setLast([]), LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  if (snap.items.length && last !== snap.items) setLast(snap.items);
+  if (!last.length) return null;
+  return <ShownIsland items={last} snap={snap} />;
+}
+
+function ShownIsland({ items, snap }: { items: IslandItem[]; snap: IslandSnapshot }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const opener = useOpenNotice();
   const channels = useChannels(org.id);
   const channelName = useCallback((id: string) => channels.data?.find((c) => c.id === id)?.name ?? "", [channels.data]);
-  const snap = useSyncExternalStore(island.subscribe, island.get, island.get);
   const [open, setOpen] = useState(false);
   const summaryId = useId();
   const root = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // The same island folds away when the last notice leaves.
-  const [leaving, setLeaving] = useState<IslandItem[] | null>(null);
-  const last = useRef<IslandItem[]>([]);
   useEffect(() => {
-    if (snap.items.length) {
-      last.current = snap.items;
-      setLeaving(null);
-      return;
+    if (!snap.items.length) {
+      setOpen(false);
+      clearTimeout(hover.current);
+      island.pause("hover", false);
     }
-    setOpen(false);
-    // It may leave under the pointer without a leave event.
-    clearTimeout(hover.current);
-    island.pause("hover", false);
-    if (!last.current.length) return;
-    setLeaving(last.current);
-    last.current = [];
-    const timer = setTimeout(() => setLeaving(null), LEAVE_MS);
-    return () => clearTimeout(timer);
-  }, [snap.items]);
+  }, [snap.items.length]);
 
-  const items = snap.items.length ? snap.items : (leaving ?? []);
   const { lead, small, others } = islandLead(items);
   // A new notice comes from the top edge. A reminder that stays must leave the conversation controls free.
   // Headers with tabs always keep those controls.
   const href = useRouterState({ select: (s) => s.location.href });
-  const showing = Boolean(lead);
   const [headBottom, setHeadBottom] = useState<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page brings other headers to measure
   useLayoutEffect(() => {
-    if (!showing) return;
     const heads = () =>
       [...document.querySelectorAll<HTMLElement>(".channel__header")].filter((el) => isVisibleInActivity(el));
     const measure = () => {
@@ -128,25 +134,24 @@ export function NoticeIsland() {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [showing, href, small]);
+  }, [href, small]);
 
-  // Time runs while nobody looks: stopped open, typing, with the pointer on it or the tab hidden.
+  // A small waiting notice has no more time to count down. Hover and typing pause the store itself.
+  const visible = usePageVisible();
+  const countdown = visible && !open && snap.items.some((item) => !item.small);
   useEffect(() => {
-    const timer = setInterval(() => {
-      // Tab can rest on either button. A focused button can unmount without a blur event.
-      if (!root.current?.contains(document.activeElement)) island.tick(TICK_MS);
-    }, TICK_MS);
-    const hidden = () => island.pause("hidden", document.visibilityState !== "visible");
-    hidden();
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      clearInterval(timer);
+    if (!countdown) return;
+    const timer = setInterval(() => island.tick(TICK_MS), TICK_MS);
+    return () => clearInterval(timer);
+  }, [countdown]);
+  useEffect(
+    () => () => {
       clearTimeout(hover.current);
-      document.removeEventListener("visibilitychange", hidden);
-      island.pause("hidden", false);
       island.pause("hover", false);
-    };
-  }, []);
+    },
+    [],
+  );
+
   useEffect(() => {
     island.pause("open", open);
     return () => island.pause("open", false);

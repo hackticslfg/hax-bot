@@ -582,7 +582,7 @@ describe("the task manager page", () => {
     expect(await menuItems(rowOf("Backups"))).not.toContain("Abrir na conversa");
     const row = rowOf("Corrigir o link de cancelar");
     // One button, its words on hover and, with the task's, for screen readers.
-    const acts = [...row.querySelectorAll(".tm-cell--act button")];
+    const acts = [...row.querySelectorAll(":scope > .tm-cell--act button")];
     expect(acts.map((b) => [b.getAttribute("title"), b.getAttribute("aria-label")])).toEqual([
       ["Mais ações", "Mais ações: Corrigir o link de cancelar"],
     ]);

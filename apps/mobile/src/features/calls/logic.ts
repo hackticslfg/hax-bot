@@ -1,3 +1,4 @@
+import type { RippleMode } from "@agenteschat/ui/sky/ripples";
 import { videoClock } from "../files/logic";
 import type {
   CallParticipant,
@@ -76,6 +77,13 @@ export interface Tile {
   camera: boolean;
   /** An agent whose voice time for the month is used up: it still listens and answers in the chat. */
   capped: boolean;
+}
+
+/** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
+export function rippleModeOf(tile: Tile): RippleMode {
+  if (tile.speaking) return "speaking";
+  if (tile.chip === "thinking") return "thinking";
+  return tile.chip === "joining" ? "quiet" : "listening";
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */
@@ -328,7 +336,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       return text ? [{ title: str(o.title, 200) ?? "", text, atMs: typeof o.atMs === "number" ? o.atMs : null }] : [];
     }),
     words: typeof c.words === "number" ? c.words : 0,
-    state: c.state === "tasks_made" ? "tasks_made" : "posted",
+    state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
   };
 }
 

@@ -7001,10 +7001,39 @@
     "archive": {
       "action": "Arsipkan {{name}}",
       "button": "Arsipkan",
-      "help": "Keluar dari daftar agen dan kanal, dan rutinitas berhenti. Percakapan, memori, dan riwayat tetap disimpan.",
+      "help": "Keluar dari tim. Kamu memilih siapa yang mengambil alih rutinitas, tugas, dan kanalnya. Percakapan dan memori tetap disimpan.",
       "title": "Arsipkan {{name}}?",
       "text": "{{name}} keluar dari daftar agen dan kanal, dan rutinitas berhenti. Percakapan, memori, dan riwayat tetap disimpan.",
-      "done": "{{name}} sudah diarsipkan."
+      "done": "{{name}} sudah diarsipkan.",
+      "intro": "{{name}} keluar dari tim. Pilih apa yang terjadi pada hal yang bergantung padanya.",
+      "alone": "{{name}} keluar dari tim. Tidak ada yang bergantung padanya.",
+      "kept": "Tetap disimpan: memori, percakapan, aplikasi, kunci, komputer, dan login. Semuanya kembali kalau kamu membatalkan arsip.",
+      "handTo": "Serahkan ke {{name}}",
+      "takesOver": "{{name}} mengambil alih",
+      "keepPaused": "Biarkan dijeda",
+      "unassigned": "Biarkan tanpa penanggung jawab",
+      "nobody": "Tidak ada",
+      "who": "Siapa yang mengambil alih: {{group}}",
+      "routinesKept_other": "{{count}} rutinitas tetap dijeda.",
+      "groups": {
+        "routines": "Rutinitas",
+        "widgets": "Widget dasbor",
+        "tasks": "Tugas terbuka",
+        "channels": "Kanal",
+        "approvals": "Menunggu persetujuan"
+      },
+      "widgetsOn_other": "Di dasbor {{boards}}",
+      "widgetsAny": "Di dasbor ruang kerja",
+      "channelsLeads": "Memimpin {{channels}}",
+      "channelsAnswers": "Bekerja di {{channels}}",
+      "channelsBoth": "Memimpin {{leads}} dan bekerja di {{answers}}",
+      "approvalsText": "Permintaan yang belum diputuskan siapa pun",
+      "surfacesText_other": "{{accounts}} berhenti menjawab",
+      "outcome": {
+        "widgets": "Ikut rutinitas",
+        "approvals": "Dibatalkan",
+        "surfaces": "Tetap dijeda"
+      }
     },
     "delete": {
       "action": "Hapus {{name}}",
@@ -8609,6 +8638,10 @@
     "telegram_messages_read": {
       "label": "Baca pesan",
       "description": "Daftar obrolan bot dan baca apa yang orang tulis kepadanya atau di tempat ia berada."
+    },
+    "clarity_insights_read": {
+      "label": "Baca dasbor",
+      "description": "Baca angka proyek untuk 1 sampai 3 hari terakhir, menurut browser, perangkat, negara, sumber, kampanye, atau halaman. Clarity mengizinkan 10 pembacaan per hari per proyek."
     },
     "telegram_messages_write": {
       "label": "Kirim pesan",
@@ -14493,6 +14526,10 @@
         "1": "Melihat kunjungan, funnel, dan pendapatan",
         "2": "Membuat dan mengedit funnel"
       },
+      "clarity": {
+        "1": "Lihat lalu lintas dan keterlibatan 3 hari terakhir",
+        "2": "Temukan klik marah, klik mati, dan error"
+      },
       "meta_ads": {
         "1": "Melihat kampanye dan hasilnya",
         "2": "Membuat dan menyesuaikan kampanye",
@@ -14883,6 +14920,7 @@
       "mixpanel": "Event, laporan, dan funnel.",
       "amplitude": "Grafik, dashboard, dan eksperimen.",
       "himetrica": "Pengunjung, funnel, pendapatan, dan trafik pencarian.",
+      "clarity": "Lalu lintas, keterlibatan, dan sinyal frustrasi proyek Clarity dalam 3 hari terakhir.",
       "meta_ads": "Kampanye iklan Facebook dan Instagram beserta hasilnya.",
       "tiktok_ads": "Kampanye, grup iklan, dan iklan TikTok beserta hasilnya.",
       "klaviyo": "Kampanye, flow, daftar, dan profil.",
@@ -15799,6 +15837,7 @@
       "ignore_usage_limit": "Abaikan batas penggunaan",
       "send_feedback": "Kirim masukan",
       "offer_feedback": "Tawarkan laporan masalah",
+      "live_insights": "Baca dasbor Clarity",
       "list_chats": "Daftar obrolan",
       "read_messages": "Baca pesan",
       "get_chat": "Lihat obrolan",
@@ -16161,6 +16200,10 @@
         "bitbucket": "Token akses workspace atau repositori dengan izin tulis repositori dan pull request. Dengan token API Anda sendiri, ketik email Atlassian Anda, titik dua, lalu tokennya: you@company.com:TOKEN.",
         "git": "Token yang diterima server sebagai kata sandi git. Jika server meminta nama pengguna, ketik username:token."
       }
+    },
+    "clarity": {
+      "token": "Token API",
+      "steps": "Di Clarity, buka proyek Anda, lalu Settings › Data Export, dan pilih Generate new API token. Salin token dan tempel di sini. Setiap token membaca satu proyek. Clarity mengizinkan 10 pembacaan per hari per proyek."
     },
     "telegram": {
       "token": "Token bot",
@@ -17262,7 +17305,8 @@
       "undoForbidden": "Hanya orang yang dibantu agen, pemiliknya, atau Admin yang bisa membatalkan ini.",
       "undoSkillsAdmins": "Hanya yang bisa mengedit agen yang bisa membatalkan atau mengulang perubahan pada skill-nya.",
       "ownerBoth": "Pemiliknya orang atau peran, bukan keduanya. Pilih salah satu.",
-      "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain."
+      "ownerRoleUnknown": "Peran itu sudah tidak ada di ruang kerja ini. Pilih pemilik lain.",
+      "archiveSuccessor": "Pilih agen dari tim yang bisa kamu serahi ini."
     },
     "account": {
       "notRestorable": "Akun ini sudah tidak bisa dipulihkan.",
@@ -25444,7 +25488,6 @@
       "place": "Panggilan suara di {{place}}",
       "dm": "Panggilan suara",
       "decline": "Tolak",
-      "reply": "Balas",
       "answer": "Angkat"
     },
     "stillHere": {
@@ -25497,6 +25540,9 @@
     "recap": "Ringkasan",
     "transcript": "Transkrip",
     "noTranscript": "Panggilan ini tidak punya transkrip.",
-    "due": "Tenggat {{date}}"
+    "due": "Tenggat {{date}}",
+    "writing": "Menulis ringkasan",
+    "failed": "Ringkasan tidak dapat ditulis",
+    "readTranscript": "Baca transkrip"
   }
 }

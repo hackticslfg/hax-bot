@@ -6977,10 +6977,39 @@
     "archive": {
       "action": "{{name}} 보관",
       "button": "보관",
-      "help": "에이전트 목록과 채널에서 빠지고 루틴이 멈춰요. 대화, 메모리, 기록은 유지돼요.",
+      "help": "팀에서 빠져요. 루틴, 작업, 채널을 누가 맡을지 직접 골라요. 대화와 메모리는 유지돼요.",
       "title": "{{name}}을(를) 보관할까요?",
       "text": "{{name}}은(는) 에이전트 목록과 채널에서 빠지고 루틴이 멈춰요. 대화, 메모리, 기록은 유지돼요.",
-      "done": "{{name}}을(를) 보관했어요."
+      "done": "{{name}}을(를) 보관했어요.",
+      "intro": "{{name}}이(가) 팀에서 빠져요. 의존하는 항목을 어떻게 할지 골라 주세요.",
+      "alone": "{{name}}이(가) 팀에서 빠져요. 의존하는 항목은 없어요.",
+      "kept": "메모리, 대화, 앱, 키, 컴퓨터, 로그인은 유지돼요. 보관을 해제하면 모두 돌아와요.",
+      "handTo": "{{name}}에게 넘기기",
+      "takesOver": "{{name}}이(가) 맡기",
+      "keepPaused": "일시 중지 상태로 두기",
+      "unassigned": "담당자 없이 두기",
+      "nobody": "없음",
+      "who": "맡을 대상: {{group}}",
+      "routinesKept_other": "루틴 {{count}}개는 일시 중지 상태로 남았어요.",
+      "groups": {
+        "routines": "루틴",
+        "widgets": "대시보드 위젯",
+        "tasks": "열린 작업",
+        "channels": "채널",
+        "approvals": "승인 대기"
+      },
+      "widgetsOn_other": "{{boards}} 대시보드에 있음",
+      "widgetsAny": "워크스페이스 대시보드에 있음",
+      "channelsLeads": "{{channels}} 담당",
+      "channelsAnswers": "{{channels}}에서 활동",
+      "channelsBoth": "{{leads}} 담당, {{answers}}에서 활동",
+      "approvalsText": "아직 아무도 결정하지 않은 요청",
+      "surfacesText_other": "{{accounts}}이(가) 응답을 멈춰요",
+      "outcome": {
+        "widgets": "루틴과 함께 이동해요",
+        "approvals": "취소돼요",
+        "surfaces": "일시 중지돼요"
+      }
     },
     "delete": {
       "action": "{{name}} 삭제",
@@ -8573,6 +8602,10 @@
     "telegram_messages_read": {
       "label": "메시지 읽기",
       "description": "봇의 채팅을 나열하고, 사람들이 봇에게 또는 봇이 있는 곳에 쓴 내용을 읽습니다."
+    },
+    "clarity_insights_read": {
+      "label": "대시보드 읽기",
+      "description": "최근 1~3일 동안의 프로젝트 수치를 브라우저, 기기, 국가, 소스, 캠페인 또는 페이지별로 읽습니다. Clarity는 프로젝트당 하루 10회까지 읽을 수 있습니다."
     },
     "telegram_messages_write": {
       "label": "메시지 보내기",
@@ -14430,6 +14463,10 @@
         "1": "방문, 퍼널, 매출 보기",
         "2": "퍼널 만들기와 편집"
       },
+      "clarity": {
+        "1": "최근 3일의 트래픽과 참여도 보기",
+        "2": "분노 클릭, 데드 클릭, 오류 찾기"
+      },
       "meta_ads": {
         "1": "캠페인과 성과 보기",
         "2": "캠페인 만들기와 조정",
@@ -14820,6 +14857,7 @@
       "mixpanel": "이벤트, 리포트, 퍼널.",
       "amplitude": "차트, 대시보드, 실험.",
       "himetrica": "방문자, 퍼널, 매출, 검색 유입.",
+      "clarity": "최근 3일 동안 Clarity 프로젝트의 트래픽, 참여도, 불만 신호.",
       "meta_ads": "Facebook과 Instagram 광고 캠페인과 성과.",
       "tiktok_ads": "TikTok 광고 캠페인, 광고 그룹, 광고와 성과.",
       "klaviyo": "캠페인, 플로, 목록, 프로필.",
@@ -15736,6 +15774,7 @@
       "ignore_usage_limit": "사용 한도 무시",
       "send_feedback": "피드백 보내기",
       "offer_feedback": "문제 신고 제안",
+      "live_insights": "Clarity 대시보드 읽기",
       "list_chats": "채팅 목록",
       "read_messages": "메시지 읽기",
       "get_chat": "채팅 보기",
@@ -16098,6 +16137,10 @@
         "bitbucket": "저장소와 풀 리퀘스트 쓰기 권한이 있는 워크스페이스 또는 저장소 액세스 토큰. 본인의 API 토큰을 쓰려면 Atlassian 이메일, 콜론, 토큰 순으로 입력하세요: you@company.com:TOKEN",
         "git": "서버가 git 비밀번호로 받는 토큰입니다. 사용자 이름이 필요하면 username:token으로 입력하세요."
       }
+    },
+    "clarity": {
+      "token": "API 토큰",
+      "steps": "Clarity에서 프로젝트를 열고 Settings › Data Export로 이동해 Generate new API token을 선택하세요. 토큰을 복사해 여기에 붙여 넣으세요. 토큰 하나로 프로젝트 하나를 읽습니다. Clarity는 프로젝트당 하루 10회까지 읽을 수 있습니다."
     },
     "telegram": {
       "token": "봇 토큰",
@@ -17199,7 +17242,8 @@
       "undoForbidden": "에이전트가 도와준 사람, 에이전트 소유자 또는 관리자만 되돌릴 수 있어요.",
       "undoSkillsAdmins": "스킬 변경은 에이전트를 편집할 수 있는 사람만 되돌리거나 다시 할 수 있어요.",
       "ownerBoth": "소유자는 사람이나 역할 중 하나만 될 수 있어요. 하나를 선택하세요.",
-      "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요."
+      "ownerRoleUnknown": "이 워크스페이스에 그 역할이 더 이상 없어요. 다른 소유자를 선택하세요.",
+      "archiveSuccessor": "이 일을 넘길 수 있는 팀 에이전트를 골라 주세요."
     },
     "account": {
       "notRestorable": "이 계정은 더 이상 복원할 수 없어요.",
@@ -25332,7 +25376,6 @@
       "place": "{{place}} 음성 통화",
       "dm": "음성 통화",
       "decline": "거절",
-      "reply": "답장",
       "answer": "받기"
     },
     "stillHere": {
@@ -25385,6 +25428,9 @@
     "recap": "요약",
     "transcript": "대화록",
     "noTranscript": "이 통화에는 대화록이 없어요.",
-    "due": "기한 {{date}}"
+    "due": "기한 {{date}}",
+    "writing": "요약을 쓰는 중",
+    "failed": "요약을 쓰지 못했습니다",
+    "readTranscript": "대화록 읽기"
   }
 }

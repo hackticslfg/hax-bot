@@ -696,9 +696,14 @@ describe("boxes as tall as their text", () => {
       }
       render(<Chat />);
       const box = body().getByRole("textbox", { name: "Mensagem" });
+      expect(box.getAttribute("rows")).toBe("1");
+      expect(box.style.height).toBe("");
+      await type(box, "um");
       expect(box.style.height).toBe("44px");
       await type(box, "um\ndois");
       expect(box.style.height).toBe("66px");
+      await type(box, "");
+      expect(box.style.height).toBe("");
     }));
 
   test("typing at the end never lets the box go to auto: the page around it isn't laid out twice per key", () =>
@@ -1386,6 +1391,15 @@ describe("Message aside and foot", () => {
     expect(value("html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions", "transform")).toBe(
       "translateY(-50%)",
     );
+    const clock = ".ac-msg__bubble-head .ac-msg__time";
+    expect(value(`.ac-msg[data-bubble-face] ${clock}`, "opacity")).toBe("0");
+    for (const state of [":hover", ":focus-within", '[data-menu-open="true"]', "[data-live]"]) {
+      expect(value(`.ac-msg[data-bubble-face]${state} ${clock}`, "opacity")).toBe("1");
+    }
+    expect(value(".ac-msg:focus-within > .ac-msg__bubble-time", "opacity")).toBe("1");
+    expect(value(".ac-msg:focus-within .ac-msg__bubble-check", "pointer-events")).toBe("auto");
+    expect(value('article.ac-msg--own[data-look="bubbles"]', "container")).toBe("ac-bubble / inline-size");
+    expect(value('article.ac-msg[data-look="bubbles"]', "container")).toBeUndefined();
     expect(bodies(bar)).not.toMatch(/(^|;)\s*(bottom|translate):/);
     // Its middle on the row's top edge, grouped or not: half of it in the gap above, never over the first line.
     expect(value(bar, "top")).toBe("0");

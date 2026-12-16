@@ -140,8 +140,10 @@ export interface MediaRowButtonProps extends Omit<ButtonHTMLAttributes<HTMLButto
 
 /**
  * A list row that is one action (invite this agent): MediaRow's face, then the name and its line, the whole row a
- * button with the soft plate under the pointer. Every row keeps room for the loader at the end of the name's line, so a
- * row that turns busy never moves a word; it stays, off, as the rows around it are while its action runs (`Locked`).
+ * button with the soft plate under the pointer. A name and role on one line centre on the face; once they wrap, the
+ * first line's capitals start level with the face's top. Every row keeps room for the loader at the end of the name's
+ * first line, so a row that turns busy never moves a word; it stays, off, as the rows around it are while its action
+ * runs (`Locked`).
  */
 export function MediaRowButton({
   face,
@@ -165,10 +167,11 @@ export function MediaRowButton({
       <span className="ac-mediarow__head">
         <b>{name}</b>
         {meta && <span className="ac-mediarow__meta">{meta}</span>}
+        <span className="ac-mediarow__busy" aria-hidden="true">
+          {busy && <Spinner size={14} />}
+        </span>
       </span>
-      <span className="ac-mediarow__end ac-mediarow__busy" aria-hidden="true">
-        {busy && <Spinner size={14} />}
-      </span>
+      <span className="ac-mediarow__end" aria-hidden="true" />
     </button>
   );
 }

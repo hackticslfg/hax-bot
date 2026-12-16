@@ -654,17 +654,18 @@ function ConnectStep({
   }
   if (!open) return null;
 
-  // A Telegram bot connects with the token @BotFather gives, not an API key.
-  const telegram = def?.id === "telegram";
+  // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
+  // key, and each says where to get its own.
+  const ownToken = def?.id === "telegram" || def?.id === "clarity" ? def.id : null;
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
-  const keyLabel = telegram
-    ? t("connectFlow.telegram.token")
+  const keyLabel = ownToken
+    ? t(`connectFlow.${ownToken}.token`)
     : gitHost
       ? t("connectFlow.git.token")
       : t("connectors.apiKey");
-  const keyHelp = telegram
-    ? t("connectFlow.telegram.steps")
+  const keyHelp = ownToken
+    ? t(`connectFlow.${ownToken}.steps`)
     : gitHost
       ? t(`connectFlow.git.tokenHelp.${gitHost}`)
       : null;

@@ -314,6 +314,23 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   align-items: flex-start;
   gap: 8px;
 }
+/* A title and its count ("Open tasks 3"): one line at any width. The title gives way with an ellipsis as a last
+   resort, never the count; the geometry rule `titlecount` holds it. */
+.ac-titlecount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+.ac-titlecount > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ac-titlecount > :not(:first-child) {
+  flex: none;
+}
 .ac-iconline > :first-child {
   flex: none;
   /* Browsers without the lh unit: the page's 22px line. */
@@ -2347,13 +2364,13 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 }
 /* While it shows: the room a list keeps under its last row, and toasts above it. The room outranks a page's own bottom
    padding (`.page`, a lone class in the same layer, later); with no bar the list keeps its own. */
-:root:has(.ac-bulkbar) {
+:root[data-bulkbar] {
   --bulkbar-room: calc(var(--space-6) + var(--control-h-sm) + 2 * var(--action-clear) + var(--space-4));
 }
-:root:has(.ac-bulkbar) .ac-bulkbar-room {
+:root[data-bulkbar] .ac-bulkbar-room {
   padding-bottom: var(--bulkbar-room);
 }
-:root:has(.ac-bulkbar) .ac-toasts {
+:root[data-bulkbar] .ac-toasts {
   bottom: var(--bulkbar-room);
 }
 @media (max-width: 640px) {
@@ -7788,6 +7805,13 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
 .ac-card__head:has(> .ac-card__lead > .ac-card__key) > .ac-card__action {
   margin-inline-start: calc(22px + 10px);
 }
+/* Who took part (a face pile) goes under the words on a phone, where the title's words start, whatever room it has. */
+@media (max-width: 760px) {
+  /* The head's own child: heavier than the action line's "flex: none" for its later items. */
+  .ac-card__head > .ac-card__action:has(> .ac-avatar-stack) {
+    flex: 1 1 100%;
+  }
+}
 /* A switch or a quiet link alone is the head's one small control: it keeps its place at the head's end and the words
    wrap beside it, as in a row of settings. Buttons still go under words too long to share their line. */
 .ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action):only-child) {
@@ -8513,12 +8537,15 @@ html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions,
   min-height: 16px;
   line-height: 16px;
 }
-.ac-msg__mark:has(+ :is(.ac-msg__time, .ac-msg__own-time)) .ac-msg__via-label::after {
+/* A head mark always precedes the time. In my foot it stands alone until the last row of the run.
+   Looking ahead from the mark with :has() made WebKit revisit other conversations on every row insertion. */
+.ac-msg__head > .ac-msg__mark .ac-msg__via-label::after,
+.ac-msg__own-foot > .ac-msg__mark:not(:last-child) .ac-msg__via-label::after {
   content: "·";
   padding-inline-start: var(--space-1);
   color: var(--faint);
 }
-.ac-msg__head > .ac-msg__mark:has(+ .ac-msg__time) .ac-msg__via-label::after {
+.ac-msg__head > .ac-msg__mark .ac-msg__via-label::after {
   padding-inline-start: var(--space-2);
 }
 /* A grouped row's gutter is a face wide: the glyph alone there, the words in its tip. */
@@ -8625,7 +8652,6 @@ article.ac-msg[data-look="bubbles"] {
   --own-bubble: color-mix(in srgb, var(--msg-mine) var(--msg-mine-mix), var(--bg));
   --bubble-clear: calc(var(--space-8) + var(--space-2));
   --bubble-w: min(var(--msg-card-w), max(76%, min(460px, 100% - var(--bubble-clear))));
-  container: ac-bubble / inline-size;
   --bubble-x: calc(var(--space-3) + var(--space-1) / 2);
   --bubble-card-y: var(--space-2h);
   --name-face: calc(var(--space-6) - var(--space-1) / 2);
@@ -8670,6 +8696,11 @@ article.ac-msg[data-look="bubbles"] {
       filter 120ms,
       border-radius 180ms var(--out);
   }
+}
+/* Measure these rows even on touch screens. Making every incoming text bubble a query
+   container slows down layout when WebKit reveals a conversation. */
+article.ac-msg[data-look="bubbles"]:has(> .ac-msg__body > :is(.ac-msgcard, .ac-eventpill)) {
+  container: ac-bubble / inline-size;
 }
 /* In a narrow conversation the face already sets the side. Give cards and events with actions enough room for
    a decision or a title beside its disclosure. Keep the ordinary gutter on text bubbles. */
@@ -8736,7 +8767,9 @@ article.ac-msg[data-look="bubbles"] {
   > :is(.ac-msg__text, .ac-msgcard--bubble):not(.ac-msg__text + *, .ac-msgcard--bubble + *) {
   border-top-left-radius: var(--bubble-r);
 }
-.ac-msg[data-look="bubbles"]:not(:has(> .ac-msg__body > :is(.ac-msg__text, .ac-msgcard--bubble)))
+/* Message already marks rows without text. A request or work update can still be a
+   bubble in that row. Only inspect these rows for cards when joining adjacent turns. */
+.ac-msg[data-look="bubbles"][data-bare]:not(:has(> .ac-msg__body > .ac-msgcard--bubble))
   + .ac-msg[data-look="bubbles"]
   > .ac-msg__body
   > :is(.ac-msg__text, .ac-msgcard--bubble):not(.ac-msg__text + *, .ac-msgcard--bubble + *) {
@@ -8764,6 +8797,10 @@ article.ac-msg[data-look="bubbles"] {
    bubble's first line. The room is kept whether a receipt came yet or not, so one coming never rewraps the words. In a
    narrow thread or window, let the text keep the width and lift the bar above the first line. */
 @media not ((hover: none) or (pointer: coarse)) {
+  /* Outgoing text bubbles also use the row width to place receipts and hover actions. */
+  article.ac-msg--own[data-look="bubbles"] {
+    container: ac-bubble / inline-size;
+  }
   @container ac-bubble (min-width: 480px) {
     .ac-msg--own[data-look="bubbles"] > .ac-msg__body {
       --own-max: min(var(--bubble-w), 100% - 156px);
@@ -8842,10 +8879,16 @@ article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
 .ac-msg[data-bubble-face] .ac-msg__author {
   font-weight: 500;
 }
-.ac-msg[data-bubble-face]:not(:hover, :focus-within, [data-menu-open="true"], [data-live])
-  .ac-msg__bubble-head
-  .ac-msg__time {
+/* Keep :focus-within on the row itself. Inside :is() or :not() before a descendant combinator,
+   focusing even the composer makes WebKit reconsider clocks throughout the workspace. */
+.ac-msg[data-bubble-face] .ac-msg__bubble-head .ac-msg__time {
   opacity: 0;
+}
+.ac-msg[data-bubble-face]:hover .ac-msg__bubble-head .ac-msg__time,
+.ac-msg[data-bubble-face]:focus-within .ac-msg__bubble-head .ac-msg__time,
+.ac-msg[data-bubble-face][data-menu-open="true"] .ac-msg__bubble-head .ac-msg__time,
+.ac-msg[data-bubble-face][data-live] .ac-msg__bubble-head .ac-msg__time {
+  opacity: 1;
 }
 /* One compact byline above the first bubble, past the work that says itself on it while it is closed. */
 .ac-msg .ac-msg__body > .ac-msg__bubble-head + :is(.ac-msg__text, .ac-eventpill),
@@ -8950,15 +8993,13 @@ article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
   width: 14px;
   height: 14px;
 }
-.ac-msg:is(:hover, :focus-within, [data-menu-open="true"]) > .ac-msg__bubble-time,
-.ac-msg--own:is(:hover, :focus-within, [data-menu-open="true"]) .ac-msg__bubble-check,
-.ac-msg:not(.ac-msg--own):is(
-    :has(.ac-msg__text:hover),
-    :hover:not(:has(.ac-msg__text)),
-    :focus-within,
-    [data-menu-open="true"]
-  )
-  .ac-msg__bubble-check,
+.ac-msg:hover > .ac-msg__bubble-time,
+.ac-msg:focus-within > .ac-msg__bubble-time,
+.ac-msg[data-menu-open="true"] > .ac-msg__bubble-time,
+.ac-msg--own:hover .ac-msg__bubble-check,
+.ac-msg:focus-within .ac-msg__bubble-check,
+.ac-msg[data-menu-open="true"] .ac-msg__bubble-check,
+.ac-msg:not(.ac-msg--own):is(:has(.ac-msg__text:hover), :hover[data-bare]) .ac-msg__bubble-check,
 .ac-msg__bubble-check:is(:hover, :has([aria-expanded="true"])) {
   opacity: 1;
   pointer-events: auto;
@@ -9206,11 +9247,14 @@ html:not([data-pointer]) .ac-workline__action:focus-visible {
   gap: 6px;
 }
 .ac-react {
+  /* Its fill, which the faces of agents that reacted (an `.ac-avatar-stack`) are also cut out of. */
+  --react-bg: color-mix(in srgb, var(--sunken) 40%, var(--raised));
+  --stack-ring: var(--react-bg);
   height: 32px;
   padding: 0 10px;
   border-radius: 10px;
   border: 0;
-  background: color-mix(in srgb, var(--sunken) 40%, var(--raised));
+  background: var(--react-bg);
   box-shadow: inset 0 0 0 1px var(--line);
   font: inherit;
   font-size: 13px;
@@ -9232,11 +9276,11 @@ html:not([data-pointer]) .ac-workline__action:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .ac-react:hover {
-  background: color-mix(in srgb, var(--plate-soft) 100%, var(--raised));
+  --react-bg: color-mix(in srgb, var(--plate-soft) 100%, var(--raised));
   color: var(--ink);
 }
 .ac-react[aria-pressed="true"] {
-  background: var(--sunken);
+  --react-bg: var(--sunken);
   color: var(--ink);
   box-shadow:
     inset 0 1px 3px rgba(23, 23, 22, 0.12),
@@ -11117,7 +11161,7 @@ html:not([data-pointer]) .ac-msg:focus-within .ac-react--add,
   flex: none;
 }
 /* With no row leading with a mark, no empty column for one. */
-.ac-palette__list:not(:has(.ac-palette__mark:not(:empty))) .ac-palette__mark {
+.ac-palette__list:not([data-has-marks]) .ac-palette__mark {
   display: none;
 }
 /* The name, then what or where it is, on one line: the place gives way first ("…"), the name only past the row's width,
@@ -14658,6 +14702,25 @@ label.ac-setrow__title {
   max-width: 100%;
   margin-left: auto;
 }
+/* A lone select at the end grows to the row's whole width once it goes under the words (a control is as wide as its
+   stack), and keeps its own width beside them: the words take a line's spare room first, by a grow far over its. */
+.ac-setrow:has(> .ac-setrow__end > .ac-select:only-child) > .ac-setrow__text {
+  flex-grow: 9999;
+}
+.ac-setrow__end:has(> .ac-select:only-child),
+.ac-setrow__end > .ac-select:only-child {
+  flex: 1 1 auto;
+}
+/* `fit` (`SettingRow`): the end beside the words only while the title and each line under it fit on one line there;
+   else it takes its own line under them, from their start edge (a lone select across the row). Decided by the
+   content at any width, never a breakpoint: a phone's group never has its choice fight its title for one line. */
+.ac-setrow--fit > .ac-setrow__text {
+  flex: 9999 1 content;
+}
+.ac-setrow--fit > .ac-setrow__end {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+}
 /* A value before its control (the plan a row uses: its logo and name). */
 .ac-setrow__value {
   display: inline-flex;
@@ -16076,10 +16139,31 @@ html:not([data-pointer]) .ac-mediarow--button:focus-visible {
 .ac-mediarow--button:disabled:not([aria-busy]) > .ac-mediarow__head > :is(b, .ac-mediarow__meta) {
   color: var(--muted);
 }
-/* The loader's room is the row's end column, never a third item in the head: a role that wraps can't push it onto a
-   line of its own. */
-.ac-mediarow__busy {
+/* A name and role on one line centre on the face; once they wrap, the first line's capitals start level with the
+   face's top (`captop`). The head centres in the row, so a head taller than the face sets the row's height and starts
+   at its top; the face's box is as tall as the row up to the air above those capitals (in the head's font), and holds
+   the face at its bottom. */
+.ac-mediarow--button > .ac-mediarow__head {
+  position: relative;
+  align-self: center;
+  padding-block-start: 0;
+}
+.ac-mediarow--button > .ac-mediarow__face {
+  height: min(100%, calc(var(--mediarow-face) + 10px - var(--cap-top)));
+  align-items: flex-end;
+  font-size: 14px;
+  line-height: 20px;
+}
+/* The loader's room is the row's end column, as wide as it; the loader stands there on the head's first line, out of
+   the head's flow, so a role that wraps can't push it onto a line of its own. */
+.ac-mediarow--button > .ac-mediarow__end {
   width: 14px;
+}
+.ac-mediarow__busy {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: calc(-1 * (var(--space-3) + 14px));
+  display: flex;
 }
 /* `--beside`: a list's row whose words are a name and a line or two under it (a popover's threads, pins and returns), as
    the sidebar's and the members column's rows: the words stand beside the face, the name with what ends its line, and
@@ -16506,6 +16590,11 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* An agent's sky (`CallTileSky`): the box its canvas fills and measures. */
+.ac-call-sky {
+  position: relative;
+  display: block;
 }
 .ac-call-tile__face {
   display: grid;

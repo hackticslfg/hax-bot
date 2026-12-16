@@ -693,7 +693,15 @@ function WholePicture({
   if (failed) return <TypeCover content={content} />;
   return (
     <span className="artifact-tile__picture">
-      {url && <img src={url} alt={t("files.imageAlt", { title })} data-fresh={fresh.current || undefined} />}
+      {url && (
+        <img
+          src={url}
+          alt={t("files.imageAlt", { title })}
+          loading="lazy"
+          decoding="async"
+          data-fresh={fresh.current || undefined}
+        />
+      )}
     </span>
   );
 }

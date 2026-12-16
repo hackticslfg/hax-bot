@@ -7275,10 +7275,44 @@
     "archive": {
       "action": "{{name}} archivieren",
       "button": "Archivieren",
-      "help": "Verschwindet aus der Agentenliste und den Kanälen, und Routinen stoppen. Unterhaltungen, Gedächtnis und Verlauf bleiben erhalten.",
+      "help": "Verlässt das Team. Du wählst, wer Routinen, Aufgaben und Kanäle übernimmt. Unterhaltungen und Gedächtnis bleiben erhalten.",
       "title": "{{name}} archivieren?",
       "text": "{{name}} verschwindet aus der Agentenliste und den Kanälen, und Routinen stoppen. Unterhaltungen, Gedächtnis und Verlauf bleiben erhalten.",
-      "done": "{{name}} wurde archiviert."
+      "done": "{{name}} wurde archiviert.",
+      "intro": "{{name}} verlässt das Team. Wähle, was mit dem passiert, was von ihm abhängt.",
+      "intro_female": "{{name}} verlässt das Team. Wähle, was mit dem passiert, was von ihr abhängt.",
+      "alone": "{{name}} verlässt das Team. Nichts hängt von ihm ab.",
+      "alone_female": "{{name}} verlässt das Team. Nichts hängt von ihr ab.",
+      "kept": "Bleibt erhalten: Gedächtnis, Unterhaltungen, Apps, Schlüssel, der Computer und die Anmeldung. Beim Wiederherstellen kommt alles zurück.",
+      "handTo": "An {{name}} übergeben",
+      "takesOver": "{{name}} übernimmt",
+      "keepPaused": "Pausiert lassen",
+      "unassigned": "Niemandem zuweisen",
+      "nobody": "Niemand",
+      "who": "Wer übernimmt: {{group}}",
+      "routinesKept_one": "{{count}} Routine bleibt pausiert.",
+      "routinesKept_other": "{{count}} Routinen bleiben pausiert.",
+      "groups": {
+        "routines": "Routinen",
+        "widgets": "Dashboard-Widgets",
+        "tasks": "Offene Aufgaben",
+        "channels": "Kanäle",
+        "approvals": "Wartet auf Freigabe"
+      },
+      "widgetsOn_one": "Im Dashboard {{boards}}",
+      "widgetsOn_other": "In den Dashboards {{boards}}",
+      "widgetsAny": "In den Dashboards des Workspace",
+      "channelsLeads": "Leitet {{channels}}",
+      "channelsAnswers": "Arbeitet in {{channels}}",
+      "channelsBoth": "Leitet {{leads}} und arbeitet in {{answers}}",
+      "approvalsText": "Anfragen, über die noch niemand entschieden hat",
+      "surfacesText_one": "{{accounts}} antwortet nicht mehr",
+      "surfacesText_other": "{{accounts}} antworten nicht mehr",
+      "outcome": {
+        "widgets": "Gehen mit den Routinen",
+        "approvals": "Werden abgebrochen",
+        "surfaces": "Bleibt pausiert"
+      }
     },
     "delete": {
       "action": "{{name}} löschen",
@@ -8919,6 +8953,10 @@
     "telegram_messages_read": {
       "label": "Nachrichten lesen",
       "description": "Die Chats des Bots auflisten und lesen, was Leute ihm oder dort geschrieben haben, wo er ist."
+    },
+    "clarity_insights_read": {
+      "label": "Dashboard lesen",
+      "description": "Die Zahlen des Projekts der letzten 1 bis 3 Tage lesen, nach Browser, Gerät, Land, Quelle, Kampagne oder Seite. Clarity erlaubt 10 Abrufe pro Tag und Projekt."
     },
     "telegram_messages_write": {
       "label": "Nachrichten senden",
@@ -15028,6 +15066,10 @@
         "1": "Besuche, Funnels und Umsatz ansehen",
         "2": "Funnels erstellen und bearbeiten"
       },
+      "clarity": {
+        "1": "Traffic und Engagement der letzten 3 Tage sehen",
+        "2": "Wutklicks, tote Klicks und Fehler finden"
+      },
       "meta_ads": {
         "1": "Kampagnen und Ergebnisse ansehen",
         "2": "Kampagnen erstellen und anpassen",
@@ -15422,6 +15464,7 @@
       "mixpanel": "Events, Berichte und Funnels.",
       "amplitude": "Diagramme, Dashboards und Experimente.",
       "himetrica": "Besucher, Funnels, Umsatz und Suchtraffic.",
+      "clarity": "Traffic, Engagement und Frustrationssignale eines Clarity-Projekts der letzten 3 Tage.",
       "meta_ads": "Werbekampagnen auf Facebook und Instagram und ihre Ergebnisse.",
       "tiktok_ads": "TikTok-Werbekampagnen, Anzeigengruppen, Anzeigen und ihre Ergebnisse.",
       "klaviyo": "Kampagnen, Flows, Listen und Profile.",
@@ -16338,6 +16381,7 @@
       "ignore_usage_limit": "Nutzungslimit ignorieren",
       "send_feedback": "Feedback senden",
       "offer_feedback": "Problemmeldung anbieten",
+      "live_insights": "Clarity-Dashboard lesen",
       "list_chats": "Chats auflisten",
       "read_messages": "Nachrichten lesen",
       "get_chat": "Chat ansehen",
@@ -16722,6 +16766,10 @@
         "bitbucket": "Ein Zugriffstoken für Workspace oder Repository mit Schreibrechten für Repositorys und Pull Requests. Mit deinem eigenen API-Token gibst du deine Atlassian-E-Mail, einen Doppelpunkt und das Token ein: you@company.com:TOKEN.",
         "git": "Das Token, das der Server als Git-Passwort annimmt. Wenn er einen Benutzernamen verlangt, gib username:token ein."
       }
+    },
+    "clarity": {
+      "token": "API-Token",
+      "steps": "Öffne in Clarity dein Projekt, dann Settings › Data Export, und wähle Generate new API token. Kopiere das Token und füge es hier ein. Jedes Token liest ein Projekt. Clarity erlaubt 10 Abrufe pro Tag und Projekt."
     },
     "telegram": {
       "token": "Bot-Token",
@@ -17842,7 +17890,8 @@
       "undoForbidden": "Nur die Person, für die der Agent gearbeitet hat, sein Inhaber oder ein Admin kann das rückgängig machen.",
       "undoSkillsAdmins": "Nur wer den Agenten bearbeiten darf, kann eine Änderung an seinen Skills rückgängig machen oder wiederholen.",
       "ownerBoth": "Inhaber ist eine Person oder eine Rolle, nicht beides. Wähle eins aus.",
-      "ownerRoleUnknown": "Diese Rolle gibt es in diesem Workspace nicht mehr. Wähle einen anderen Inhaber."
+      "ownerRoleUnknown": "Diese Rolle gibt es in diesem Workspace nicht mehr. Wähle einen anderen Inhaber.",
+      "archiveSuccessor": "Wähle einen Agenten aus dem Team, dem du das übergeben kannst."
     },
     "account": {
       "notRestorable": "Dieses Konto kann nicht mehr wiederhergestellt werden.",
@@ -26114,7 +26163,6 @@
       "place": "Sprachanruf in {{place}}",
       "dm": "Sprachanruf",
       "decline": "Ablehnen",
-      "reply": "Antworten",
       "answer": "Annehmen"
     },
     "stillHere": {
@@ -26169,6 +26217,9 @@
     "recap": "Zusammenfassung",
     "transcript": "Transkript",
     "noTranscript": "Für diesen Anruf gibt es kein Transkript.",
-    "due": "Fällig {{date}}"
+    "due": "Fällig {{date}}",
+    "writing": "Zusammenfassung wird geschrieben",
+    "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
+    "readTranscript": "Transkript lesen"
   }
 }

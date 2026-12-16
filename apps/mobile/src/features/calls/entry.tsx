@@ -6,9 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useRealtime } from "@/providers/realtime";
-import { Button, type HeaderMenuItem, Text, useTheme, useToast } from "@/ui";
+import { Button, FacePile, type HeaderMenuItem, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
+import { Face } from "../shared/Face";
 import { useMeId, useOrgId } from "../shared/hooks";
 import { liveCallIn, offersCall, ringEventOf } from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
@@ -133,6 +134,10 @@ export function useCallEntry(o: {
   };
 }
 
+/** Faces the strip over the composer shows before "+N", and their size. */
+const STRIP_FACES = 4;
+const STRIP_FACE = 22;
+
 /**
  * Over the composer, while a call is on in this conversation: who is in it, and Join (or Back to the call when this
  * phone is in it). Null when there is none.
@@ -147,11 +152,17 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
-    const count = live.participants.filter((p) => p.state === "in").length;
+    const inCall = live.participants.filter((p) => p.state === "in");
+    const faces = inCall.slice(0, STRIP_FACES);
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
+        <FacePile size={STRIP_FACE} ground={colors.raised} more={inCall.length - faces.length}>
+          {faces.map((p) => (
+            <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={STRIP_FACE} live={false} />
+          ))}
+        </FacePile>
         <Text variant="subhead" numberOfLines={2} style={styles.stripWords}>
-          {t("mobile.phoneCall.liveHere", { count })}
+          {t("mobile.phoneCall.liveHere", { count: inCall.length })}
         </Text>
         <Button
           variant="primary"

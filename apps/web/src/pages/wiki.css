@@ -532,9 +532,6 @@ html:not([data-pointer]) .wiki-read:focus-visible {
   display: flex;
   flex: none;
 }
-.wiki-read__crew > * + * {
-  margin-left: -6px;
-}
 .wiki-read__t {
   flex: 1;
   min-width: 0;
@@ -913,9 +910,6 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
 }
 .wiki-chip__crew {
   display: inline-flex;
-}
-.wiki-chip__crew > * + * {
-  margin-left: -5px;
 }
 
 /* The text of a page */

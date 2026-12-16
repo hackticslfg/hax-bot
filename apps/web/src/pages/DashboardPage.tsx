@@ -41,6 +41,7 @@ import { WidgetPanel } from "@/components/widgets/WidgetPanel";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./dashboards.css";
 
@@ -58,6 +59,7 @@ export function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const query = useDashboard(org.id, dashboardId);
   const [widgetId, setWidgetId] = useOpenParam("widget");
   const board = query.data;
+  usePageTitle([board && (board.kind === "home" ? t("dashboards.home") : board.title), t("dashboards.title")]);
   const list = useDashboards(org.id);
   // A person's home board is their Home page: its widgets open there, unless Início shows another board (ADR 0135
   // §18); then "My Home" is a page like any board's.

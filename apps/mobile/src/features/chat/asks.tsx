@@ -10,12 +10,14 @@ import {
   type SecretRequest,
   useBrowserHandoff,
   useChatApproval,
+  type WaitingItem,
 } from "@agenteschat/client";
 import { agentProposalOf, proposalStatus } from "@agenteschat/client/lib/action-cards";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { askKindWords } from "@agenteschat/client/lib/approval-words";
 import { can } from "@agenteschat/client/lib/permissions";
 import { secretLabel } from "@agenteschat/client/lib/secret-requests";
+import { waitingBarOf } from "@agenteschat/client/lib/waiting";
 import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
 import {
@@ -1412,20 +1414,34 @@ function BarRow({ onPress, label, children }: { onPress: () => void; label: stri
  */
 export function WaitingHereBar({
   count,
-  agentId,
+  item,
   onSee,
 }: {
   count: number;
-  /** Who asked the oldest one, when an agent did: its face and color open the pill. */
-  agentId: string | null;
+  /** The oldest one: who asks it (its face opens the pill) and for what. */
+  item: WaitingItem;
   onSee: () => void;
 }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const { colors: c } = useTheme();
   const reduced = useReducedMotion();
+  const agentId = item.asker?.type === "agent" ? item.asker.id : null;
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
-  const words = t("ask.bar.here", { count });
+  // Who asks and for what ("Sol is waiting for your approval · Post the Reel", "+1" with more), as for a card out of
+  // view; counted only when nothing says it.
+  const bar = agent ? waitingBarOf(item) : null;
+  const words = bar
+    ? [
+        t(`ask.bar.${bar.kind}`, { name: agent?.name ?? "", interpolation: { escapeValue: false } }).replace(
+          /<\/?b>/g,
+          "",
+        ),
+        bar.what,
+      ]
+        .filter(Boolean)
+        .join(" · ") + (count > 1 ? `  ${t("ask.bar.more", { count: count - 1 })}` : "")
+    : t("ask.bar.here", { count });
   const label = `${words}. ${t("ask.bar.see")}`;
   const wordsText = (
     <Text

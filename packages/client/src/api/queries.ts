@@ -137,6 +137,7 @@ import type {
   ApprovalCoverInput,
   ApprovalRule,
   ApprovalsLevel,
+  ArchiveChoices,
   ArchivedChannel,
   Artifact,
   ArtifactContent,
@@ -1275,21 +1276,37 @@ export const formerAgentsQuery = (api: ApiClient, orgId: string) =>
 export const useFormerAgents = (orgId: string) => useQuery(formerAgentsQuery(useApi(), orgId));
 
 /**
- * "Arquivar agente" from its right click or long press: out of the team's lists at once; a refusal puts it back. The
- * caller's Desfazer is `useUnarchiveAgent`.
+ * "Arquivar" from the archive dialog (an agent's page, right click, long press): out of the team's lists at once; a
+ * refusal puts it back. `choices`: who takes over what depends on it. The caller's Desfazer is `useUnarchiveAgent`.
  */
 export function useArchiveAgent(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (agentId: string) => api.agents.archive(orgId, agentId),
-    ...optimistic(qc, (agentId: string) => [edit<Agent[]>(keys.agents(orgId), without<Agent>(agentId))]),
+    mutationFn: ({ agentId, choices }: { agentId: string; choices?: ArchiveChoices }) =>
+      api.agents.archive(orgId, agentId, choices),
+    ...optimistic(qc, ({ agentId }: { agentId: string }) => [
+      edit<Agent[]>(keys.agents(orgId), without<Agent>(agentId)),
+    ]),
     onSuccess: () => {
       for (const key of [keys.agents(orgId), keys.formerAgents(orgId), keys.team(orgId)])
         void qc.invalidateQueries({ queryKey: key });
     },
   });
 }
+
+/** What depends on an agent, read as its archive dialog opens (fresh each time: it changes as people work). */
+export const useArchiveImpact = (orgId: string, agentId: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.archiveImpact(orgId, agentId ?? ""),
+    queryFn: () => api.agents.archiveImpact(orgId, agentId as string),
+    enabled: agentId !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+};
 
 /** Restaurar on an archived agent (Equipe, the phone's Agentes): back in the team and its lists. */
 export function useUnarchiveAgent(orgId: string) {
@@ -2304,12 +2321,16 @@ export function useCachedMessages(
 ): readonly Message[] {
   const cache = useQueryClient().getQueryCache();
   const wanted = ids.join(" ");
+  const hasRefs = Boolean(wanted);
   const hashes = useMemo(
-    () => [
-      hashKey(keys.messages(orgId, channelId)),
-      ...(threadId ? [hashKey(keys.thread(orgId, channelId, threadId))] : []),
-    ],
-    [orgId, channelId, threadId],
+    () =>
+      hasRefs
+        ? [
+            hashKey(keys.messages(orgId, channelId)),
+            ...(threadId ? [hashKey(keys.thread(orgId, channelId, threadId))] : []),
+          ]
+        : [],
+    [orgId, channelId, threadId, hasRefs],
   );
   const subscribe = useCallback(
     (changed: () => void) => {
@@ -6292,6 +6313,8 @@ export const useArtifact = (orgId: string, id: string | null, version?: number) 
     queryKey: keys.artifact(orgId, id ?? "", version),
     queryFn: () => api.artifacts.get(orgId, id ?? "", version),
     enabled: Boolean(id),
+    // Every chat row can show a file. Rows without one have no updates to watch on the shared empty key.
+    subscribed: Boolean(id),
     // Old versions never change; head artifacts are seeded by `messages?include=cards` and invalidated by realtime.
     staleTime: version ? Number.POSITIVE_INFINITY : 30_000,
   });

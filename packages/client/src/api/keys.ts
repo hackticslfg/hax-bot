@@ -38,6 +38,7 @@ export const keys = {
   agentGroups: (orgId: string) => ["org", orgId, "agent-groups"] as const,
   /** Under `agents`: archiving or deleting one refreshes both. */
   formerAgents: (orgId: string) => ["org", orgId, "agents", "former"] as const,
+  archiveImpact: (orgId: string, agentId: string) => ["org", orgId, "agents", agentId, "archive-impact"] as const,
   /** An agent's proposal of a new agent, by its card's message (ADR 0081). */
   agentProposal: (orgId: string, messageId: string) => ["org", orgId, "agent-proposal", messageId] as const,
   actionCard: (orgId: string, messageId: string) => ["org", orgId, "action-card", messageId] as const,

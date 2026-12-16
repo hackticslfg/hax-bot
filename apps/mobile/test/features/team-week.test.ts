@@ -11,6 +11,7 @@ import {
   teamWeekGroups,
   teamWeekGroupTitle,
   teamWeekRowText,
+  teamWeekSectionKey,
 } from "@agenteschat/client/lib/team-week";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
@@ -285,7 +286,6 @@ test("the day's card: what waits opens Atividade, what is stuck its conversation
   // Still open only while the inbox says so, and the head counts suggestions alone.
   expect(card).toContain("waiting: waiting.data?.items.map((i) => i.id),");
   expect(card).toContain('t("teamWeek.suggestions", { count: suggested.length })');
-  expect(card).toContain('t(card.period === "day" ? "teamWeek.needsYou" : "teamWeek.improve")');
   const meta = {
     actionCard: {
       kind: "team_week",
@@ -304,6 +304,9 @@ test("the day's card: what waits opens Atividade, what is stuck its conversation
   };
   const parsed = teamWeekCardOf(meta);
   expect(parsed?.rows.map((r) => r.kind)).toEqual(["waiting", "stuck"]);
+  if (!parsed) throw new Error("Expected a daily summary");
+  expect(teamWeekSectionKey(parsed)).toBe("teamWeek.needsYou");
+  expect(teamWeekSectionKey({ ...parsed, rows: parsed.rows.slice(0, 1) })).toBeNull();
   const names = {
     agent: () => "Ada",
     handle: () => null,

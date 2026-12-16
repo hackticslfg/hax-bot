@@ -7512,10 +7512,47 @@
     "archive": {
       "action": "Archivar a {{name}}",
       "button": "Archivar",
-      "help": "Sale de la lista de agentes y de los canales, y las rutinas se detienen. Se conservan las conversaciones, la memoria y el historial.",
+      "help": "Sale del equipo. Tú eliges quién se encarga de sus rutinas, tareas y canales. Se conservan las conversaciones y la memoria.",
       "title": "¿Archivar a {{name}}?",
       "text": "{{name}} sale de la lista de agentes y de los canales, y las rutinas se detienen. Se conservan las conversaciones, la memoria y el historial.",
-      "done": "{{name}} fue archivado."
+      "done": "{{name}} fue archivado.",
+      "intro": "{{name}} sale del equipo. Elige qué pasa con lo que depende de él.",
+      "intro_female": "{{name}} sale del equipo. Elige qué pasa con lo que depende de ella.",
+      "alone": "{{name}} sale del equipo. Nada depende de él.",
+      "alone_female": "{{name}} sale del equipo. Nada depende de ella.",
+      "kept": "Se conserva: memoria, conversaciones, apps, claves, la computadora y el inicio de sesión. Todo vuelve si lo desarchivas.",
+      "handTo": "Pasar a {{name}}",
+      "takesOver": "{{name}} se encarga",
+      "keepPaused": "Dejar en pausa",
+      "unassigned": "Dejar sin asignar",
+      "nobody": "Nadie",
+      "who": "Quién se encarga: {{group}}",
+      "routinesKept_one": "{{count}} rutina quedó en pausa.",
+      "routinesKept_many": "{{count}} de rutinas quedaron en pausa.",
+      "routinesKept_other": "{{count}} rutinas quedaron en pausa.",
+      "groups": {
+        "routines": "Rutinas",
+        "widgets": "Widgets de panel",
+        "tasks": "Tareas abiertas",
+        "channels": "Canales",
+        "approvals": "Esperando aprobación"
+      },
+      "widgetsOn_one": "En el panel {{boards}}",
+      "widgetsOn_many": "En los paneles {{boards}}",
+      "widgetsOn_other": "En los paneles {{boards}}",
+      "widgetsAny": "En los paneles del espacio de trabajo",
+      "channelsLeads": "Dirige {{channels}}",
+      "channelsAnswers": "Trabaja en {{channels}}",
+      "channelsBoth": "Dirige {{leads}} y trabaja en {{answers}}",
+      "approvalsText": "Solicitudes que nadie decidió todavía",
+      "surfacesText_one": "{{accounts}} deja de responder",
+      "surfacesText_many": "{{accounts}} dejan de responder",
+      "surfacesText_other": "{{accounts}} dejan de responder",
+      "outcome": {
+        "widgets": "Van con las rutinas",
+        "approvals": "Se cancelan",
+        "surfaces": "Queda en pausa"
+      }
     },
     "delete": {
       "action": "Eliminar a {{name}}",
@@ -9179,6 +9216,10 @@
     "telegram_messages_read": {
       "label": "Leer mensajes",
       "description": "Listar los chats del bot y leer lo que la gente le escribió o donde está."
+    },
+    "clarity_insights_read": {
+      "label": "Leer el panel",
+      "description": "Leer las cifras del proyecto de los últimos 1 a 3 días, por navegador, dispositivo, país, origen, campaña o página. Clarity permite 10 lecturas al día por proyecto."
     },
     "telegram_messages_write": {
       "label": "Enviar mensajes",
@@ -15491,6 +15532,10 @@
         "1": "Ver visitas, embudos e ingresos",
         "2": "Crear y editar embudos"
       },
+      "clarity": {
+        "1": "Ver el tráfico y la interacción de los últimos 3 días",
+        "2": "Detectar clics de rabia, clics muertos y errores"
+      },
       "meta_ads": {
         "1": "Ver campañas y resultados",
         "2": "Crear y ajustar campañas",
@@ -15889,6 +15934,7 @@
       "mixpanel": "Eventos, reportes y embudos.",
       "amplitude": "Gráficos, dashboards y experimentos.",
       "himetrica": "Visitantes, embudos, ingresos y tráfico de búsqueda.",
+      "clarity": "Tráfico, interacción y señales de frustración de un proyecto de Clarity en los últimos 3 días.",
       "meta_ads": "Campañas de anuncios de Facebook e Instagram y sus resultados.",
       "tiktok_ads": "Campañas, grupos de anuncios y anuncios de TikTok, con sus resultados.",
       "klaviyo": "Campañas, flujos, listas y perfiles.",
@@ -16805,6 +16851,7 @@
       "ignore_usage_limit": "Ignorar el límite de uso",
       "send_feedback": "Enviar feedback",
       "offer_feedback": "Ofrecer reportar un problema",
+      "live_insights": "Leer el panel de Clarity",
       "list_chats": "Listar chats",
       "read_messages": "Leer mensajes",
       "get_chat": "Ver chat",
@@ -17209,6 +17256,10 @@
         "bitbucket": "Un token de acceso del workspace o del repositorio, con escritura en repositorios y en pull requests. Con tu propio token de API, escribe tu correo de Atlassian, dos puntos y el token: you@company.com:TOKEN.",
         "git": "El token que el servidor acepta como contraseña de git. Si pide un usuario, escribe username:token."
       }
+    },
+    "clarity": {
+      "token": "Token de API",
+      "steps": "En Clarity, abre tu proyecto, ve a Settings › Data Export y elige Generate new API token. Copia el token y pégalo aquí. Cada token lee un proyecto. Clarity permite 10 lecturas al día por proyecto."
     },
     "telegram": {
       "token": "Token del bot",
@@ -18348,7 +18399,8 @@
       "undoForbidden": "Solo la persona para quien trabajó el agente, su dueño o un admin puede deshacer esto.",
       "undoSkillsAdmins": "Solo quien puede editar el agente puede deshacer o rehacer un cambio en sus habilidades.",
       "ownerBoth": "El responsable es una persona o un rol, no ambos. Elige uno.",
-      "ownerRoleUnknown": "Ese rol ya no existe en este espacio de trabajo. Elige otro responsable."
+      "ownerRoleUnknown": "Ese rol ya no existe en este espacio de trabajo. Elige otro responsable.",
+      "archiveSuccessor": "Elige un agente del equipo al que puedas pasarle esto."
     },
     "account": {
       "notRestorable": "Esta cuenta ya no se puede restaurar.",
@@ -26790,7 +26842,6 @@
       "place": "Llamada de voz en {{place}}",
       "dm": "Llamada de voz",
       "decline": "Rechazar",
-      "reply": "Responder",
       "answer": "Contestar"
     },
     "stillHere": {
@@ -26847,6 +26898,9 @@
     "recap": "Resumen",
     "transcript": "Transcripción",
     "noTranscript": "Esta llamada no tiene transcripción.",
-    "due": "Vence {{date}}"
+    "due": "Vence {{date}}",
+    "writing": "Escribiendo el resumen",
+    "failed": "No se pudo escribir el resumen",
+    "readTranscript": "Leer la transcripción"
   }
 }

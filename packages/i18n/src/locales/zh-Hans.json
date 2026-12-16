@@ -7012,13 +7012,42 @@
       "action": "归档 {{name}}",
       "action_female": "归档 {{name}}",
       "button": "归档",
-      "help": "从智能体列表和频道中移除，例行工作会停止。对话、记忆和历史记录都会保留。",
+      "help": "离开团队。由你选择谁接手它的例行工作、任务和频道。对话和记忆都会保留。",
       "title": "归档 {{name}}？",
       "title_female": "归档 {{name}}？",
       "text": "{{name}} 会从智能体列表和频道中移除，例行工作会停止。对话、记忆和历史记录都会保留。",
       "text_female": "{{name}} 会从智能体列表和频道中移除，例行工作会停止。对话、记忆和历史记录都会保留。",
       "done": "{{name}} 已归档。",
-      "done_female": "{{name}} 已归档。"
+      "done_female": "{{name}} 已归档。",
+      "intro": "{{name}} 将离开团队。选择依赖它的内容如何处理。",
+      "alone": "{{name}} 将离开团队。没有依赖它的内容。",
+      "kept": "保留：记忆、对话、应用、密钥、电脑和登录。取消归档后一切都会恢复。",
+      "handTo": "交给 {{name}}",
+      "takesOver": "由 {{name}} 接手",
+      "keepPaused": "保持暂停",
+      "unassigned": "保持未分配",
+      "nobody": "无人",
+      "who": "由谁接手：{{group}}",
+      "routinesKept_other": "{{count}} 项例行工作仍保持暂停。",
+      "groups": {
+        "routines": "例行工作",
+        "widgets": "仪表盘小组件",
+        "tasks": "未完成的任务",
+        "channels": "频道",
+        "approvals": "等待审批"
+      },
+      "widgetsOn_other": "在仪表盘 {{boards}} 上",
+      "widgetsAny": "在工作区的仪表盘上",
+      "channelsLeads": "负责 {{channels}}",
+      "channelsAnswers": "在 {{channels}} 中工作",
+      "channelsBoth": "负责 {{leads}}，并在 {{answers}} 中工作",
+      "approvalsText": "尚无人决定的请求",
+      "surfacesText_other": "{{accounts}} 将停止回复",
+      "outcome": {
+        "widgets": "随例行工作一起处理",
+        "approvals": "会被取消",
+        "surfaces": "保持暂停"
+      }
     },
     "delete": {
       "action": "删除 {{name}}",
@@ -8612,6 +8641,10 @@
     "telegram_messages_read": {
       "label": "读取消息",
       "description": "列出机器人的聊天，读取别人发给它或在它所在之处写的内容。"
+    },
+    "clarity_insights_read": {
+      "label": "读取仪表板",
+      "description": "按浏览器、设备、国家/地区、来源、营销活动或页面，读取项目最近 1 到 3 天的数据。Clarity 每个项目每天最多允许读取 10 次。"
     },
     "telegram_messages_write": {
       "label": "发送消息",
@@ -14504,6 +14537,10 @@
         "1": "查看访问、漏斗和收入",
         "2": "创建和编辑漏斗"
       },
+      "clarity": {
+        "1": "查看最近 3 天的流量和参与度",
+        "2": "发现愤怒点击、无效点击和错误"
+      },
       "meta_ads": {
         "1": "查看广告系列和效果",
         "2": "创建和调整广告系列",
@@ -14894,6 +14931,7 @@
       "mixpanel": "事件、报表和漏斗。",
       "amplitude": "图表、仪表盘和实验。",
       "himetrica": "访客、漏斗、收入和搜索流量。",
+      "clarity": "Clarity 项目最近 3 天的流量、参与度和挫败信号。",
       "meta_ads": "Facebook 和 Instagram 广告系列及效果。",
       "tiktok_ads": "TikTok 广告系列、广告组、广告及效果。",
       "klaviyo": "营销活动、流程、列表和用户档案。",
@@ -15810,6 +15848,7 @@
       "ignore_usage_limit": "忽略用量上限",
       "send_feedback": "发送反馈",
       "offer_feedback": "提议报告问题",
+      "live_insights": "读取 Clarity 仪表板",
       "list_chats": "列出聊天",
       "read_messages": "读取消息",
       "get_chat": "查看聊天",
@@ -16172,6 +16211,10 @@
         "bitbucket": "具有仓库写入和拉取请求写入权限的工作区或仓库访问令牌。使用你自己的 API 令牌时，请输入你的 Atlassian 邮箱、冒号和令牌：you@company.com:TOKEN。",
         "git": "服务器作为 git 密码接受的令牌。如果需要用户名，请输入 username:token。"
       }
+    },
+    "clarity": {
+      "token": "API 令牌",
+      "steps": "在 Clarity 中打开你的项目，进入 Settings › Data Export，选择 Generate new API token。复制令牌并粘贴到这里。每个令牌读取一个项目。Clarity 每个项目每天最多允许读取 10 次。"
     },
     "telegram": {
       "token": "机器人令牌",
@@ -17273,7 +17316,8 @@
       "undoForbidden": "只有智能体为其工作的人、智能体负责人或管理员可以撤销此操作。",
       "undoSkillsAdmins": "只有能编辑该智能体的人能撤销或重做对其技能的更改。",
       "ownerBoth": "所有者只能是一个人或一个角色，不能两者都是。请选择其一。",
-      "ownerRoleUnknown": "该角色已不在此工作区中。请选择其他所有者。"
+      "ownerRoleUnknown": "该角色已不在此工作区中。请选择其他所有者。",
+      "archiveSuccessor": "请选择一位你可以交接的团队智能体。"
     },
     "account": {
       "notRestorable": "这个账号已无法恢复。",
@@ -25524,7 +25568,6 @@
       "place": "{{place}} 中的语音通话",
       "dm": "语音通话",
       "decline": "拒绝",
-      "reply": "回复",
       "answer": "接听"
     },
     "stillHere": {
@@ -25577,6 +25620,9 @@
     "recap": "总结",
     "transcript": "文字记录",
     "noTranscript": "此通话没有文字记录。",
-    "due": "截止 {{date}}"
+    "due": "截止 {{date}}",
+    "writing": "正在撰写总结",
+    "failed": "无法撰写总结",
+    "readTranscript": "阅读文字记录"
   }
 }

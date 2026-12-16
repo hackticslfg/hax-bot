@@ -261,6 +261,12 @@ export async function leaveCall(reason: CallEnd = "left") {
   await endNotice(reason);
 }
 
+/** Picture builds only (apps/mobile/pictures): this phone in a call, with no room or sounds behind it. */
+export function showCallForPictures(session: CallSession) {
+  current = session;
+  for (const l of listeners) l();
+}
+
 /** The ended call's state goes, once its screen said so. */
 export function forgetCall() {
   if (current?.status !== "ended") return;

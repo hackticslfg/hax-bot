@@ -3949,9 +3949,9 @@ export const ptBR = {
       done: "Mensagem enviada",
     },
     waiting: {
-      title_one: "{{count}} coisa espera você",
-      title_other: "{{count}} coisas esperam você",
-      line_one: "Esperando desde {{since}}.",
+      title_one: "{{count}} pendência",
+      title_other: "{{count}} pendências",
+      line_one: "Desde {{since}}.",
       line_other: "A mais antiga desde {{since}}.",
       action: "Abrir",
       done: "Nada mais esperando",
@@ -7941,7 +7941,7 @@ export const ptBR = {
       action: "Arquivar o {{name}}",
       action_female: "Arquivar a {{name}}",
       button: "Arquivar",
-      help: "Sai da lista de agentes e dos canais, e as rotinas param. Conversas, memória e histórico ficam guardados.",
+      help: "Sai do time. Você escolhe quem assume as rotinas, as tarefas e os canais. Conversas e memória ficam guardadas.",
       title: "Arquivar o {{name}}?",
       title_female: "Arquivar a {{name}}?",
       text: "O {{name}} sai da lista de agentes e dos canais, e as rotinas param. Conversas, memória e histórico ficam guardados.",
@@ -7949,6 +7949,41 @@ export const ptBR = {
         "A {{name}} sai da lista de agentes e dos canais, e as rotinas param. Conversas, memória e histórico ficam guardados.",
       done: "O {{name}} foi arquivado.",
       done_female: "A {{name}} foi arquivada.",
+      intro: "O {{name}} sai do time. Escolha o que fazer com o que depende dele.",
+      intro_female: "A {{name}} sai do time. Escolha o que fazer com o que depende dela.",
+      alone: "O {{name}} sai do time. Nada depende dele.",
+      alone_female: "A {{name}} sai do time. Nada depende dela.",
+      kept: "Fica guardado: memória, conversas, apps, chaves, o computador e o login. Volta tudo se você desarquivar.",
+      handTo: "Passar para o {{name}}",
+      handTo_female: "Passar para a {{name}}",
+      takesOver: "{{name}} conduz",
+      keepPaused: "Deixar pausadas",
+      unassigned: "Deixar sem ninguém",
+      nobody: "Ninguém",
+      who: "Quem assume: {{group}}",
+      routinesKept_one: "1 rotina ficou pausada.",
+      routinesKept_other: "{{count}} rotinas ficaram pausadas.",
+      groups: {
+        routines: "Rotinas",
+        widgets: "Widgets de painel",
+        tasks: "Tarefas abertas",
+        channels: "Canais",
+        approvals: "Esperando aprovação",
+      },
+      widgetsOn_one: "No painel {{boards}}",
+      widgetsOn_other: "Nos painéis {{boards}}",
+      widgetsAny: "Nos painéis do workspace",
+      channelsLeads: "Conduz {{channels}}",
+      channelsAnswers: "Atua em {{channels}}",
+      channelsBoth: "Conduz {{leads}} e atua em {{answers}}",
+      approvalsText: "Pedidos que ninguém decidiu ainda",
+      surfacesText_one: "{{accounts}} para de responder",
+      surfacesText_other: "{{accounts}} param de responder",
+      outcome: {
+        widgets: "Vão com as rotinas",
+        approvals: "São cancelados",
+        surfaces: "Fica pausado",
+      },
     },
     delete: {
       action: "Apagar o {{name}}",
@@ -9659,6 +9694,11 @@ export const ptBR = {
     telegram_messages_read: {
       label: "Ler mensagens",
       description: "Listar as conversas do bot e ler o que as pessoas escreveram para ele ou onde ele está.",
+    },
+    clarity_insights_read: {
+      label: "Ler o painel",
+      description:
+        "Ler os números do projeto dos últimos 1 a 3 dias, por navegador, dispositivo, país, origem, campanha ou página. O Clarity permite 10 leituras por dia por projeto.",
     },
     telegram_messages_write: {
       label: "Enviar mensagens",
@@ -15895,6 +15935,10 @@ export const ptBR = {
       mixpanel: { "1": "Consultar eventos, relatórios e funis" },
       amplitude: { "1": "Ver gráficos e dashboards", "2": "Criar gráficos" },
       himetrica: { "1": "Ver visitas, funis e receita", "2": "Criar e editar funis" },
+      clarity: {
+        "1": "Ver tráfego e engajamento dos últimos 3 dias",
+        "2": "Achar cliques de raiva, cliques mortos e erros",
+      },
       meta_ads: {
         "1": "Ver campanhas e resultados",
         "2": "Criar e ajustar campanhas",
@@ -16169,6 +16213,7 @@ export const ptBR = {
       mixpanel: "Eventos, relatórios e funis.",
       amplitude: "Gráficos, dashboards e experimentos.",
       himetrica: "Visitantes, funis, receita e busca orgânica.",
+      clarity: "Tráfego, engajamento e sinais de frustração de um projeto do Clarity nos últimos 3 dias.",
       meta_ads: "Campanhas e resultados de anúncios no Facebook e Instagram.",
       tiktok_ads: "Campanhas, grupos de anúncios e anúncios do TikTok, com os resultados.",
       klaviyo: "Campanhas, fluxos, listas e perfis.",
@@ -17086,6 +17131,7 @@ export const ptBR = {
       ignore_usage_limit: "Ignorar o limite de uso",
       send_feedback: "Enviar feedback",
       offer_feedback: "Oferecer um relato de problema",
+      live_insights: "Ler o painel do Clarity",
       list_chats: "Listar conversas",
       read_messages: "Ler mensagens",
       get_chat: "Ver conversa",
@@ -17482,6 +17528,11 @@ export const ptBR = {
           "Um token de acesso do workspace ou do repositório, com escrita em repositórios e em pull requests. Com o seu próprio token de API, escreva o seu email da Atlassian, dois-pontos e o token: voce@empresa.com:TOKEN.",
         git: "O token que o servidor aceita como senha do git. Se ele pede um usuário, escreva usuario:token.",
       },
+    },
+    clarity: {
+      token: "Token da API",
+      steps:
+        "No Clarity, abra o projeto, vá em Settings › Data Export e escolha Generate new API token. Copie o token e cole aqui. Cada token lê um projeto. O Clarity permite 10 leituras por dia por projeto.",
     },
     telegram: {
       token: "Token do bot",
@@ -18624,6 +18675,7 @@ export const ptBR = {
       ownerBoth: "O responsável é uma pessoa ou um cargo, não os dois. Escolha um.",
       /** `agent.owner_role_unknown`: the role picked as owner is gone. */
       ownerRoleUnknown: "Esse cargo não existe mais neste workspace. Escolha outro responsável.",
+      archiveSuccessor: "Escolha um agente do time para quem você pode passar isso.",
     },
     account: {
       notRestorable: "Esta conta não pode mais ser restaurada.",
@@ -27468,7 +27520,6 @@ export const ptBR = {
       place: "Chamada de voz em {{place}}",
       dm: "Chamada de voz",
       decline: "Recusar",
-      reply: "Responder",
       answer: "Atender",
     },
     stillHere: {
@@ -27525,5 +27576,8 @@ export const ptBR = {
     transcript: "Transcrição",
     noTranscript: "Esta chamada não tem transcrição.",
     due: "Prazo {{date}}",
+    writing: "Escrevendo o resumo",
+    failed: "Não foi possível escrever o resumo",
+    readTranscript: "Ler a transcrição",
   },
 } satisfies LocaleStrings;

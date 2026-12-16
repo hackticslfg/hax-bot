@@ -452,15 +452,30 @@ describe("calls", () => {
             model: "x",
             content: [],
             stop_reason: null,
-            usage: { input_tokens: 5, output_tokens: 1 },
+            usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 900, cache_creation_input_tokens: 40 },
           },
         },
         { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
         { type: "message_stop" },
       ]),
     );
-    await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
-      { model: id, system: "s", messages: [{ role: "user", content: "hi" }], maxTokens: 100 },
+    const result = await createCustomProvider({ fetch: fetcher, maxRetries: 0 }).stream(
+      {
+        model: id,
+        system: "s",
+        messages: [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "hello" },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "and now?", cache: true },
+              { type: "text", text: "a note for this turn" },
+            ],
+          },
+        ],
+        maxTokens: 100,
+      },
       {
         apiKey: "k-123456789",
         endpoint: { style: "anthropic", baseURL: "https://gw.example/anthropic" },
@@ -470,6 +485,13 @@ describe("calls", () => {
     expect(requests[0]?.url).toStartWith("https://gw.example/anthropic/v1/messages");
     expect(requests[0]?.body.model).toBe("meta-llama/llama-4:70b");
     expect(requests[0]?.body.cache_control).toBeUndefined();
+    // Explicit cache points: after the system and after the conversation's end, none on what follows it.
+    expect(requests[0]?.body.system).toEqual([{ type: "text", text: "s", cache_control: { type: "ephemeral" } }]);
+    expect((requests[0]?.body.messages as { content: unknown }[] | undefined)?.at(-1)?.content).toEqual([
+      { type: "text", text: "and now?", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "a note for this turn" },
+    ]);
+    expect(result.usage).toMatchObject({ inputTokens: 5, cacheReadTokens: 900, cacheWriteTokens: 40 });
 
     const refused = scripted(JSON.stringify({ error: { message: "model llama-9 not found" } }), 404);
     const error = await createCustomProvider({ fetch: refused.fetcher, maxRetries: 0 })

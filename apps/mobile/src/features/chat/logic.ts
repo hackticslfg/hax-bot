@@ -89,15 +89,25 @@ export function bubbleFaceAt(run: RunPosition, hasBubble: boolean) {
 }
 
 /** In display order after the words. All visible changes share one card, even when the agent made several. */
-export function replyCards(m: Message, requests: number) {
+export function replyCards(m: Message, requests: number, summary = false) {
   const agent = m.author.type === "agent";
   const receipts = agent && m.actions?.length ? shownReceipts(m) : [];
   const work = agent && m.longWork;
   const routines = agent && !m.local && m.meta?.routineRuns ? routineRunsOf(m.meta) : [];
   const workIndex = Number(receipts.length > 0);
   const routineIndex = workIndex + Number(Boolean(work));
-  const requestIndex = routineIndex + routines.length;
-  return { receipts, work, routines, workIndex, routineIndex, requestIndex, cardCount: requestIndex + requests };
+  const summaryIndex = routineIndex + routines.length;
+  const requestIndex = summaryIndex + Number(summary);
+  return {
+    receipts,
+    work,
+    routines,
+    workIndex,
+    routineIndex,
+    summaryIndex,
+    requestIndex,
+    cardCount: requestIndex + requests,
+  };
 }
 
 /**

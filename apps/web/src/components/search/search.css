@@ -281,7 +281,8 @@ html:not([data-pointer]) .search-box__x:focus-visible {
 .search-result:is(:hover, :focus-within) {
   box-shadow: var(--e2);
 }
-.search-result:is(:hover, :focus-within) .search-result__jump {
+.search-result:hover .search-result__jump,
+.search-result:focus-within .search-result__jump {
   opacity: 1;
 }
 /* Touch has no hover: "Ir para" always shows. */

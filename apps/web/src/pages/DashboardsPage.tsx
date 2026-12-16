@@ -11,6 +11,7 @@ import { BoardFacts, roleNames, useCustomRoles } from "@/components/dashboards/p
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import "./dashboards.css";
 
 /**
@@ -22,6 +23,7 @@ import "./dashboards.css";
 export function DashboardsPage() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  usePageTitle([t("dashboards.title")]);
   const list = useDashboards(org.id);
   const members = useMembers(org.id);
   const roles = useCustomRoles(org.id);

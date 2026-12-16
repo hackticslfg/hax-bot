@@ -21,6 +21,7 @@ import type {
   ApprovalCovers,
   ApprovalRule,
   ArchivedChannel,
+  ArchiveImpact,
   AuditRow,
   AuthConfig,
   Availability,
@@ -661,6 +662,8 @@ export interface FakeState {
   former?: FormerAgent[];
   /** Agents archived here, as they were: `agents.unarchive` puts them back in the team. */
   archivedAgents?: Agent[];
+  /** What depends on an agent, for its archive dialog: every agent the same; none set, nothing depends on it. */
+  archiveImpact?: ArchiveImpact | null;
   /** The archived channels the viewer may bring back (`chat.archived`). */
   archivedChannels?: ArchivedChannel[];
   channels: Channel[];
@@ -3683,16 +3686,33 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return state.mailLoss?.[agentId] ?? [];
       },
       // Out of the team, kept to come back: Desfazer puts it back where it was.
-      archive: async (orgId, agentId) => {
-        log("agents.archive", orgId, agentId);
+      archiveImpact: async (orgId, agentId) => {
+        log("agents.archiveImpact", orgId, agentId);
+        if (state.archiveImpact === null) throw new Error("no archive impact");
+        return (
+          state.archiveImpact ?? {
+            routines: { count: 0, names: [] },
+            widgets: { count: 0, boards: [] },
+            tasks: { count: 0, items: [] },
+            channels: { count: 0, leads: [], answers: [] },
+            approvals: { count: 0 },
+            surfaces: [],
+            successors: state.agents.filter((a) => a.id !== agentId).map((a) => a.id),
+            suggested: null,
+          }
+        );
+      },
+      archive: async (orgId, agentId, choices) => {
+        log("agents.archive", orgId, agentId, ...(choices ? [choices] : []));
         const was = state.agents.find((a) => a.id === agentId);
-        if (!was) return;
+        if (!was) return null;
         state.archivedAgents = [...(state.archivedAgents ?? []).filter((a) => a.id !== agentId), was];
         state.agents = state.agents.filter((a) => a.id !== agentId);
         state.former = [
           ...(state.former ?? []).filter((a) => a.id !== agentId),
           { id: was.id, name: was.name, role: was.role, appearance: was.appearance ?? null, deleted: false },
         ];
+        return choices ? { routines: 0, routinesKept: 0, tasks: 0, channels: 0 } : null;
       },
       unarchive: async (orgId, agentId) => {
         log("agents.unarchive", orgId, agentId);

@@ -45,6 +45,7 @@ import Animated, {
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  FacePile,
   type HeaderAction,
   type HeaderMenuItem,
   type IconName,
@@ -397,14 +398,12 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
   const leading = who ? (
     <Face who={who} size={LIST_AVATAR} mode="idle" live={false} />
   ) : join ? (
-    <View style={styles.faces}>
+    <FacePile size={JOIN_FACE} ground={c.bg}>
       {join.faces.map((face, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two names at most, and two people can share one
-        <View key={`${i}-${face}`} style={i > 0 ? styles.overlap : undefined}>
-          <PersonAvatar name={face} size={JOIN_FACE} />
-        </View>
+        <PersonAvatar key={`${i}-${face}`} name={face} size={JOIN_FACE} />
       ))}
-    </View>
+    </FacePile>
   ) : (
     <Tile icon="bell" size={LIST_AVATAR} />
   );
@@ -849,8 +848,6 @@ const styles = StyleSheet.create({
   cards: { paddingHorizontal: 16, paddingVertical: 6 },
   // What is decided right under a row starts at the row's words (the text column at 80), not under its face.
   change: { paddingLeft: LIST_INSET, paddingRight: 16, paddingBottom: 12 },
-  faces: { flexDirection: "row" },
-  overlap: { marginLeft: -6 },
   divider: { position: "absolute", top: 0, left: LIST_INSET, right: 0, height: StyleSheet.hairlineWidth },
   more: { alignItems: "center", paddingTop: 20, paddingBottom: 8 },
 });

@@ -7245,10 +7245,42 @@
     "archive": {
       "action": "{{name}} ajanını arşivle",
       "button": "Arşivle",
-      "help": "Ajan listesinden ve kanallardan çıkar, rutinler durur. Sohbetler, bellek ve geçmiş korunur.",
+      "help": "Ekipten ayrılır. Rutinlerini, görevlerini ve kanallarını kimin devralacağını siz seçersiniz. Sohbetler ve bellek korunur.",
       "title": "{{name}} arşivlensin mi?",
       "text": "{{name}} ajan listesinden ve kanallardan çıkar, rutinler durur. Sohbetler, bellek ve geçmiş korunur.",
-      "done": "{{name}} arşivlendi."
+      "done": "{{name}} arşivlendi.",
+      "intro": "{{name}} ekipten ayrılıyor. Ona bağlı olanlara ne olacağını seçin.",
+      "alone": "{{name}} ekipten ayrılıyor. Ona bağlı bir şey yok.",
+      "kept": "Korunanlar: bellek, sohbetler, uygulamalar, anahtarlar, bilgisayar ve oturum. Arşivden çıkarırsanız hepsi geri gelir.",
+      "handTo": "{{name}} ajanına devret",
+      "takesOver": "{{name}} devralır",
+      "keepPaused": "Duraklatılmış bırak",
+      "unassigned": "Atanmamış bırak",
+      "nobody": "Kimse",
+      "who": "Kim devralır: {{group}}",
+      "routinesKept_one": "{{count}} rutin duraklatılmış kaldı.",
+      "routinesKept_other": "{{count}} rutin duraklatılmış kaldı.",
+      "groups": {
+        "routines": "Rutinler",
+        "widgets": "Pano widget'ları",
+        "tasks": "Açık görevler",
+        "channels": "Kanallar",
+        "approvals": "Onay bekliyor"
+      },
+      "widgetsOn_one": "{{boards}} panosunda",
+      "widgetsOn_other": "{{boards}} panolarında",
+      "widgetsAny": "Çalışma alanının panolarında",
+      "channelsLeads": "Yönetir: {{channels}}",
+      "channelsAnswers": "Çalıştığı kanallar: {{channels}}",
+      "channelsBoth": "Yönetir: {{leads}}. Çalıştığı kanallar: {{answers}}",
+      "approvalsText": "Henüz kimsenin karar vermediği istekler",
+      "surfacesText_one": "{{accounts}} yanıt vermeyi bırakır",
+      "surfacesText_other": "{{accounts}} yanıt vermeyi bırakır",
+      "outcome": {
+        "widgets": "Rutinlerle birlikte gider",
+        "approvals": "İptal edilir",
+        "surfaces": "Duraklatılmış kalır"
+      }
     },
     "delete": {
       "action": "{{name}} ajanını sil",
@@ -8869,6 +8901,10 @@
     "telegram_messages_read": {
       "label": "Mesajları okuma",
       "description": "Botun sohbetlerini listeler, ona veya bulunduğu yerde yazılanları okur."
+    },
+    "clarity_insights_read": {
+      "label": "Panoyu okuma",
+      "description": "Projenin son 1 ila 3 günlük rakamlarını tarayıcıya, cihaza, ülkeye, kaynağa, kampanyaya veya sayfaya göre okuma. Clarity proje başına günde 10 okumaya izin verir."
     },
     "telegram_messages_write": {
       "label": "Mesaj gönderme",
@@ -14955,6 +14991,10 @@
         "1": "Ziyaretleri, hunileri ve geliri görür",
         "2": "Huni oluşturur ve düzenler"
       },
+      "clarity": {
+        "1": "Son 3 günün trafiğini ve etkileşimini görme",
+        "2": "Öfke tıklamalarını, ölü tıklamaları ve hataları bulma"
+      },
       "meta_ads": {
         "1": "Kampanyaları ve sonuçları görür",
         "2": "Kampanya oluşturur ve ayarlar",
@@ -15349,6 +15389,7 @@
       "mixpanel": "Olaylar, raporlar ve huniler.",
       "amplitude": "Grafikler, panolar ve deneyler.",
       "himetrica": "Ziyaretçiler, huniler, gelir ve arama trafiği.",
+      "clarity": "Bir Clarity projesinin son 3 gündeki trafiği, etkileşimi ve hayal kırıklığı sinyalleri.",
       "meta_ads": "Facebook ve Instagram reklam kampanyaları ve sonuçları.",
       "tiktok_ads": "TikTok reklam kampanyaları, reklam grupları, reklamlar ve sonuçları.",
       "klaviyo": "Kampanyalar, akışlar, listeler ve profiller.",
@@ -16265,6 +16306,7 @@
       "ignore_usage_limit": "Kullanım sınırını yok say",
       "send_feedback": "Geri bildirim gönder",
       "offer_feedback": "Sorun bildirmeyi öner",
+      "live_insights": "Clarity panosunu okuma",
       "list_chats": "Sohbetleri listele",
       "read_messages": "Mesajları oku",
       "get_chat": "Sohbeti gör",
@@ -16649,6 +16691,10 @@
         "bitbucket": "Depolara ve pull request’lere yazma izni olan bir çalışma alanı veya depo erişim belirteci. Kendi API belirtecinizle, Atlassian e-postanızı, iki nokta üst üste ve belirteci yazın: you@company.com:TOKEN.",
         "git": "Sunucunun git parolası olarak kabul ettiği belirteç. Kullanıcı adı isterse username:token yazın."
       }
+    },
+    "clarity": {
+      "token": "API belirteci",
+      "steps": "Clarity’de projenizi açın, Settings › Data Export’a gidin ve Generate new API token’ı seçin. Belirteci kopyalayıp buraya yapıştırın. Her belirteç bir projeyi okur. Clarity proje başına günde 10 okumaya izin verir."
     },
     "telegram": {
       "token": "Bot token'ı",
@@ -17769,7 +17815,8 @@
       "undoForbidden": "Bunu yalnızca ajanın çalıştığı kişi, sahibi veya bir yönetici geri alabilir.",
       "undoSkillsAdmins": "Becerilerindeki bir değişikliği yalnızca ajanı düzenleyebilenler geri alabilir veya yineleyebilir.",
       "ownerBoth": "Sahip bir kişi ya da bir roldür, ikisi birden olamaz. Birini seçin.",
-      "ownerRoleUnknown": "Bu rol artık bu çalışma alanında yok. Başka bir sahip seçin."
+      "ownerRoleUnknown": "Bu rol artık bu çalışma alanında yok. Başka bir sahip seçin.",
+      "archiveSuccessor": "Ekipten bunu devredebileceğiniz bir ajan seçin."
     },
     "account": {
       "notRestorable": "Bu hesap artık geri yüklenemez.",
@@ -26033,7 +26080,6 @@
       "place": "{{place}} içinde sesli arama",
       "dm": "Sesli arama",
       "decline": "Reddet",
-      "reply": "Yanıtla",
       "answer": "Cevapla"
     },
     "stillHere": {
@@ -26088,6 +26134,9 @@
     "recap": "Özet",
     "transcript": "Döküm",
     "noTranscript": "Bu aramanın dökümü yok.",
-    "due": "Son tarih {{date}}"
+    "due": "Son tarih {{date}}",
+    "writing": "Özet yazılıyor",
+    "failed": "Özet yazılamadı",
+    "readTranscript": "Dökümü oku"
   }
 }

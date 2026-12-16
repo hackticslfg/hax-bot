@@ -25,6 +25,7 @@ import { useOrg } from "@/providers/org";
 import {
   Button,
   EmptyState,
+  FacePile,
   GroupedFooter,
   GroupedList,
   GroupedRow,
@@ -84,13 +85,11 @@ export function AgentFaces({
 }) {
   if (agents.length === 0) return null;
   return (
-    <View style={styles.faces} accessible={false}>
-      {agents.slice(0, max).map((a, i) => (
-        <View key={a.id} style={i > 0 ? [styles.over, { borderColor: ground, borderRadius: size / 3 }] : null}>
-          <AgentFace agentId={a.id} size={size} live={false} />
-        </View>
+    <FacePile size={size} ground={ground}>
+      {agents.slice(0, max).map((a) => (
+        <AgentFace key={a.id} agentId={a.id} size={size} live={false} />
       ))}
-    </View>
+    </FacePile>
   );
 }
 
@@ -584,8 +583,5 @@ export function DisconnectSheet({
 const styles = StyleSheet.create({
   center: { textAlign: "center" },
   search: { paddingTop: 4, paddingBottom: 4 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  // Each face over the one before it, cut out of it by a ring of the color under them.
-  over: { marginLeft: -4, borderWidth: 1.5 },
   sheet: { gap: 12 },
 });

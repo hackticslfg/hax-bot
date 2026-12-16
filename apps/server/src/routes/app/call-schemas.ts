@@ -108,7 +108,7 @@ export const CallRecapCard = z
       .array(z.object({ title: z.string().max(200), text: z.string().max(4000), atMs: z.number().int().nullable() }))
       .max(30),
     words: z.number().int(),
-    state: z.enum(["posted", "tasks_made"]),
+    state: z.enum(["writing", "posted", "tasks_made", "failed"]),
   })
   .openapi("CallRecapCard");
 

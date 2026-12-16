@@ -5,6 +5,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { isImportedPage, outlineOf, type WikiFolder, wikiSlug, wikiTree } from "@agenteschat/client/lib/wiki";
 import {
+  AvatarStack,
   Button,
   Checkbox,
   EmptyState,
@@ -36,6 +37,7 @@ import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { copyText } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
 import type { VaultFile } from "@/lib/obsidian";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./wiki.css";
 import { typingInField } from "@/lib/keys";
@@ -124,6 +126,17 @@ export function WikiPage({ slug, newTitle }: { slug?: string; newTitle?: string 
     return () => window.removeEventListener("keydown", onKey);
   });
   const drop = useVaultDrop((files) => setImporting({ files }), writes && importing === null && writing === null);
+  // What the middle shows names the tab: "Onboarding · Wiki · Acme".
+  usePageTitle([
+    writing
+      ? writing.title || t("wiki.newPage")
+      : view === "graph"
+        ? t("wiki.graph")
+        : view === "trash"
+          ? t("wiki.trash.title")
+          : slug && (current?.title ?? openPage?.title),
+    t("shell.wiki"),
+  ]);
 
   let center: ReactNode;
   if (tree.isError && !tree.data) center = <ErrorState error={tree.error} onRetry={() => void tree.refetch()} />;
@@ -725,7 +738,7 @@ function WikiHome({
                     params={{ orgId: org.id, slug: r.slug }}
                     className="wiki-read"
                   >
-                    <span className="wiki-read__crew">
+                    <AvatarStack className="wiki-read__crew">
                       {r.agents.slice(0, 3).map((a) => (
                         <AgentAvatar
                           key={a.agentId}
@@ -734,7 +747,7 @@ function WikiHome({
                           size="sm"
                         />
                       ))}
-                    </span>
+                    </AvatarStack>
                     <span className="wiki-read__t">
                       <b>{r.title}</b>
                       <small>

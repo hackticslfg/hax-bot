@@ -111,6 +111,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useInboxWaiting } from "@/hooks/useInboxWaiting";
 import { matchesNow } from "@/hooks/useMatchMedia";
 import { lookOf } from "@/lib/look";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import {
   ApprovalLinesProvider,
@@ -1322,14 +1323,8 @@ export function NotificationsPage({
   const waitingTotal = useInboxWaiting(org.id, counts?.waiting);
   const nothing = filter === "all" && !linked && list.isSuccess && (counts?.all ?? 0) === 0 && items.length === 0;
 
-  // The tab says how many are unread.
-  useEffect(() => {
-    const previous = document.title;
-    document.title = unreadTotal ? t("notifications.docTitleUnread", { count: unreadTotal }) : title;
-    return () => {
-      document.title = previous;
-    };
-  }, [unreadTotal, t, title]);
+  // The tab says how many are unread: "(3) Caixa de entrada · Acme".
+  usePageTitle([unreadTotal ? t("notifications.docTitleUnread", { count: unreadTotal }) : title]);
 
   // The first item opens by itself beside the list: what waits on me first. Where the screen shows one of the two,
   // the list stays until the person picks.

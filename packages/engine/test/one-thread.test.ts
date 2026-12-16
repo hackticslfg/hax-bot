@@ -5,7 +5,6 @@ import {
   consultationConversation,
   createAgent,
   endWork,
-  handOffsFrom,
   insertMessage,
   listMessages,
   onConsultedRunFinished,
@@ -14,6 +13,7 @@ import {
   type ToolContext,
 } from "../src";
 import { reachOf, settleReach } from "../src/reach";
+import { replyThreadOf } from "../src/runs";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -103,14 +103,19 @@ async function chain() {
   return { atlas, mila, dev, atlasRun, toAtlas, toMila };
 }
 
-describe("one subject, one thread: a turn that hands work on goes on under the message that asked", () => {
-  test("the hand-off moves the turn under the person's message, and every work of the chain reports there", async () => {
+describe("a hand-off stays where the person asked: the turn and the chain answer in the main conversation", () => {
+  test("the turn that hands work on stays in the main timeline, and every work of the chain reports there", async () => {
     f = await setup({ askAgent: true });
     const { dev } = await chain();
-    expect((await runOf(dev.id)).replyInThread).toBe(true);
+    const after = await runOf(dev.id);
+    expect(after.replyInThread).toBe(false);
+    expect(replyThreadOf(after)).toBeNull();
     const all = await works();
     expect(all).toHaveLength(2);
-    for (const w of all) expect(w).toMatchObject({ channelId: f.general.id, handedThreadId: dev.triggerMessageId });
+    for (const w of all) expect(w).toMatchObject({ channelId: f.general.id, handedThreadId: null });
+    // Nothing marks the person's message as a hand-off thread.
+    const [trigger] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, dev.triggerMessageId));
+    expect(trigger?.meta.handOffThread).toBeUndefined();
   });
 
   test("in a DM with the agent too", async () => {
@@ -119,28 +124,25 @@ describe("one subject, one thread: a turn that hands work on goes on under the m
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
     const dev = await devRun("ship the pricing page", dm.id);
     await tell(dev, "@atlas", "Ship the pricing page.");
-    expect((await runOf(dev.id)).replyInThread).toBe(true);
-    expect((await works())[0]).toMatchObject({ channelId: dm.id, handedThreadId: dev.triggerMessageId });
+    expect((await runOf(dev.id)).replyInThread).toBe(false);
+    expect((await works())[0]).toMatchObject({ channelId: dm.id, handedThreadId: null });
   });
 
   for (const place of ["DM", "channel"]) {
-    test(`a new message in the ${place} stays out of an automatic hand-off thread, even from the same person`, async () => {
+    test(`the person's next message in the ${place} is answered in the main conversation, not in a thread`, async () => {
       f = await setup({ askAgent: true });
       await addAgent("Atlas");
       const channel = place === "DM" ? await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }) : f.general;
       const dev = await devRun("@dev ship the pricing page", channel.id);
       await tell(dev, "@atlas", "Ship the pricing page.");
-      const send = (body: string, threadId?: string) =>
-        postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, channel.id, { body, threadId });
-
-      const next = await send(place === "DM" ? "What is on the calendar?" : "@dev what is on the calendar?");
-      const [fresh] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, next.id));
-      expect(fresh).toMatchObject({ agentId: f.agent.id, threadRootId: next.id, replyInThread: false });
-      if (!fresh) throw new Error("no main conversation run");
-      expect(await handOffsFrom(f.db, fresh)).toEqual([]);
-      expect(await handOffsFrom(f.db, await runOf(dev.id))).toHaveLength(1);
-      const detail = await send("@dev use the new prices", dev.triggerMessageId);
-      expect((await runOf(dev.id)).pendingMessageIds).toEqual([detail.id]);
+      const next = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, channel.id, {
+        body: place === "DM" ? "What is on the calendar?" : "@dev what is on the calendar?",
+      });
+      // Whether it joins the turn still going or starts one of its own, the answer is in the main timeline.
+      const runs = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+      const answering = runs.find((r) => r.triggerMessageId === next.id || r.pendingMessageIds.includes(next.id));
+      if (!answering) throw new Error("nobody answers the message");
+      expect(replyThreadOf(answering)).toBeNull();
     });
   }
 
@@ -162,21 +164,21 @@ describe("one subject, one thread: a turn that hands work on goes on under the m
     expect((await runOf(dev.id)).replyInThread).toBe(false);
   });
 
-  test("the thread lists every hand-off of the chain on its root, in start order, with its real asker", async () => {
+  test("the main timeline shows the hand-off as a line, and the agents' talk opens from there", async () => {
     f = await setup({ askAgent: true });
-    const { atlas, mila, dev, toAtlas, toMila } = await chain();
-    const thread = await listMessages(f.db, f.owner.id, f.org.id, f.general.id, { threadId: dev.triggerMessageId });
-    const [root] = thread;
-    expect(root?.id).toBe(dev.triggerMessageId);
-    expect(root?.handedWorks?.map((w) => [w.handedBy?.agentId, w.agentId])).toEqual([
-      [f.agent.id, atlas.id],
-      [atlas.id, mila.id],
-    ]);
-    expect(thread.slice(1).flatMap((m) => m.handedWorks ?? [])).toEqual([]);
-    // The main timeline keeps the message and its thread, no work lines.
+    const { atlas, dev, toAtlas, toMila } = await chain();
+    // The turn says who has it, in the main timeline, as it ends.
+    const said = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: dev.id, hop: dev.hop },
+      body: "Atlas has it.",
+    });
     const top = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
-    expect(top.flatMap((m) => m.handedWorks ?? [])).toEqual([]);
-    // A line down the chain opens from here, though its asker answered in the agents' DM.
+    expect(top.some((m) => m.threadId)).toBe(false);
+    const reply = top.find((m) => m.id === said.id);
+    expect(reply?.handedWorks?.map((w) => [w.handedBy?.agentId, w.agentId])).toEqual([[f.agent.id, atlas.id]]);
+    // Each exchange of the chain opens from the person's conversation, though its asker answered in the agents' DM.
     for (const c of [toAtlas, toMila])
       expect((await consultationConversation(f.db, f.org.id, f.general.id, c?.id ?? ""))?.consultation.id).toBe(
         c?.id ?? "",

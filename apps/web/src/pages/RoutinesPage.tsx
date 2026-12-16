@@ -193,6 +193,7 @@ import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { defaultRule, fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./issues.css";
@@ -319,6 +320,7 @@ export function RoutinesPage({ day, zone, scheduled }: CalendarLocation & { sche
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { org } = useOrg();
+  usePageTitle([t("routines.title")]);
   const dir = useDirectory(org.id);
   const routines = useRoutines(org.id);
   const now = useNow();

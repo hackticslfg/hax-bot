@@ -2,8 +2,10 @@ import type { Agent, Message } from "@agenteschat/client";
 import { useSurfaceLinks } from "@agenteschat/client";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { seesDetails } from "@agenteschat/client/lib/audience";
+import { callRecapOf } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames } from "@agenteschat/client/lib/format";
+import { serverBody } from "@agenteschat/client/lib/message-body";
 import {
   joinLineOf,
   type NoticeView,
@@ -38,6 +40,7 @@ import {
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { RecapCard } from "@/calls/RecapCard";
 import { MessageBody } from "@/chat/MessageBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -196,6 +199,27 @@ export function NoticeLine({ message }: { message: Message }) {
   });
   if (!view) return null;
   return <EventLine message={message} kind={notice.kind} view={view} />;
+}
+
+/**
+ * A line the workspace posts itself (`isSystemLine`): no face, name or time header, whoever it is stored as. A call's
+ * recap is its card, its time in the card's facts; the month's voice time used up is a pill with its time.
+ */
+export function SystemLine({ message }: { message: Message }) {
+  const { t, i18n } = useTranslation();
+  const time = formatTime(i18n.language, message.createdAt);
+  const card = callRecapOf(message.meta);
+  if (card)
+    return (
+      <div className="cn-system" data-message-id={message.id}>
+        <RecapCard message={message} card={card} time={time} />
+      </div>
+    );
+  return (
+    <EventPill className="cn-pill" mark={<Icon name="micOff" size={14} />} time={time} data-message-id={message.id}>
+      {serverBody(t, message.body, message.meta, i18n.language)}
+    </EventPill>
+  );
 }
 
 /** How long after a join its line still arrives with the newcomer waving. */

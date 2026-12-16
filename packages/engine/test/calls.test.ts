@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, userTopic } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
+  type CallRecapCard,
   type CallsEngine,
   callPresence,
   callRecapOf,
   callsAvailable,
+  claimJobs,
   createChannel,
   declineCall,
   endCall,
   endpointPricesFromUsd,
+  failCallRecap,
   forgetVoiceConfig,
   IDLE_END_MS,
   insertMessage,
@@ -286,15 +289,37 @@ test("the recap: the right hand posts the card once, and Make tasks makes them o
   expect(await f.db.select().from(schema.callUtterances).where(eq(schema.callUtterances.callId, call.id))).toHaveLength(
     3,
   );
+  const events = f.listen(room.id);
   await endCall(calls, call.id, "empty");
   const [job] = await f.db
     .select()
     .from(schema.outbox)
     .where(eq(schema.outbox.dedupeKey, `call.recap:${call.id}`));
   expect(job).toBeDefined();
+  // Quick work, so a workspace's busy agents never hold it back: claimed with no room for long jobs at all.
+  expect(
+    (await claimJobs(f.db, { workerId: "recap", maxLong: 0, now: job?.nextAttemptAt })).map((j) => j.id),
+  ).toContain(job?.id as string);
+  // The card is in the conversation the moment the call ends, writing.
+  const recapMessages = () =>
+    f.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.channelId, room.id), sql`${schema.messages.meta} ? 'callRecap'`));
+  const [writing] = await recapMessages();
+  expect(callRecapOf(writing?.meta as Record<string, unknown>)).toMatchObject({
+    callId: call.id,
+    state: "writing",
+    actionItems: [],
+    words: 51,
+  });
   RECAP.actionItems[0] = { text: "Ship the login fix", owner: `u:${f.owner.id}`, due: "2027-01-08" };
   const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
-  expect(messageId).not.toBeNull();
+  // Filled in where it stands, never a second message.
+  expect(messageId).toBe(writing?.id as string);
+  expect(await recapMessages()).toHaveLength(1);
+  const updates = events.filter((e) => e.type === "call_recap.updated") as unknown as { recap: CallRecapCard }[];
+  expect(updates.map((e) => e.recap.state)).toEqual(["posted"]);
   expect(await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id)).toBeNull();
   const [posted] = await f.db
     .select()
@@ -333,6 +358,37 @@ test("the recap: the right hand posts the card once, and Make tasks makes them o
   expect(tasks).toHaveLength(1);
 });
 
+test("a recap its job gives up on says so on its card, once", async () => {
+  const room = await channel("recap-failed");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const words = "we looked at the deploy that failed last night and agreed what to do next about it";
+  await applyVoiceEvents(calls, [
+    {
+      id: "fail1",
+      type: "utterances",
+      callId: call.id,
+      items: [
+        { speaker: `u:${f.owner.id}`, startMs: 0, endMs: 4000, text: words, lang: "en" },
+        { speaker: `u:${f.owner.id}`, startMs: 5000, endMs: 9000, text: words, lang: "en" },
+        { speaker: `u:${f.owner.id}`, startMs: 10_000, endMs: 14_000, text: words, lang: "en" },
+      ],
+    },
+  ]);
+  await endCall(calls, call.id, "empty");
+  await expect(postCallRecap({ ...calls, resolveModel: async () => null }, call.id)).rejects.toThrow();
+  await failCallRecap(calls, call.id);
+  const [ended] = await f.db.select().from(schema.calls).where(eq(schema.calls.id, call.id));
+  const [message] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, ended?.recapMessageId as string));
+  expect(callRecapOf(message?.meta as Record<string, unknown>)?.state).toBe("failed");
+  // A late success never overwrites what people were told.
+  expect(await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id)).toBeNull();
+});
+
 test("a short call gets no recap", async () => {
   const room = await channel("short-call");
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
@@ -348,6 +404,8 @@ test("a short call gets no recap", async () => {
   ]);
   await endCall(calls, call.id, "empty");
   expect(await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id)).toBeNull();
+  const [ended] = await f.db.select().from(schema.calls).where(eq(schema.calls.id, call.id));
+  expect(ended?.recapMessageId).toBeNull();
 });
 
 test("the first agent out of voice time gets one line from the right hand, never two", async () => {
@@ -536,6 +594,34 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   ]);
   // A spoken answer asks for the least thinking the model allows.
   expect(sent?.request.effort).toBe("none");
+  // The conversation ends on a cache point, and the turn's notes come after it, out of the cached prefix.
+  await voiceReply(
+    withServer,
+    {
+      ...ask,
+      messages: [
+        { role: "user", content: "Ada: How did the deploy go?" },
+        { role: "assistant", content: "It went out at noon." },
+        { role: "user", content: "Ada: And the rollback plan?" },
+      ],
+      notes: "Ada just asked you this out loud.",
+    },
+    () => {},
+  );
+  expect(f.provider.calls.at(-1)?.request).toMatchObject({
+    system: ask.system,
+    messages: [
+      { role: "user", content: "Ada: How did the deploy go?" },
+      { role: "assistant", content: "It went out at noon." },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Ada: And the rollback plan?", cache: true },
+          { type: "text", text: "Ada just asked you this out loud." },
+        ],
+      },
+    ],
+  });
   const voiceRow = await usageRow(reply.usageRecordId);
   expect(voiceRow).toMatchObject({ agentId: f.agent.id, provider: "custom", credentialId: null, model: sentId });
   expect(voiceRow?.costNanoUsd).toBe((voiceRow?.inputTokens ?? 0) * 100 + (voiceRow?.outputTokens ?? 0) * 400);
@@ -589,5 +675,5 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
     }),
   ).rejects.toThrow();
   expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
-  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(2);
+  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(3);
 });

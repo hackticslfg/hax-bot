@@ -43,6 +43,7 @@ import {
   DecisionEdges,
   DecisionKeys,
   Disclosure,
+  FacePile,
   Icon,
   LineIcon,
   MESSAGE_CARD_X,
@@ -766,13 +767,17 @@ export function ThreadLink({ thread }: { thread: ThreadInfo }) {
       style={[styles.tlinkBox, surface, cardCorners]}
       contentStyle={styles.tlink}
     >
-      <View style={styles.faces}>
-        {faces.map((f, i) => (
-          <View key={`${f.type}:${f.id}`} style={i > 0 ? styles.overlap : undefined}>
-            <Face who={f} size={20} live={false} mode={f.type === "agent" && f.id === worker ? "run" : "idle"} />
-          </View>
+      <FacePile size={20} ground={surface.backgroundColor} style={styles.faces}>
+        {faces.map((f) => (
+          <Face
+            key={`${f.type}:${f.id}`}
+            who={f}
+            size={20}
+            live={false}
+            mode={f.type === "agent" && f.id === worker ? "run" : "idle"}
+          />
         ))}
-      </View>
+      </FacePile>
       {thread.replyCount > 0 ? (
         <>
           <Count value={thread.replyCount} size={13} />
@@ -846,13 +851,11 @@ export function FileCommentsLink({
       style={[styles.tlinkBox, surface, cardCorners]}
       contentStyle={styles.tlink}
     >
-      <View style={styles.faces}>
-        {faces.map((f, i) => (
-          <View key={`${f.type}:${f.id}`} style={i > 0 ? styles.overlap : undefined}>
-            <Face who={f} size={20} live={false} />
-          </View>
+      <FacePile size={20} ground={surface.backgroundColor} style={styles.faces}>
+        {faces.map((f) => (
+          <Face key={`${f.type}:${f.id}`} who={f} size={20} live={false} />
         ))}
-      </View>
+      </FacePile>
       <Text variant="label" tone="ink2" numberOfLines={1} style={styles.shrink}>
         {label}
       </Text>
@@ -902,13 +905,11 @@ export function ThreadReplyingLink({
       contentStyle={styles.tlink}
     >
       {/* Each replying agent's face in its own aura (ADR 0084 §26), never one sign in the first one's colour. */}
-      <View style={styles.faces}>
-        {agentIds.slice(0, 2).map((id, i) => (
-          <View key={id} style={i > 0 ? styles.overlap : undefined}>
-            <Face who={{ type: "agent", id }} size={20} live={false} mode="run" />
-          </View>
+      <FacePile size={20} ground={surface.backgroundColor} style={styles.faces}>
+        {agentIds.slice(0, 2).map((id) => (
+          <Face key={id} who={{ type: "agent", id }} size={20} live={false} mode="run" />
         ))}
-      </View>
+      </FacePile>
       <Text variant="label" tone="ink2" numberOfLines={1} style={styles.shrink}>
         {label}
       </Text>
@@ -972,6 +973,5 @@ const styles = StyleSheet.create({
     minHeight: THREAD_LINK,
     paddingHorizontal: MESSAGE_CARD_X,
   },
-  faces: { flexDirection: "row", marginRight: 2 },
-  overlap: { marginLeft: -6 },
+  faces: { marginRight: 2 },
 });

@@ -32,7 +32,7 @@ describe("an agent's row mounts only the cards its message carries", () => {
       "{isAgent && teamProposalOf(meta) ? <TeamCard message={m} /> : null}",
       "{isAgent && actionCardOf(meta) ? <OfferCard message={m} /> : null}",
       "{isAgent && messageProposalCards(meta).length > 0 ? <InstructionProposals message={m} /> : null}",
-      "{isAgent && teamWeekCardOf(meta) ? <TeamWeek message={m} /> : null}",
+      "{summary ? cardAt(<TeamWeek message={m} />, summaryIndex) : null}",
     ])
       expect({ gate, drawn: flatRow.includes(gate) }).toEqual({ gate, drawn: true });
     expect(row).toContain(

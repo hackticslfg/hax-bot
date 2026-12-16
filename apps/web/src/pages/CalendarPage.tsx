@@ -71,6 +71,7 @@ import { calendarBounds } from "@/lib/calendar-range";
 import type { CalendarLocation } from "@/lib/calendar-search";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./calendar.css";
 
@@ -109,6 +110,7 @@ const shortcutsFree = (e: KeyboardEvent) => {
 export function CalendarPage({ day, zone, view: requested }: CalendarLocation & { view?: CalendarView }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("calendar.title")]);
   const toast = useToast();
   const actors = useActors();
   const navigate = useNavigate();

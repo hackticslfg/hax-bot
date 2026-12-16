@@ -158,9 +158,16 @@ test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by defa
     t = undefined;
     return model;
   };
-  expect((await built(reply))?.endpoint).toEqual({ style: "openai", baseURL: "https://api.example.com" });
+  const openai = await built(reply);
+  expect(openai?.endpoint).toEqual({ style: "openai", baseURL: "https://api.example.com" });
+  expect(openai?.prices).toEqual({ input: 100, output: 400, cacheRead: 100, cacheWrite: 100 });
+  // Nano-USD per token: the Messages API's cache read is a tenth of input, its 5-minute write 1.25 times it.
   expect(await built({ ...reply, VOICE_REPLY_STYLE: "anthropic" })).toMatchObject({
     endpoint: { style: "anthropic", baseURL: "https://api.example.com" },
     model: "small-model",
+    prices: { input: 100, output: 400, cacheRead: 10, cacheWrite: 125 },
   });
+  expect(
+    (await built({ ...reply, VOICE_REPLY_STYLE: "anthropic", VOICE_REPLY_PRICES: "0.1,0.4,0.02,0.2" }))?.prices,
+  ).toEqual({ input: 100, output: 400, cacheRead: 20, cacheWrite: 200 });
 });

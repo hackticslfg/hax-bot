@@ -2181,7 +2181,10 @@ async function replyRefFor(
   return replyRefOf(row);
 }
 
-/** Only a hand-off that moved a person's request out of the main timeline brings the result back there. */
+/**
+ * Only a hand-off that moved a person's request out of the main timeline brings the result back there: a thread made
+ * before ADR 0095's addendum of 2026-12-15, whose root keeps `meta.handOffThread`.
+ */
 export async function handOffRequest(db: Executor, orgId: string, channelId: string, rootId: string) {
   const [root] = await quotedRows(db, orgId, [rootId]);
   if (

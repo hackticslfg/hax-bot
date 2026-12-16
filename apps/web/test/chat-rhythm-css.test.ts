@@ -89,7 +89,7 @@ test("a card under a message stands the card gap off it, in its row or in one of
       (r) => r.selectors.some((x) => x.includes(s)) && r.declarations.some(([k, w]) => k === p && w === v),
     );
   expect(gapped(".ac-msg__text,.ac-msg-media)~:is(.rq,", "margin-top", "var(--msg-card-gap)")).toBe(true);
-  expect(gapped(".ac-msg--grouped:not(:has(.ac-msg__text)):has(.rq,", "--row-gap", "var(--msg-card-gap)")).toBe(true);
+  expect(gapped(".ac-msg--grouped[data-bare]:has(.rq,", "--row-gap", "var(--msg-card-gap)")).toBe(true);
   // The agent's own long work under its "Vou cuidar disso" is one of them.
   expect(
     gapped(

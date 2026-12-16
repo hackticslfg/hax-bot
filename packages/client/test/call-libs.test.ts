@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
-import { callIdentity, callRecapOf, parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "../src/lib/call-card";
+import {
+  callIdentity,
+  callRecapOf,
+  parseCallIdentity,
+  RECAP_WRITING_MAX_MS,
+  recapCanMakeTasks,
+  recapStateOf,
+  transcriptTurns,
+} from "../src/lib/call-card";
 import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
 import {
   CALL_IDLE_LEAVE_MS,
@@ -120,6 +128,17 @@ describe("call recap card", () => {
     expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "tasks_made" } })?.state).toBe("tasks_made");
     expect(callRecapOf({ callRecap: { title: "x" } })).toBeNull();
     expect(callRecapOf(null)).toBeNull();
+  });
+
+  test("a card writing as its call ends, and one whose writing stopped long ago, reads as failed", () => {
+    const writing = callRecapOf({ callRecap: { ...meta.callRecap, state: "writing" } });
+    expect(writing?.state).toBe("writing");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "failed" } })?.state).toBe("failed");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "later" } })?.state).toBe("posted");
+    const ended = Date.parse(meta.callRecap.endedAt);
+    expect(writing && recapStateOf(writing, ended + 30_000)).toBe("writing");
+    expect(writing && recapStateOf(writing, ended + RECAP_WRITING_MAX_MS + 1)).toBe("failed");
+    expect(writing && recapCanMakeTasks(writing)).toBe(false);
   });
 
   test("identities both ways, and one speaker's lines run together", () => {

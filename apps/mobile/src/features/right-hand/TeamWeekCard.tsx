@@ -33,11 +33,12 @@ import {
   teamWeekRowPlace,
   teamWeekRowState,
   teamWeekRowText,
+  teamWeekSectionKey,
   teamWeekTitleKey,
 } from "@agenteschat/client/lib/team-week";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, Platform, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
@@ -56,6 +57,7 @@ import {
 } from "@/ui";
 import { listRowBand, pastTwoLines } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
+import { CHAT_CARD_EDGES } from "@/ui/rhythm";
 import { os } from "@/ui/Text";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
@@ -66,6 +68,7 @@ import { chatHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
+import { teamWeekControls } from "./logic";
 import { openRightHandSettings } from "./SettingsScreen";
 
 const NANO = 1_000_000_000;
@@ -88,7 +91,7 @@ type FixRowData = Extract<TeamWeekRow, { proposalId: string }>;
 const isFix = (row: TeamWeekRow): row is FixRowData => "proposalId" in row;
 
 /**
- * Lodi's weekly card (ADR 0137 §9), as on the web: the four numbers two by two, what worked, then what needs doing. A
+ * Lodi's weekly card (ADR 0137 §9), as on the web. A
  * row that opens a place (approvals to decide, what waits on the reader, an agent that stopped) opens it on a tap;
  * Lodi's own fixes (a budget, a channel, a model, archiving an agent) are its review's to apply (ADR 0219), so each
  * says how that went, with Undo; every other suggestion comes marked, under its agent's face, and the card's one
@@ -111,6 +114,7 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
   const c = useColors();
   const cardTop = useCardTop();
   const frame = useMessageCardFrame();
+  const edges = frame.bubble ? CHAT_CARD_EDGES.bubbles : CHAT_CARD_EDGES.lines;
   const dir = useDirectory();
   const channels = useChannels(orgId).data ?? [];
   const proposals = useCardProposals(orgId, card.proposalIds);
@@ -157,6 +161,7 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
   const kpis = card.rows.filter((row) => row.kind === "kpi");
   const places = card.rows.filter((row) => opensPlace(row) && row.kind !== "kpi");
   const groups = teamWeekGroups(card.rows);
+  const sectionKey = teamWeekSectionKey(card);
   const dismissed = !!card.dismissedAt;
   const lodi = dir.agents.find(isRightHand);
   const lodiName = lodi?.name ?? "Lodi";
@@ -198,8 +203,9 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
   };
   return (
     // Its week ("How the team's week went, Oct 28 to Nov 3") is the message's text, above.
-    <View>
-      <View style={[styles.card, frame.style, cardTop]}>
+    <View style={cardTop}>
+      {frame.face}
+      <View style={[styles.card, frame.style, { paddingHorizontal: edges.x, paddingTop: edges.y }]}>
         <View style={styles.head}>
           <Text variant="cardKind">{t(teamWeekTitleKey(card))}</Text>
           {suggested.length > 0 && !dismissed ? (
@@ -242,10 +248,10 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
             {t("teamWeek.dismissed")}
           </Text>
         ) : places.length + groups.length > 0 ? (
-          <View style={styles.section}>
-            <Text variant="cardKind">{t(card.period === "day" ? "teamWeek.needsYou" : "teamWeek.improve")}</Text>
+          <View style={sectionKey ? styles.section : styles.single}>
+            {sectionKey ? <Text variant="cardKind">{t(sectionKey)}</Text> : null}
             {places.map((row, i) => {
-              const text = teamWeekRowText(t, locale, row, names);
+              const text = teamWeekRowText(t, locale, row, names, waiting.data?.items);
               return (
                 <PlaceRow
                   key={row.id}
@@ -325,7 +331,7 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
             ))}
           </View>
         ) : null}
-        <View style={[styles.foot, { borderTopColor: c.line2 }]}>
+        <View style={styles.foot}>
           {/* What the marked rows do, in one tap: gone once nothing open is left marked. */}
           {!dismissed && marked.length > 0 ? (
             <Button
@@ -336,31 +342,33 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
               onPress={() => void applyAll()}
             />
           ) : null}
-          {!dismissed && open.length > 0 ? (
-            <Button
-              variant="ghost"
-              wide
-              label={t("teamWeek.notNow")}
-              disabled={applying}
-              onPress={() => act.mutate({ messageId: message.id, act: { dismiss: true } }, { onError: failed })}
-            />
-          ) : null}
-          {prefs ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={openRightHandSettings}
-              hitSlop={{ left: 8, right: 8 }}
-              style={({ pressed }) => [styles.when, pressed && styles.pressed]}
-            >
-              <Text variant="footnote" tone="muted">
-                {teamWeekOn(prefs, period, admin) ? teamWeekWhen(t, locale, prefs, period) : t("teamWeek.off")}
-                {" · "}
-                <Text variant="footnote" tone="ink" style={styles.semibold}>
-                  {t("teamWeek.change")}
+          <View style={styles.controls}>
+            {!dismissed && open.length > 0 ? (
+              <RowAction
+                label={t("teamWeek.notNow")}
+                disabled={applying || act.isPending}
+                onPress={() => act.mutate({ messageId: message.id, act: { dismiss: true } }, { onError: failed })}
+              />
+            ) : null}
+            {prefs ? (
+              <PressScale
+                fill={false}
+                accessibilityRole="button"
+                onPress={openRightHandSettings}
+                hitSlop={{ left: 8, right: 8 }}
+                style={styles.when}
+                contentStyle={styles.whenContent}
+              >
+                <Text variant="footnote" tone="muted">
+                  {teamWeekOn(prefs, period, admin) ? teamWeekWhen(t, locale, prefs, period) : t("teamWeek.off")}
+                  {" · "}
+                  <Text variant="footnote" tone="ink" style={styles.semibold}>
+                    {t("teamWeek.change")}
+                  </Text>
                 </Text>
-              </Text>
-            </Pressable>
-          ) : null}
+              </PressScale>
+            ) : null}
+          </View>
         </View>
       </View>
     </View>
@@ -755,8 +763,6 @@ function Tick({ look }: { look: "on" | "off" | "done" | "none" }) {
 
 const styles = StyleSheet.create({
   card: {
-    paddingTop: 12,
-    paddingHorizontal: 14,
     borderRadius: 14,
     borderTopLeftRadius: 6,
     borderWidth: StyleSheet.hairlineWidth,
@@ -765,6 +771,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   semibold: { fontWeight: "600" },
   section: { marginTop: 16, gap: 8 },
+  single: { marginTop: 8 },
   // An icon on the first line of the words beside it.
   line: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   fill: { flex: 1, minWidth: 0 },
@@ -798,16 +805,6 @@ const styles = StyleSheet.create({
   weekLead: { marginTop: 12 },
   /** The reader's own numbers, right under the head or the lead, before the counts. */
   kpis: { marginTop: 12 },
-  foot: {
-    marginTop: 14,
-    marginHorizontal: -14,
-    paddingTop: 12,
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    gap: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  // A finger's 44 points tall, laid out as the line's 28: 8 above and below reach into the footer's gap and padding.
-  when: { alignSelf: "flex-start", minHeight: 44, marginVertical: -8, justifyContent: "center" },
-  pressed: { opacity: 0.6 },
+  foot: { marginTop: 12, paddingBottom: 4, gap: 8 },
+  ...teamWeekControls(os),
 });

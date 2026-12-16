@@ -494,7 +494,12 @@ html:not([data-pointer]) .issue-card:focus-visible {
 .issue-faces .ac-avatar-stack > .ac-avatar + .ac-avatar {
   margin-inline-start: -6px;
 }
-.issue-faces .ac-avatar-stack > .ac-avatar[data-kind="person"]:not(:has(img)) + .ac-avatar {
+/* Initials and drawn portraits keep their full width. Watching for img here made WebKit recalculate styles
+   across all open conversations whenever a link's icon changed, even with the board closed. */
+.issue-faces
+  .ac-avatar-stack
+  > .ac-avatar[data-kind="person"]:has(> :is(.ac-avatar__initials, .ac-portrait))
+  + .ac-avatar {
   margin-inline-start: 0;
 }
 /* Each face is cut out of what it stands on: the card's own face, a field's. */

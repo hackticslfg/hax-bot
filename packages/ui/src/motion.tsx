@@ -83,7 +83,8 @@ export function crossFade(el: HTMLElement, old: HTMLElement) {
     }
   }
   const calm = prefersReducedMotion();
-  const blur = calm ? "none" : "blur(2px)";
+  const cpuRenderer = typeof document !== "undefined" && document.documentElement.dataset.desktopRenderer === "cpu";
+  const blur = calm || cpuRenderer ? "none" : "blur(2px)";
   for (const child of Array.from(el.children))
     child.animate(
       [

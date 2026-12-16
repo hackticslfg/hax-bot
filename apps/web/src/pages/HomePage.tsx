@@ -52,6 +52,7 @@ import { useNow } from "@/hooks/useNow";
 import { agentLine, useAgentPresence } from "@/hooks/usePresence";
 import { TYPED_VALUES } from "@/i18n";
 import { lookOf } from "@/lib/look";
+import { usePageTitle } from "@/lib/page-title";
 import { RECENT_ICON } from "@/lib/recents";
 import { STORAGE_KEYS, storage, storedStrings } from "@/lib/storage";
 import "./home.css";
@@ -84,6 +85,8 @@ function useHomeFolds(userId: string, orgId: string) {
 export function HomePage() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  // The tab says where, not the greeting.
+  usePageTitle([t("shell.home")]);
   const fold = useHomeFolds(me.user.id, org.id);
   const dir = useDirectory(org.id);
   const now = useNow(60_000);

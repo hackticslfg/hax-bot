@@ -12,6 +12,7 @@ import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
+import { openCallRecap } from "./recap";
 import type { CallEndReason, CallJoin, CallKind, CallParticipantView, CallPresence, CallView } from "./types";
 
 const { calls, callParticipants, channels, agents, users } = schema;
@@ -646,6 +647,8 @@ export async function endCall(
   });
   if (!ended) return false;
   deps.wake?.();
+  // The recap's card shows at once, "writing", before the room closes and its last words come in.
+  if (ended.call.hadAgent) await openCallRecap(deps, callId).catch(() => null);
   await deps.voice.endCall(ended.call.orgId, callId).catch(() => "gone");
   for (const m of ended.missed) {
     if (!m.userId) continue;
