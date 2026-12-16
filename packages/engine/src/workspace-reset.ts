@@ -128,6 +128,10 @@ export const RESET_TOMBSTONES = ["agents", "right_hand_seats"] as const;
  */
 export const RESET_ERASES = [
   "integration_app_channels",
+  // The Nifty bot (ADR 0269) posts into one channel, so it goes with the channels. Its webhook in Nifty then gets 404s.
+  "nifty_installs",
+  "nifty_task_links",
+  "nifty_deliveries",
   "agent_actions",
   "agent_budget_periods",
   "agent_checkouts",

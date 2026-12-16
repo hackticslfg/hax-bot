@@ -1015,6 +1015,16 @@ organization can also keep its files in a bucket of its own (**Settings → Stor
 app you register with the vendor, their variables set as `docs/social-apps-checklist.md` says, step by step; without
 them the service doesn't show as connectable.
 
+**Nifty bot (optional, ADR 0269).** No variable of its own: each workspace connects its own bot, and it is off until
+someone who may manage connectors turns it on (`PUT /api/app/organizations/{orgId}/nifty/enabled`; the Settings card
+is not built yet, the routes are in `/api/reference` under Nifty). A person creates a Nifty member for the bot (its
+name and picture are the bot's), invites it to the projects it may work in, makes a personal access token for it in
+Nifty (**Settings → Profile → API Tokens**, full access) and sends it with the channel its mentions go to
+(`POST /api/app/organizations/{orgId}/nifty`); give that channel a responsible agent so every mention gets an answer. The server registers Nifty's webhook
+at `{PUBLIC_URL}/api/integrations/nifty/{id}/events`, so `PUBLIC_URL` must be `https` and reachable from the internet.
+The token and the webhook's secret are stored encrypted with the key derived from `AGENTES_SECRET`. Disconnecting
+removes the webhook; revoke the token and remove the member in Nifty yourself.
+
 **Services through Composio (optional).** Google Drive, Google Calendar, Sheets and Docs, Slack,
 Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Instagram, Facebook Pages, LinkedIn, YouTube,
 Pinterest, Reddit and WhatsApp Business have no server that connects to us directly;

@@ -43,6 +43,8 @@ import {
   authorIdOf,
   INTEGRATION_DELIVERY_ATTEMPTS,
   INTEGRATION_DELIVERY_JOB,
+  NIFTY_REPLY_ATTEMPTS,
+  NIFTY_REPLY_JOB,
 } from "./integrations/author";
 import { type EveryoneAnswer, everyoneShape, type Judge, personMentionAddressees } from "./judge";
 import { PLATFORM_CAP } from "./limits";
@@ -1282,6 +1284,15 @@ export async function insertMessageWithRuns(
         from m join ${schema.integrationAppChannels} iac on iac.channel_id = m.channel_id
         join ${schema.integrationApps} ia on ia.id = iac.app_id
         where m.author_type = 'agent' and m.body <> '' and ia.webhook_url is not null and ia.token_hash is not null
+          and m.meta -> 'notice' is null and coalesce(m.meta ->> 'confidential', '') <> 'true'
+        union all
+        -- An agent's message from a run in the Nifty bot's channel (ADR 0269): the job sends it back to the task
+        -- when the run answered a Nifty mention.
+        select gen_random_uuid(), ${input.orgId}::uuid, ${NIFTY_REPLY_JOB},
+          jsonb_build_object('installId', ni.id, 'messageId', m.id), ${NIFTY_REPLY_JOB} || ':' || m.id,
+          ${NIFTY_REPLY_ATTEMPTS}
+        from m join ${schema.niftyInstalls} ni on ni.channel_id = m.channel_id and ni.org_id = m.org_id
+        where m.author_type = 'agent' and m.agent_run_id is not null and m.body <> ''
           and m.meta -> 'notice' is null and coalesce(m.meta ->> 'confidential', '') <> 'true'
         on conflict do nothing
         returning id

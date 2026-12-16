@@ -2577,6 +2577,13 @@
       "when": 1795915922705,
       "tag": "0372_first_delivery_rest",
       "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1797356422892,
+      "tag": "0373_nifty_bot",
+      "breakpoints": true
     }
   ]
 }
