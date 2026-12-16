@@ -10,7 +10,7 @@ import { connectionToken } from "./git/branches";
 import { appTokenForRepo, boundInstallations, type GitHubAppConfig, type GitHubHttp } from "./git/github-app";
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
-import { handleNiftyEvent, verifyNiftySignature } from "./nifty-events";
+import { handleNiftyEvent, verifyNiftySignature, wakeNiftyAgent } from "./nifty-events";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
 
 const { webhookEndpoints } = schema;
@@ -416,6 +416,10 @@ export async function handleWebhook(
   // Nifty events wake one agent (the seat that was mentioned), not a routine: decided in ./nifty-events.
   if (provider === "nifty") {
     const decision = await handleNiftyEvent(deps, endpoint.orgId, headers, payload);
+    if (decision.action === "wake") {
+      const who = (payload as { triggeredBy?: { email?: string } } | null)?.triggeredBy?.email ?? null;
+      await wakeNiftyAgent(deps, endpoint.orgId, who, decision);
+    }
     return { fired: decision.action === "wake" ? 1 : 0, event: null };
   }
   const what = webhookEvent(provider, headers, payload);

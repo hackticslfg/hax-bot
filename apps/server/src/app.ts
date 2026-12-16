@@ -105,7 +105,6 @@ import { registerHealth } from "./routes/health";
 import { registerInstance } from "./routes/instance";
 import { registerIntegrationApi } from "./routes/integration-api";
 import { machineAppRoutes, registerMachinePublicRoutes } from "./routes/machines";
-import { niftyRoutes, registerNiftyReceiver } from "./routes/nifty";
 import { type AppsRouteOptions, registerAppsRoot, registerOauthRoutes } from "./routes/oauth";
 import { pushRelayRoutes } from "./routes/push-relay";
 import { registerWaitlist } from "./routes/waitlist";
@@ -288,9 +287,7 @@ export function createApp(options: AppOptions) {
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
     registerIntegrationApi(api, deps);
-    // The Nifty bot (ADR 0269): its switch and connection, and the webhook Nifty calls.
-    api.route("/app", niftyRoutes(deps));
-    registerNiftyReceiver(api, deps);
+    // The Nifty bot (ADR 0269): its switch and connection, and the webhook Nifty calls.
     api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
     registerWebhookReceiver(api, deps);

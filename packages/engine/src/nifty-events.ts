@@ -1,7 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import { deliverNotice } from "./delivery";
+import { openPersonAgentDm } from "./dms";
 
-const { agentNiftyBindings, agents, niftyHandledMentions, niftyItems } = schema;
+const { agentNiftyBindings, agents, niftyHandledMentions, niftyItems, organizationMembers, users } = schema;
 
 /** Nifty signs with `t=<unix>,v1=<hex>` over "${t}.${rawBody}"; older than this is a replay. */
 export const NIFTY_SIGNATURE_WINDOW_S = 300;
@@ -178,4 +180,45 @@ export async function handleNiftyEvent(
     }
   }
   return decision;
+}
+
+/**
+ * Brings an accepted mention to the agent it was addressed to: in the DM of the org member whose Nifty seat wrote it,
+ * the only conversation a seat has no channel id for. Anything else stays recorded with behind = null.
+ * Reuses the channel_work notice (agent-only: no preview, no unread for people): a mention is work waiting.
+ */
+export async function wakeNiftyAgent(
+  deps: { db: Database },
+  orgId: string,
+  actorEmail: string | null,
+  decision: { agentId: string; projectId: string | null; summary: string; url?: string | null },
+) {
+  if (!actorEmail) return null;
+  const [person] = await deps.db
+    .select({ id: users.id })
+    .from(users)
+    .innerJoin(organizationMembers, and(eq(organizationMembers.userId, users.id), eq(organizationMembers.orgId, orgId)))
+    .where(eq(sql`lower(${users.email})`, actorEmail.toLowerCase()))
+    .limit(1);
+  if (!person) return null;
+  const dm = await openPersonAgentDm(deps.db, orgId, person.id, decision.agentId);
+  return deps.db.transaction((tx) =>
+    deliverNotice(tx, {
+      orgId,
+      agentId: decision.agentId,
+      channelId: dm.id,
+      threadId: null,
+      hop: 0,
+      stretchId: null,
+      notice: {
+        kind: "channel_work",
+        text: decision.summary,
+        from: "Nifty",
+        refs: { who: actorEmail, ...(decision.projectId ? { project: decision.projectId } : {}), ...(decision.url ? { url: decision.url } : {}) },
+      },
+      wake: true,
+      trigger: "dm",
+      readOutside: true,
+    }),
+  );
 }
