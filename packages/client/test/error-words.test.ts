@@ -421,6 +421,13 @@ const PLAIN_LINE = new Set([
   "integration.no_webhook",
   "message.empty",
   "rate_limited",
+  // The Nifty bot (ADR 0269): set up through the API only for now; the Integrations page moves these to `KNOWN`.
+  "nifty.channel",
+  "nifty.connected",
+  "nifty.not_connected",
+  "nifty.off",
+  "nifty.token",
+  "nifty.webhook",
   // A code session (ADR 0215): the apps start one only with words in the field and rename one only to a name, build
   // its git and file requests themselves, never offer removing who must stay, and retry only a failed worktree.
   "code_session.empty",
