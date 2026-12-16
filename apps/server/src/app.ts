@@ -153,7 +153,6 @@ export interface AppOptions {
  * - `/api/partners/waitlist` public: join the partner program's waiting list (the landing page, only with LANDING_URL)
  * - `/api/oauth/*`        public: the OAuth 2.1 authorization server for AI apps (ADR 0119)
  * - `/api/v1/*`           public: integration apps' API, `agi_` bearer tokens only (ADR 0251)
- * - `/api/integrations/nifty/*` public: the Nifty bot's webhook, signature-checked (ADR 0269)
  * - `/api/push-relay/v1/*` other installations' phone pushes, server to server (only with PUSH_RELAY_SERVE, ADR 0152)
  * - `/mcp`                AI apps' MCP endpoint, bearer tokens only (ADR 0119); `/.well-known/oauth-*` its discovery
  * - `/api/ws`             WebSocket (real-time)
@@ -287,8 +286,7 @@ export function createApp(options: AppOptions) {
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
     registerIntegrationApi(api, deps);
-    // The Nifty bot (ADR 0269): its switch and connection, and the webhook Nifty calls.
-    api.route("/app", githubAppRoutes(deps));
+        api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
     registerWebhookReceiver(api, deps);
     registerRoutineHooks(api, deps);
