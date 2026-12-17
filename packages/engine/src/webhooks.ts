@@ -12,11 +12,13 @@ import { githubPrEventOf, queueGitHubRoutineEvent } from "./git/github-routines"
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
+import { handleTraceLeverEvent } from "./tracelever-handler";
+import { verifyTraceLeverSignature } from "./tracelever-events";
 
 const { webhookEndpoints } = schema;
 
-export type WebhookProvider = "github" | "sentry";
-export const WEBHOOK_PROVIDERS: readonly WebhookProvider[] = ["github", "sentry"];
+export type WebhookProvider = "github" | "sentry" | "tracelever";
+export const WEBHOOK_PROVIDERS: readonly WebhookProvider[] = ["github", "sentry", "tracelever"];
 
 export interface WebhookDeps {
   db: Database;
@@ -393,7 +395,9 @@ export async function handleWebhook(
   const ok =
     provider === "github"
       ? validSignature(secret, rawBody, headers.get("x-hub-signature-256"), "sha256=")
-      : validSignature(secret, rawBody, headers.get("sentry-hook-signature"), "");
+      : provider === "tracelever"
+        ? verifyTraceLeverSignature(secret, rawBody, headers.get("x-tracelever-signature"))
+        : validSignature(secret, rawBody, headers.get("sentry-hook-signature"), "");
   await deps.db
     .update(webhookEndpoints)
     .set(ok ? { lastDeliveryAt: new Date() } : { lastRefusedAt: new Date() })
@@ -408,6 +412,10 @@ export async function handleWebhook(
   // A pull request's events are read and filtered in their job, which the app's webhook and the poller queue too.
   const pr = provider === "github" ? githubPrEventOf(headers.get("x-github-event"), payload) : null;
   if (pr) return { fired: (await queueGitHubRoutineEvent(deps.db, endpoint.orgId, pr)) ? 1 : 0, event: pr.event };
+  if (provider === "tracelever") {
+    const decision = await handleTraceLeverEvent(deps, endpoint.orgId, payload);
+    return { fired: decision.action === "failing" ? 1 : 0, event: null };
+  }
   const what = webhookEvent(provider, headers, payload);
   if (!what) return { fired: 0, event: null };
   const fired = await fireRoutineEvent(
