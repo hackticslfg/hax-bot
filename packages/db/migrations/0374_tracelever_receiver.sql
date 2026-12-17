@@ -10,6 +10,23 @@ CREATE TABLE IF NOT EXISTS tracelever_events (
   UNIQUE (org_id, event_id)
 );
 
--- POA-42 §3: one digest task per workspace, even when two failures land at the same moment.
+-- POA-42 §3: one OPEN digest per workspace. An existing workspace may already hold more than one
+-- open issue with this title (the v1 handler made no such promise), so the oldest by board number stays the
+-- digest and the others are renamed out of the way: nothing is closed, deleted or reassigned, because a person
+-- closes tasks, never this receiver.
+WITH ranked AS (
+  SELECT id, row_number() OVER (PARTITION BY org_id ORDER BY number, id) AS rn
+  FROM issues
+  WHERE title = 'TraceLever failing integrations'
+    AND status NOT IN ('done', 'canceled')
+)
+UPDATE issues i
+SET title = 'TraceLever failing integrations (duplicate ' || ranked.rn || ')'
+FROM ranked
+WHERE i.id = ranked.id AND ranked.rn > 1;
+
+-- Closed digests keep their title, so the predicate carries the status: the next failure must be able to make
+-- a new task after a person closes the old one.
 CREATE UNIQUE INDEX IF NOT EXISTS issues_one_tracelever_digest
-  ON issues (org_id) WHERE title = 'TraceLever failing integrations';
+  ON issues (org_id)
+  WHERE title = 'TraceLever failing integrations' AND status NOT IN ('done', 'canceled');

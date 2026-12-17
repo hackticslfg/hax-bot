@@ -47,9 +47,11 @@ describe("decideTraceLeverEvent", () => {
     const d = decideTraceLeverEvent({ event: parse(event()), configuredClients: ["c1"] });
     expect(d).toMatchObject({ action: "failing", key: "c1:google_ads" });
   });
-  it("drops a duplicate event_id", () => {
-    const d = decideTraceLeverEvent({ event: parse(event()), configuredClients: ["c1"] });
-    expect(d).toEqual({ action: "drop", reason: "duplicate" });
+  it("does not decide duplicates here: the event_id insert does (delivery is at-least-once)", () => {
+    const a = decideTraceLeverEvent({ event: parse(event()), configuredClients: ["c1"] });
+    const b = decideTraceLeverEvent({ event: parse(event()), configuredClients: ["c1"] });
+    expect(a).toMatchObject({ action: "failing", key: "c1:google_ads" });
+    expect(b).toMatchObject({ action: "failing", key: "c1:google_ads" });
   });
   it("drops a client that isn't configured", () => {
     const d = decideTraceLeverEvent({ event: parse(event()), configuredClients: ["other"] });
