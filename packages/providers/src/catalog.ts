@@ -616,7 +616,7 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     provider: "minimax",
     label: "MiniMax M4",
     prices: { input: 800, output: 3100, cacheRead: 50, cacheWrite: 800 },
-    contextWindow: 1_000_000,
+    contextWindow: 1_048_576,
     maxOutputTokens: 524_288,
     serverSideFallback: false,
   },
