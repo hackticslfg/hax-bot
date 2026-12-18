@@ -9,7 +9,10 @@ const OPS_CHANNEL = "tracelever-ops";
 
 /** Which client ids may fire: the ones configured here, never the payload's own word (POA-42 §5). */
 const configuredClients = () =>
-  (process.env.TRACELEVER_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  (process.env.TRACELEVER_CLIENT_IDS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 export interface TraceLeverDeps {
   db: Database;
@@ -49,7 +52,9 @@ function workspace(deps: TraceLeverDeps, orgId: string): TraceLeverPort {
     const [open] = await deps.db
       .select({ id: issues.id })
       .from(issues)
-      .where(and(eq(issues.orgId, orgId), eq(issues.title, DIGEST_TITLE), notInArray(issues.status, ["done", "canceled"])))
+      .where(
+        and(eq(issues.orgId, orgId), eq(issues.title, DIGEST_TITLE), notInArray(issues.status, ["done", "canceled"])),
+      )
       .orderBy(desc(issues.createdAt))
       .limit(1);
     return open?.id ?? null;
@@ -59,7 +64,13 @@ function workspace(deps: TraceLeverDeps, orgId: string): TraceLeverPort {
     async record(event) {
       const [row] = await deps.db
         .insert(traceleverEvents)
-        .values({ orgId, eventId: event.eventId, clientId: event.clientId, integration: event.integration, state: event.state })
+        .values({
+          orgId,
+          eventId: event.eventId,
+          clientId: event.clientId,
+          integration: event.integration,
+          state: event.state,
+        })
         .onConflictDoNothing({ target: [traceleverEvents.orgId, traceleverEvents.eventId] })
         .returning({ id: traceleverEvents.id });
       return Boolean(row);
@@ -74,8 +85,9 @@ function workspace(deps: TraceLeverDeps, orgId: string): TraceLeverPort {
       try {
         const made = await createIssue(deps, actor, orgId, {
           title: DIGEST_TITLE,
-          description: "Integrations TraceLever verifies as failing. One entry per client and integration; a person closes it.",
-          assignees: [hax.agentId],
+          description:
+            "Integrations TraceLever verifies as failing. One entry per client and integration; a person closes it.",
+          assignees: [{ type: "agent", id: hax.agentId }],
         });
         return made.id;
       } catch (err) {
@@ -88,7 +100,13 @@ function workspace(deps: TraceLeverDeps, orgId: string): TraceLeverPort {
     async comment(issueId, body) {
       const hax = await me();
       if (!hax) return;
-      await commentIssue(deps, { type: "agent" as const, agentId: hax.agentId, channelId: hax.channelId ?? "" }, orgId, issueId, body);
+      await commentIssue(
+        deps,
+        { type: "agent" as const, agentId: hax.agentId, channelId: hax.channelId ?? "" },
+        orgId,
+        issueId,
+        body,
+      );
     },
     async announce(body) {
       const hax = await me();

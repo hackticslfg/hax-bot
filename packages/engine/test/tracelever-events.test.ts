@@ -1,10 +1,6 @@
-import { createHmac } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import {
-  decideTraceLeverEvent,
-  parseTraceLeverEvent,
-  verifyTraceLeverSignature,
-} from "../src/tracelever-events";
+import { createHmac } from "node:crypto";
+import { decideTraceLeverEvent, parseTraceLeverEvent, verifyTraceLeverSignature } from "../src/tracelever-events";
 
 const SECRET = "tl_test_secret";
 const body = JSON.stringify({ event_id: "e1", client_id: "c1", integration: "google_ads", state: "failing" });

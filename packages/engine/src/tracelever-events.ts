@@ -60,9 +60,7 @@ export function decideTraceLeverEvent(input: {
   if (!event) return { action: "drop", reason: "bad_payload" };
   if (!configuredClients.includes(event.clientId)) return { action: "drop", reason: "unknown_client" };
   const key = `${event.clientId}:${event.integration}`;
-  return event.state === "failing"
-    ? { action: "failing", key, event }
-    : { action: "recovered", key, event };
+  return event.state === "failing" ? { action: "failing", key, event } : { action: "recovered", key, event };
 }
 
 /** The one board task failing integrations are added to; a person closes it (POA-42 §3). */
@@ -111,13 +109,24 @@ export async function runTraceLeverEvent(
   const failing = decision.event;
   await port.comment(
     issueId,
-    "- `" + failing.clientId + "/" + failing.integration + "` failing" +
+    "- `" +
+      failing.clientId +
+      "/" +
+      failing.integration +
+      "` failing" +
       (failing.error ? ": " + failing.error : "") +
-      " (event " + failing.eventId + ")",
+      " (event " +
+      failing.eventId +
+      ")",
   );
   await port.announce(
-    "TraceLever: " + (failing.clientName || failing.clientId) + " — " + failing.integration +
-      " failing. Added to \"" + DIGEST_TITLE + "\".",
+    "TraceLever: " +
+      (failing.clientName || failing.clientId) +
+      " — " +
+      failing.integration +
+      ' failing. Added to "' +
+      DIGEST_TITLE +
+      '".',
   );
   return decision;
 }

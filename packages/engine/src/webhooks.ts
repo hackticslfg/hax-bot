@@ -12,8 +12,8 @@ import { githubPrEventOf, queueGitHubRoutineEvent } from "./git/github-routines"
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
-import { handleTraceLeverEvent } from "./tracelever-handler";
 import { verifyTraceLeverSignature } from "./tracelever-events";
+import { handleTraceLeverEvent } from "./tracelever-handler";
 
 const { webhookEndpoints } = schema;
 

@@ -60,7 +60,11 @@ describe("runTraceLeverEvent", () => {
 
   it("drops a payload with no event_id before any write", async () => {
     const f = fakePort();
-    const d = await runTraceLeverEvent(f.port, { client_id: "c1", integration: "google_ads", state: "failing" }, CONFIGURED);
+    const d = await runTraceLeverEvent(
+      f.port,
+      { client_id: "c1", integration: "google_ads", state: "failing" },
+      CONFIGURED,
+    );
     expect(d.action).toBe("drop");
     expect(f.calls).toEqual([]);
   });

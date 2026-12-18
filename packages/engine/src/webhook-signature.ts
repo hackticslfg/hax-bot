@@ -15,13 +15,12 @@ export function verifyTimestampedSignature(
   nowS: number = Math.floor(Date.now() / 1000),
 ): boolean {
   if (!header) return false;
-  const parts = new Map(
-    header
-      .split(",")
-      .map((kv) => kv.split("=", 2))
-      .filter((kv) => kv.length === 2)
-      .map(([k, v]) => [k.trim(), v.trim()]),
-  );
+  const parts = new Map<string, string>();
+  for (const kv of header.split(",")) {
+    const eq = kv.indexOf("=");
+    if (eq === -1) continue;
+    parts.set(kv.slice(0, eq).trim(), kv.slice(eq + 1).trim());
+  }
   const t = Number(parts.get("t"));
   const v1 = parts.get("v1");
   if (!Number.isFinite(t) || !v1 || Math.abs(nowS - t) > windowS) return false;

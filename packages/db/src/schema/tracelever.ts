@@ -5,8 +5,12 @@ import { organizations } from "./tenancy";
 export const traceleverEvents = pgTable(
   "tracelever_events",
   {
-    id: uuid().primaryKey().$defaultFn(() => Bun.randomUUIDv7()),
-    orgId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
     eventId: text().notNull(),
     clientId: text().notNull(),
     integration: text().notNull(),

@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS tracelever_events (
   integration text NOT NULL,
   state text NOT NULL,
   received_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (org_id, event_id)
+  CONSTRAINT tracelever_events_org_event UNIQUE (org_id, event_id)
 );
 
 -- POA-42 §3: one OPEN digest per workspace. An existing workspace may already hold more than one
