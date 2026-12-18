@@ -74,8 +74,8 @@ describe("runTraceLeverEvent", () => {
     const d = await runTraceLeverEvent(f.port, event(), CONFIGURED);
     expect(d.action).toBe("failing");
     expect(f.calls).toEqual(["record", "openDigest", "createDigest", "comment", "announce"]);
-    expect(f.comments[0].body).toContain("c1/google_ads");
-    expect(f.comments[0].issueId).toBe("task-1");
+    expect(f.comments[0]?.body).toContain("c1/google_ads");
+    expect(f.comments[0]?.issueId).toBe("task-1");
     expect(DIGEST_TITLE).toBe("TraceLever failing integrations");
   });
 
@@ -100,11 +100,11 @@ describe("runTraceLeverEvent", () => {
     await runTraceLeverEvent(f.port, event(), CONFIGURED);
     const ok = await runTraceLeverEvent(f.port, event({ event_id: "e2", state: "ok" }), CONFIGURED);
     expect(ok.action).toBe("recovered");
-    expect(f.comments[1].body).toStartWith("recovered ");
-    expect(f.comments[1].issueId).toBe(f.comments[0].issueId);
+    expect(f.comments[1]?.body).toStartWith("recovered ");
+    expect(f.comments[1]?.issueId).toBe(f.comments[0]?.issueId);
     const again = await runTraceLeverEvent(f.port, event({ event_id: "e3" }), CONFIGURED);
     expect(again.action).toBe("failing");
-    expect(f.comments[2].issueId).toBe(f.comments[0].issueId);
+    expect(f.comments[2]?.issueId).toBe(f.comments[0]?.issueId);
     expect(f.calls.filter((c) => c === "createDigest")).toHaveLength(1);
   });
 

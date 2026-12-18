@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS tracelever_events (
   received_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT tracelever_events_org_event UNIQUE (org_id, event_id)
 );
-
+--> statement-breakpoint
 -- POA-42 §3: one OPEN digest per workspace. An existing workspace may already hold more than one
 -- open issue with this title (the v1 handler made no such promise), so the oldest by board number stays the
 -- digest and the others are renamed out of the way: nothing is closed, deleted or reassigned, because a person
@@ -24,7 +24,7 @@ UPDATE issues i
 SET title = 'TraceLever failing integrations (duplicate ' || ranked.rn || ')'
 FROM ranked
 WHERE i.id = ranked.id AND ranked.rn > 1;
-
+--> statement-breakpoint
 -- Closed digests keep their title, so the predicate carries the status: the next failure must be able to make
 -- a new task after a person closes the old one.
 CREATE UNIQUE INDEX IF NOT EXISTS issues_one_tracelever_digest
