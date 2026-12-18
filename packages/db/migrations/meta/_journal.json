@@ -2584,6 +2584,13 @@
       "when": 1797356422892,
       "tag": "0373_nifty_bot",
       "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1797555646184,
+      "tag": "0374_nifty_bot_v4",
+      "breakpoints": true
     }
   ]
 }

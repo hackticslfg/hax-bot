@@ -173,3 +173,27 @@ test("one click: our GitHub App adds the webhook to the repository, or says no a
     error: { code: "webhook.github_no_access", params: { repo: "acme/web" } },
   });
 });
+
+test("Nifty verifies raw request bytes before it reads the documented event", async () => {
+  const w = await world();
+  const endpoint = await w.api("/webhooks", { json: { provider: "nifty" } });
+  expect(endpoint.status).toBe(201);
+  const { url, secret } = (await endpoint.json()) as { url: string; secret: string };
+  const raw = new TextEncoder().encode('{"type":"message.test","payload":{"text":"x"}}');
+  raw[raw.lastIndexOf(120)] = 0xff;
+  const now = Math.floor(Date.now() / 1000);
+  const send = (signed: Uint8Array) =>
+    t.app.request(new URL(url).pathname, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-webhook-event": "message.test",
+        "x-webhook-signature": `t=${now},v1=${createHmac("sha256", secret).update(`${now}.`).update(signed).digest("hex")}`,
+      },
+      body: raw,
+    });
+  expect((await send(new TextEncoder().encode(new TextDecoder().decode(raw)))).status).toBe(401);
+  const valid = await send(raw);
+  expect(valid.status).toBe(200);
+  expect(await valid.json()).toEqual({ ok: true, event: null, fired: 0 });
+});

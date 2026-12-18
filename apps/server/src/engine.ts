@@ -101,7 +101,7 @@ import {
   createWithdrawRequestToolSource,
   createWorkspaceToolSource,
   createWorkToolSource,
-  DevinBrain,
+  DevinBrain,
   deliverToApp,
   deviceWaitHooks,
   type EmailArt,
@@ -126,7 +126,7 @@ import {
   type MailDeps,
   type McpConnect,
   messageRouter,
-  missionTurnPermissions,
+  missionTurnPermissions,
   noteWakeIntent,
   notifyOwnerOnBudget,
   OpencodeBrain,
@@ -989,7 +989,7 @@ export function buildEngine(o: EngineOptions) {
     if (!job.orgId) return;
     await deliverToApp(integrationDelivery, job.orgId, String(job.payload.appId), String(job.payload.messageId));
   };
-  
+
   // A failing block of one of the right hand's lanes is left out of its prompt: it shows here.
   reportLodiLaneErrors((lane, error) => {
     o.log?.warn("right hand lane failed", { lane, error: String(error) });

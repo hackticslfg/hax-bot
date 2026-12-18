@@ -129,12 +129,12 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
   api.post("/webhooks/:provider/:endpointId", async (c) => {
     const provider = c.req.param("provider") as WebhookProvider;
     if (!WEBHOOK_PROVIDERS.includes(provider)) return c.json({ error: "unknown provider" }, 404);
-    const raw = await readWebhookText(c.req.raw, 1_000_000);
+    const raw = await readWebhookBytes(c.req.raw, 1_000_000);
     if (raw === null) return c.json({ error: "too large" }, 413);
     try {
       const result = await handleWebhook(webhookDeps, provider, c.req.param("endpointId"), c.req.raw.headers, raw);
       if (result.fired > 0) deps.wakeWorkers?.();
-      return c.json({ ok: true, event: result.event, fired: result.fired }, 202);
+      return c.json({ ok: true, event: result.event, fired: result.fired }, provider === "nifty" ? 200 : 202);
     } catch (error) {
       if (error instanceof ForbiddenSignatureError) return c.json({ error: "invalid signature" }, 401);
       if (error instanceof NotFoundError) return c.json({ error: "not found" }, 404);
@@ -280,8 +280,8 @@ export function webhookAdminRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/webhooks",
       tags: ["Routines"],
       security,
-      summary: "Create an incoming webhook (GitHub, Sentry); the secret is shown once",
-      request: { params: OrgParams, body: body(z.object({ provider: z.enum(["github", "sentry"]) })) },
+      summary: "Create an incoming webhook; the secret is shown once",
+      request: { params: OrgParams, body: body(z.object({ provider: Provider })) },
       responses: {
         201: json(z.object({ id: z.uuid(), provider: z.string(), url: z.string(), secret: z.string() }), "Created"),
         ...errors,

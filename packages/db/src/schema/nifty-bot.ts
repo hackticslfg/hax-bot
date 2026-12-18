@@ -1,5 +1,6 @@
 import { boolean, index, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { agents, organizations } from "./index";
+import { agents } from "./agents";
+import { organizations } from "./tenancy";
 
 /**
  * A Nifty member seat bound to one haxbot agent (v4.0 spec §3). Nifty's public v3 API has no bot principal, so each
@@ -10,8 +11,12 @@ export const agentNiftyBindings = pgTable(
   "agent_nifty_bindings",
   {
     id: uuid().primaryKey().defaultRandom(),
-    orgId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),
-    agentId: uuid().notNull().references(() => agents.id, { onDelete: "cascade" }),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid()
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
     niftyTeamId: text().notNull(),
     niftyMemberId: text().notNull(),
     niftyEmail: text(),
@@ -33,8 +38,12 @@ export const niftyItems = pgTable(
   "nifty_items",
   {
     id: uuid().primaryKey().defaultRandom(),
-    orgId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),
-    agentId: uuid().notNull().references(() => agents.id, { onDelete: "cascade" }),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid()
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
     threadId: uuid(),
     teamId: text().notNull(),
     kind: text().notNull(),
@@ -50,11 +59,19 @@ export const niftyItems = pgTable(
 export const niftyHandledMentions = pgTable(
   "nifty_handled_mentions",
   {
-    orgId: uuid().notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    niftyTeamId: text().notNull(),
     niftyMessageId: text().notNull(),
     niftyMemberId: text().notNull(),
     runId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.niftyMessageId, t.niftyMemberId] })],
+  (t) => [
+    primaryKey({
+      name: "nifty_handled_mentions_pk",
+      columns: [t.orgId, t.niftyTeamId, t.niftyMessageId, t.niftyMemberId],
+    }),
+  ],
 );

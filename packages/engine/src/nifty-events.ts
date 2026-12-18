@@ -1,224 +1,239 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
+import type { KeyWrapper } from "@agenteschat/adapters";
+import { and, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
+import { canTalkTo, speakerOf } from "./audience";
+import { openSecret } from "./crypto";
 import { deliverNotice } from "./delivery";
 import { openPersonAgentDm } from "./dms";
+import { can, getMembership } from "./organizations";
+import { untrustedBlock } from "./untrusted";
 
 const { agentNiftyBindings, agents, niftyHandledMentions, niftyItems, organizationMembers, users } = schema;
-
-/** Nifty signs with `t=<unix>,v1=<hex>` over "${t}.${rawBody}"; older than this is a replay. */
-export const NIFTY_SIGNATURE_WINDOW_S = 300;
+const API = "https://openapi.niftypm.com/api/v3";
+const NIFTY_SIGNATURE_WINDOW_S = 300;
 
 export function verifyNiftySignature(
   secret: string,
-  rawBody: string,
+  rawBody: Uint8Array,
   header: string | null,
   nowS: number = Math.floor(Date.now() / 1000),
 ): boolean {
-  if (!header) return false;
-  const parts = new Map(
-    header
-      .split(",")
-      .map((kv) => kv.split("=", 2))
-      .filter((kv) => kv.length === 2)
-      .map(([k, v]) => [k.trim(), v.trim()]),
-  );
-  const t = Number(parts.get("t"));
-  const v1 = parts.get("v1");
-  if (!Number.isFinite(t) || !v1 || Math.abs(nowS - t) > NIFTY_SIGNATURE_WINDOW_S) return false;
-  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`, "utf8").digest("hex");
-  const a = Buffer.from(expected);
-  const b = Buffer.from(v1);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const match = /^t=(\d+),[ \t]*v1=([0-9a-f]{64})$/i.exec(header ?? "");
+  const [, timestamp, signature] = match ?? [];
+  if (!secret || match?.[0] !== header || !timestamp || !signature) return false;
+  const t = Number(timestamp);
+  if (!Number.isSafeInteger(t) || Math.abs(nowS - t) > NIFTY_SIGNATURE_WINDOW_S) return false;
+  const expected = createHmac("sha256", secret).update(`${timestamp}.`).update(rawBody).digest();
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
-
-export type NiftyBinding = {
-  agentId: string;
-  agentHandle: string | null;
-  niftyMemberId: string;
-  niftyEmail: string | null;
-  isDefaultFallback: boolean;
-  allowedProjectIds: string[];
-};
-
-export type NiftyDecision =
-  | {
-      action: "drop";
-      reason: "not_a_mention" | "not_human" | "bot_seat" | "project_not_allowed" | "no_agent" | "duplicate";
-    }
-  | { action: "wake"; agentId: string; projectId: string; messageId: string; memberId: string; summary: string };
 
 type Payload = Record<string, unknown>;
-const get = (o: unknown, ...p: string[]): unknown =>
-  p.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Payload)[k] : undefined), o);
+const object = (v: unknown): Payload => (v && typeof v === "object" && !Array.isArray(v) ? (v as Payload) : {});
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** A Nifty comment id that a mention belongs to: the message, its thread root, or the item it is on. */
-export function niftyMessageOf(payload: Payload) {
-  const message = (get(payload, "message") ?? payload) as Payload;
-  const id = str(message.id) || str(get(payload, "id"));
-  // Nifty's messageCreate is oneOf: a message is on a task OR a thread, never both.
-  const onTask = str(message.taskId) || str(get(payload, "taskId"));
-  const onParent = str(message.parentMessageId) || str(get(payload, "parentMessageId"));
-  return { id, onTask, onParent, invalid: Boolean(onTask && onParent) };
-}
-
-/**
- * Whether a Nifty event wakes an agent, and which (v4.0 spec §3): default deny on projects, humans only, never a
- * bound bot seat, one wake per (message, seat). Pure: the caller persists and delivers.
- */
-export function decideNiftyEvent(input: {
-  event: string;
-  payload: Payload;
-  bindings: NiftyBinding[];
-  handled: boolean;
-}): NiftyDecision {
-  const { event, payload, bindings, handled } = input;
-  if (event !== "messageCreate" && event !== "message.updated") return { action: "drop", reason: "not_a_mention" };
-  const message = niftyMessageOf(payload);
-  if (message.invalid || !message.id) return { action: "drop", reason: "not_a_mention" };
-  if (str(get(payload, "triggeredBy", "source")) !== "human") return { action: "drop", reason: "not_human" };
-  const actor = str(get(payload, "triggeredBy", "teamMemberId"));
-  if (!actor || bindings.some((b) => b.niftyMemberId === actor)) return { action: "drop", reason: "bot_seat" };
-  const projectId = str(get(payload, "projectId")) || str(get(payload, "message", "projectId"));
-  // Default deny: an empty allowlist means every project is dropped.
-  if (!projectId || !bindings.some((b) => b.allowedProjectIds.includes(projectId))) {
-    return { action: "drop", reason: "project_not_allowed" };
+function eventOf(headers: Headers, envelope: Payload) {
+  const type = headers.get("x-webhook-event");
+  const teamId = str(envelope.teamId);
+  const actor = object(envelope.triggeredBy);
+  const memberId = str(actor.teamMemberId);
+  if (!teamId || !memberId || actor.source !== "human" || type !== envelope.type) return null;
+  const payload = object(envelope.payload);
+  const projectId = str(envelope.projectId);
+  if (type === "task.assignees.added") {
+    const eventId = str(envelope.eventId);
+    const targetId = str(payload.parentId);
+    const tagged = str(payload.relatedId);
+    if (!eventId || !targetId || !tagged || payload.relation !== "assignees") return null;
+    return {
+      teamId,
+      memberId,
+      projectId,
+      messageId: `task.assignees.added:${eventId}`,
+      targetId,
+      kind: "task",
+      tagged: new Set([tagged]),
+      text: "Task assigned in Nifty",
+    };
   }
-  const mention = [...bindings].find((b) => !b.isDefaultFallback && mentions(payload, b));
-  const binding = mention ?? bindings.find((b) => b.isDefaultFallback);
-  if (!binding) return { action: "drop", reason: "no_agent" };
-  if (handled) return { action: "drop", reason: "duplicate" };
-  const title = str(get(payload, "message", "text")) || str(get(payload, "title"));
+  if (type !== "message.created" && type !== "message.updated") return null;
+  const message = object(payload.message);
+  const messageId = str(message.id);
+  const task = str(message.taskId);
+  const doc = str(message.documentId);
+  const chat = str(message.chatId);
+  const file = str(message.fileId);
+  const parent = str(message.parentMessageId);
+  if (!messageId || (task && parent)) return null;
+  const text = str(message.text);
+  const tagged = new Set(Array.isArray(message.tagged) ? message.tagged.filter((id) => typeof id === "string") : []);
+  for (const match of text.matchAll(/<@([0-9A-Za-z_!]+)>/g)) {
+    if (match[1]) tagged.add(match[1]);
+  }
   return {
-    action: "wake",
-    agentId: binding.agentId,
+    teamId,
+    memberId,
     projectId,
-    messageId: message.id,
-    memberId: binding.niftyMemberId,
-    summary: `Nifty mention in ${projectId}: ${title.slice(0, 200)}`,
+    messageId,
+    text,
+    tagged,
+    kind: task ? "task" : doc ? "doc" : file ? "file" : "chat",
+    targetId: task || doc || file || chat || parent || messageId,
+    projectResource: task ? "tasks" : doc ? "documents" : chat ? "chats" : file ? "files" : undefined,
   };
 }
 
-/** `@agent+handle@hacktics.com` is how a seat's mention arrives: match it against the binding's seat. */
-function mentions(payload: Payload, binding: NiftyBinding) {
-  const raw = get(payload, "message", "mentions") ?? get(payload, "mentions");
-  const list = Array.isArray(raw) ? raw : [];
-  return list.some((m) => {
-    const id = str(get(m, "teamMemberId")) || str(get(m, "id"));
-    if (id) return id === binding.niftyMemberId;
-    const email = str(get(m, "email")).toLowerCase();
-    return Boolean(email) && email === (binding.niftyEmail ?? "").toLowerCase();
-  });
-}
+/** The associated data for the selected seat's encrypted token. */
+export const niftyBindingAad = (orgId: string, bindingId: string) => `nifty-seat|${orgId}|${bindingId}`;
 
-/**
- * The webhook path: persist the wake (one row per message and seat, so a Nifty retry or a `message.updated` storm
- * cannot wake the same agent twice) and return the decision. Delivery to the agent's conversation is wired by the
- * caller: `deliverNotice` on the `niftyItems.threadId` of this item.
- */
-export async function handleNiftyEvent(
-  deps: { db: Database },
-  orgId: string,
-  headers: Headers,
-  payload: Payload,
-): Promise<NiftyDecision> {
-  const event = headers.get("x-nifty-event")?.trim() || str(get(payload, "event")) || "messageCreate";
+type NiftyDeps = { db: Database; keyWrappers: KeyWrapper[]; fetch?: typeof fetch };
+
+export async function handleNiftyEvent(deps: NiftyDeps, orgId: string, headers: Headers, envelope: Payload) {
+  const event = eventOf(headers, envelope);
+  if (!event) return 0;
+  const { teamId, messageId, memberId, targetId, kind } = event;
   const rows = await deps.db
-    .select({
-      agentId: agentNiftyBindings.agentId,
-      agentHandle: agents.handle,
-      niftyMemberId: agentNiftyBindings.niftyMemberId,
-      niftyEmail: agentNiftyBindings.niftyEmail,
-      isDefaultFallback: agentNiftyBindings.isDefaultFallback,
-      allowedProjectIds: agentNiftyBindings.allowedProjectIds,
-    })
+    .select({ binding: agentNiftyBindings, agent: agents })
     .from(agentNiftyBindings)
-    .leftJoin(agents, eq(agents.id, agentNiftyBindings.agentId))
-    .where(eq(agentNiftyBindings.orgId, orgId));
-  const bindings: NiftyBinding[] = rows.map((r) => ({ ...r, allowedProjectIds: r.allowedProjectIds ?? [] }));
-  const message = niftyMessageOf(payload);
-  const handledRows =
-    message.id && bindings.length
-      ? await deps.db
-          .select({ memberId: niftyHandledMentions.niftyMemberId })
-          .from(niftyHandledMentions)
+    .innerJoin(agents, and(eq(agents.id, agentNiftyBindings.agentId), eq(agents.orgId, orgId)))
+    .where(and(eq(agentNiftyBindings.orgId, orgId), eq(agentNiftyBindings.niftyTeamId, teamId)));
+  if (rows.some(({ binding }) => binding.niftyMemberId === memberId)) return 0;
+
+  let fired = 0;
+  const handles = new Set(event.text.match(/(?<![\p{L}\p{N}_-])@[\p{L}\p{N}_-]+/gu) ?? []);
+  for (const { binding, agent } of rows) {
+    if (agent.archivedAt || binding.allowedProjectIds.length === 0) continue;
+    if (
+      !event.tagged.has(binding.niftyMemberId) &&
+      !(binding.isDefaultFallback && agent.handle && handles.has(`@${agent.handle}`))
+    )
+      continue;
+    if (event.projectId && !binding.allowedProjectIds.includes(event.projectId)) continue;
+
+    const claim = { orgId, niftyTeamId: teamId, niftyMessageId: messageId, niftyMemberId: binding.niftyMemberId };
+    const table = niftyHandledMentions;
+    const [handled] = await deps.db
+      .select({ id: table.niftyMessageId })
+      .from(table)
+      .where(
+        and(
+          eq(table.orgId, claim.orgId),
+          eq(table.niftyTeamId, claim.niftyTeamId),
+          eq(table.niftyMessageId, claim.niftyMessageId),
+          eq(table.niftyMemberId, claim.niftyMemberId),
+        ),
+      );
+    if (handled) continue;
+    if (!binding.wrappedDataKey || !binding.kekId) throw new Error("Nifty seat token is not configured");
+    const token = await openSecret(
+      deps.keyWrappers,
+      {
+        ciphertext: binding.tokenCiphertext,
+        wrappedDataKey: binding.wrappedDataKey,
+        kekId: binding.kekId,
+      },
+      niftyBindingAad(orgId, binding.id),
+    );
+    const read = async (resource: string, id: string): Promise<Payload> => {
+      if (!/^[A-Za-z0-9_!-]+$/.test(id)) return {};
+      const response = await (deps.fetch ?? fetch)(`${API}/${resource}/${encodeURIComponent(id)}`, {
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        if (response.status === 404) return {};
+        throw new Error(`Nifty API read failed (${response.status})`);
+      }
+      return object(await response.json());
+    };
+    let projectId = event.projectId;
+    if (!projectId) {
+      const resource = kind === "task" ? "tasks" : "projectResource" in event ? event.projectResource : undefined;
+      if (!resource) continue;
+      const target = await read(resource, targetId);
+      projectId = str(target.projectId) || str(object(target.project).id);
+    }
+    if (!binding.allowedProjectIds.includes(projectId)) continue;
+
+    const member = await read("members", memberId);
+    const email = str(member.email).trim().toLowerCase();
+    if (!email || member.id !== memberId || object(member.team).id !== teamId || member.pending || member.removed)
+      continue;
+    const delivered = await deps.db.transaction(async (tx) => {
+      const people = await tx
+        .select({ id: users.id })
+        .from(users)
+        .innerJoin(
+          organizationMembers,
+          and(eq(organizationMembers.userId, users.id), eq(organizationMembers.orgId, orgId)),
+        )
+        .where(eq(sql`lower(${users.email})`, email))
+        .limit(2);
+      const [person] = people;
+      if (!person || people.length !== 1) return false;
+      const membership = await getMembership(tx, person.id, orgId);
+      const [current] = await tx
+        .select()
+        .from(agents)
+        .where(and(eq(agents.id, agent.id), eq(agents.orgId, orgId), isNull(agents.archivedAt)));
+      if (!current || !can(membership, "post") || !canTalkTo(current, person.id, speakerOf(membership))) return false;
+
+      const [allowed] = await tx
+        .select({ projects: agentNiftyBindings.allowedProjectIds })
+        .from(agentNiftyBindings)
+        .where(
+          and(
+            eq(agentNiftyBindings.id, binding.id),
+            eq(agentNiftyBindings.orgId, orgId),
+            eq(agentNiftyBindings.agentId, agent.id),
+            eq(agentNiftyBindings.niftyTeamId, teamId),
+            eq(agentNiftyBindings.niftyMemberId, binding.niftyMemberId),
+          ),
+        )
+        .for("share");
+      if (!allowed?.projects.includes(projectId)) return false;
+
+      // The receipt rolls back with a failed DM or notice write. Concurrent retries cannot both deliver it.
+      const [inserted] = await tx.insert(table).values(claim).onConflictDoNothing().returning();
+      if (!inserted) return false;
+      const dm = await openPersonAgentDm(tx, orgId, person.id, agent.id);
+      const delivered = await deliverNotice(tx, {
+        orgId,
+        agentId: agent.id,
+        channelId: dm.id,
+        threadId: null,
+        hop: 0,
+        stretchId: null,
+        notice: { kind: "channel_work", text: untrustedBlock("Nifty", event.text), from: "Nifty" },
+        wake: true,
+        trigger: "dm",
+        readOutside: true,
+      });
+      const runId = delivered.runs[0]?.id;
+      if (runId) {
+        await tx
+          .update(table)
+          .set({ runId })
           .where(
             and(
-              eq(niftyHandledMentions.orgId, orgId),
-              eq(niftyHandledMentions.niftyMessageId, message.id),
-              inArray(
-                niftyHandledMentions.niftyMemberId,
-                bindings.map((b) => b.niftyMemberId),
-              ),
+              eq(table.orgId, orgId),
+              eq(table.niftyTeamId, teamId),
+              eq(table.niftyMessageId, messageId),
+              eq(table.niftyMemberId, binding.niftyMemberId),
             ),
-          )
-      : [];
-  const decision = decideNiftyEvent({
-    event,
-    payload,
-    bindings,
-    handled: handledRows.some((h) => bindings.some((b) => b.niftyMemberId === h.memberId)),
-  });
-  if (decision.action === "wake") {
-    const inserted = await deps.db
-      .insert(niftyHandledMentions)
-      .values({ orgId, niftyMessageId: decision.messageId, niftyMemberId: decision.memberId })
-      .onConflictDoNothing()
-      .returning({ id: niftyHandledMentions.niftyMessageId });
-    if (!inserted.length) return { action: "drop", reason: "duplicate" };
-    const teamId = str(get(payload, "teamId"));
-    const kind = str(get(payload, "taskId")) ? "task" : str(get(payload, "docId")) ? "doc" : "chat";
-    const targetId = str(get(payload, "taskId")) || str(get(payload, "docId")) || decision.messageId;
-    if (teamId) {
-      await deps.db
+          );
+      }
+      await tx
         .insert(niftyItems)
-        .values({ orgId, agentId: decision.agentId, teamId, kind, targetId, projectId: decision.projectId })
+        .values({ orgId, agentId: agent.id, teamId, kind, targetId, projectId })
         .onConflictDoUpdate({
           target: [niftyItems.orgId, niftyItems.agentId, niftyItems.teamId, niftyItems.kind, niftyItems.targetId],
-          set: { lastEventAt: new Date(), projectId: decision.projectId },
+          set: { lastEventAt: new Date(), projectId },
         });
-    }
+      return true;
+    });
+    if (delivered) fired++;
   }
-  return decision;
-}
-
-/**
- * Brings an accepted mention to the agent it was addressed to: in the DM of the org member whose Nifty seat wrote it,
- * the only conversation a seat has no channel id for. Anything else stays recorded with behind = null.
- * Reuses the channel_work notice (agent-only: no preview, no unread for people): a mention is work waiting.
- */
-export async function wakeNiftyAgent(
-  deps: { db: Database },
-  orgId: string,
-  actorEmail: string | null,
-  decision: { agentId: string; projectId: string | null; summary: string; url?: string | null },
-) {
-  if (!actorEmail) return null;
-  const [person] = await deps.db
-    .select({ id: users.id })
-    .from(users)
-    .innerJoin(organizationMembers, and(eq(organizationMembers.userId, users.id), eq(organizationMembers.orgId, orgId)))
-    .where(eq(sql`lower(${users.email})`, actorEmail.toLowerCase()))
-    .limit(1);
-  if (!person) return null;
-  const dm = await openPersonAgentDm(deps.db, orgId, person.id, decision.agentId);
-  return deps.db.transaction((tx) =>
-    deliverNotice(tx, {
-      orgId,
-      agentId: decision.agentId,
-      channelId: dm.id,
-      threadId: null,
-      hop: 0,
-      stretchId: null,
-      notice: {
-        kind: "channel_work",
-        text: decision.summary,
-        from: "Nifty",
-        refs: { who: actorEmail, ...(decision.projectId ? { project: decision.projectId } : {}), ...(decision.url ? { url: decision.url } : {}) },
-      },
-      wake: true,
-      trigger: "dm",
-      readOutside: true,
-    }),
-  );
+  return fired;
 }

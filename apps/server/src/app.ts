@@ -286,7 +286,7 @@ export function createApp(options: AppOptions) {
     // Integration apps (ADR 0251): Settings › Integrations, and their own public API.
     api.route("/app", integrationAppRoutes(deps));
     registerIntegrationApi(api, deps);
-        api.route("/app", githubAppRoutes(deps));
+    api.route("/app", githubAppRoutes(deps));
     registerOauthRoutes(api, deps, { version, fetchDocument: options.appsFetchDocument });
     registerWebhookReceiver(api, deps);
     registerRoutineHooks(api, deps);

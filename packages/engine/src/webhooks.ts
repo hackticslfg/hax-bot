@@ -9,8 +9,8 @@ import { NotFoundError, ValidationError } from "./errors";
 import { connectionToken } from "./git/branches";
 import { appTokenForRepo, boundInstallations, type GitHubAppConfig, type GitHubHttp } from "./git/github-app";
 import { parseRepo } from "./git/repos";
+import { handleNiftyEvent, verifyNiftySignature } from "./nifty-events";
 import { can, requirePermission } from "./organizations";
-import { handleNiftyEvent, verifyNiftySignature, wakeNiftyAgent } from "./nifty-events";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
 
 const { webhookEndpoints } = schema;
@@ -306,9 +306,9 @@ function jsonOf(rawBody: string, headers: Headers) {
   return new URLSearchParams(rawBody).get("payload") ?? "";
 }
 
-function validSignature(secret: string, body: string, given: string | null, prefix: string) {
+function validSignature(secret: string, body: Uint8Array, given: string | null, prefix: string) {
   if (!given) return false;
-  const expected = `${prefix}${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
+  const expected = `${prefix}${createHmac("sha256", secret).update(body).digest("hex")}`;
   const a = Buffer.from(expected);
   const b = Buffer.from(given.trim());
   return a.length === b.length && timingSafeEqual(a, b);
@@ -378,7 +378,7 @@ export async function handleWebhook(
   provider: WebhookProvider,
   endpointId: string,
   headers: Headers,
-  rawBody: string,
+  rawBody: Uint8Array,
 ): Promise<{ fired: number; event: RoutineEvent | null }> {
   const [endpoint] = await deps.db
     .select()
@@ -409,18 +409,13 @@ export async function handleWebhook(
   if (!ok) throw new ForbiddenSignatureError();
   let payload: Record<string, unknown>;
   try {
-    payload = JSON.parse(jsonOf(rawBody, headers)) as Record<string, unknown>;
+    payload = JSON.parse(jsonOf(new TextDecoder().decode(rawBody), headers));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error();
   } catch {
     throw new ValidationError("The body is not JSON");
   }
-  // Nifty events wake one agent (the seat that was mentioned), not a routine: decided in ./nifty-events.
   if (provider === "nifty") {
-    const decision = await handleNiftyEvent(deps, endpoint.orgId, headers, payload);
-    if (decision.action === "wake") {
-      const who = (payload as { triggeredBy?: { email?: string } } | null)?.triggeredBy?.email ?? null;
-      await wakeNiftyAgent(deps, endpoint.orgId, who, decision);
-    }
-    return { fired: decision.action === "wake" ? 1 : 0, event: null };
+    return { fired: await handleNiftyEvent(deps, endpoint.orgId, headers, payload), event: null };
   }
   const what = webhookEvent(provider, headers, payload);
   if (!what) return { fired: 0, event: null };

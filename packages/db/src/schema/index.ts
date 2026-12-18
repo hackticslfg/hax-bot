@@ -20,6 +20,7 @@ export * from "./live";
 export * from "./machines";
 export * from "./mail";
 export * from "./missions";
+export * from "./nifty";
 export * from "./nifty-bot";
 export * from "./notifications";
 export * from "./operator";

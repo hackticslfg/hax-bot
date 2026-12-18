@@ -262,7 +262,7 @@ export * from "./mission-tools";
 export * from "./mission-worktree";
 export * from "./missions";
 export * from "./missions-engine";
-export * from "./net-guard";
+export * from "./net-guard";
 export * from "./no-ai";
 export * from "./notice-prefs";
 export * from "./notification-producers";
