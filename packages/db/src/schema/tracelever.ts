@@ -1,5 +1,5 @@
 import { pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { organizations } from "./organizations";
+import { organizations } from "./tenancy";
 
 /** One row per TraceLever event: delivery retries, so this is the dedupe (POA-42 §2). */
 export const traceleverEvents = pgTable(
