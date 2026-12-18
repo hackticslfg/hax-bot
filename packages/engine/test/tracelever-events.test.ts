@@ -1,10 +1,6 @@
-import { createHmac } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import {
-  decideTraceLeverEvent,
-  parseTraceLeverEvent,
-  verifyTraceLeverSignature,
-} from "../src/tracelever-events";
+import { createHmac } from "node:crypto";
+import { decideTraceLeverEvent, parseTraceLeverEvent, verifyTraceLeverSignature } from "../src/tracelever-events";
 
 const SECRET = "tl_test_secret";
 const body = JSON.stringify({ event_id: "e1", client_id: "c1", integration: "google_ads", state: "failing" });
@@ -27,16 +23,21 @@ const now = 1_767_000_000;
 
 describe("X-TraceLever-Signature", () => {
   it("accepts a fresh valid signature", () => {
-    expect(verifyTraceLeverSignature(SECRET, body, sign(now), now)).toBe(true);
+    expect(verifyTraceLeverSignature(SECRET, Buffer.from(body), sign(now), now)).toBe(true);
   });
   it("rejects a bad signature", () => {
-    expect(verifyTraceLeverSignature(SECRET, body, "t=" + now + ",v1=deadbeef", now)).toBe(false);
+    expect(verifyTraceLeverSignature(SECRET, Buffer.from(body), `t=${now},v1=deadbeef`, now)).toBe(false);
+  });
+  it("rejects malformed signatures before comparing bytes", () => {
+    for (const header of [`${sign(now)}=junk`, `${sign(now)},t=0`, sign(now).replace("v1=", "v1=g")]) {
+      expect(verifyTraceLeverSignature(SECRET, Buffer.from(body), header, now)).toBe(false);
+    }
   });
   it("rejects a stale timestamp (replay)", () => {
-    expect(verifyTraceLeverSignature(SECRET, body, sign(now - 301), now)).toBe(false);
+    expect(verifyTraceLeverSignature(SECRET, Buffer.from(body), sign(now - 301), now)).toBe(false);
   });
   it("rejects the signature of another body", () => {
-    expect(verifyTraceLeverSignature(SECRET, "{}", sign(now), now)).toBe(false);
+    expect(verifyTraceLeverSignature(SECRET, Buffer.from("{}"), sign(now), now)).toBe(false);
   });
 });
 

@@ -1,101 +1,108 @@
-import { and, type Database, desc, eq, isNull, notInArray, schema } from "@agenteschat/db";
+import type { PubSub, RealtimeEvent } from "@agenteschat/adapters";
+import { and, type Database, desc, eq, isNull, notInArray, schema, sql } from "@agenteschat/db";
+import { publishMessageCreated } from "./events";
 import { commentIssue, createIssue } from "./issues";
-import { DIGEST_TITLE, runTraceLeverEvent, type TraceLeverDecision, type TraceLeverPort } from "./tracelever-events";
+import { insertMessage, messageView } from "./messages";
+import {
+  DIGEST_TITLE,
+  decideTraceLeverEvent,
+  parseTraceLeverEvent,
+  type TraceLeverDecision,
+} from "./tracelever-events";
+import { untrustedBlock } from "./untrusted";
 
-const { agents, channels, issues, messages, traceleverEvents } = schema;
+const { agents, channels, issues, traceleverEvents } = schema;
 
-/** Where a failure is announced at once; a workspace without it still gets the task entry. */
-const OPS_CHANNEL = "tracelever-ops";
-
-/** Which client ids may fire: the ones configured here, never the payload's own word (POA-42 §5). */
-const configuredClients = () =>
-  (process.env.TRACELEVER_CLIENT_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-
-export interface TraceLeverDeps {
-  db: Database;
-}
-
-/**
- * A verified TraceLever event: recorded once, then the rolling digest task and #tracelever-ops (POA-42 §2-§4).
- * Never makes a second task, never closes or reopens it, never comments twice for one event. The order of the
- * writes lives in runTraceLeverEvent; this file is only the workspace behind it.
- */
+/** Commit the receipt, task changes, and pending publications together. A retry can then finish publishing. */
 export async function handleTraceLeverEvent(
-  deps: TraceLeverDeps,
+  deps: { db: Database; pubsub: PubSub },
   orgId: string,
   payload: Record<string, unknown>,
+  configuredClients: readonly string[],
 ): Promise<TraceLeverDecision> {
-  return runTraceLeverEvent(workspace(deps, orgId), payload, configuredClients());
-}
+  const decision = decideTraceLeverEvent({ event: parseTraceLeverEvent(payload), configuredClients });
+  if (decision.action === "drop") return decision;
+  const { eventId, clientId, clientName, integration, state, error, lastOkAt } = decision.event;
+  const receipt = and(eq(traceleverEvents.orgId, orgId), eq(traceleverEvents.eventId, eventId));
 
-/** hax's seat and the ops channel, read once per event. */
-function workspace(deps: TraceLeverDeps, orgId: string): TraceLeverPort {
-  const seat = async () => {
-    const [agent] = await deps.db
+  const result = await deps.db.transaction(async (tx): Promise<TraceLeverDecision> => {
+    // Serialize digest changes across webhook deliveries. The index also protects against concurrent board edits.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`tracelever:${orgId}`}, 0))`);
+    const [previous] = await tx.select({ id: traceleverEvents.id }).from(traceleverEvents).where(receipt);
+    if (previous) return { action: "drop", reason: "duplicate" };
+
+    const [agent] = await tx
       .select({ id: agents.id })
       .from(agents)
       .where(and(eq(agents.orgId, orgId), eq(agents.handle, "hax"), isNull(agents.archivedAt)));
-    if (!agent) return null;
-    const [channel] = await deps.db
+    if (!agent) return { action: "drop", reason: "missing_agent" };
+    const [ops] = await tx
       .select({ id: channels.id })
       .from(channels)
-      .where(and(eq(channels.orgId, orgId), eq(channels.name, OPS_CHANNEL)));
-    return { agentId: agent.id, channelId: channel?.id ?? null };
-  };
-  let who: Promise<Awaited<ReturnType<typeof seat>>> | null = null;
-  const me = () => (who ??= seat());
-
-  const openDigest = async () => {
-    const [open] = await deps.db
+      .where(and(eq(channels.orgId, orgId), eq(channels.name, "tracelever-ops"), isNull(channels.archivedAt)));
+    const [open] = await tx
       .select({ id: issues.id })
       .from(issues)
-      .where(and(eq(issues.orgId, orgId), eq(issues.title, DIGEST_TITLE), notInArray(issues.status, ["done", "canceled"])))
+      .where(
+        and(eq(issues.orgId, orgId), eq(issues.title, DIGEST_TITLE), notInArray(issues.status, ["done", "canceled"])),
+      )
       .orderBy(desc(issues.createdAt))
       .limit(1);
-    return open?.id ?? null;
-  };
-
-  return {
-    async record(event) {
-      const [row] = await deps.db
-        .insert(traceleverEvents)
-        .values({ orgId, eventId: event.eventId, clientId: event.clientId, integration: event.integration, state: event.state })
-        .onConflictDoNothing({ target: [traceleverEvents.orgId, traceleverEvents.eventId] })
-        .returning({ id: traceleverEvents.id });
-      return Boolean(row);
-    },
-    async openDigest() {
-      return (await me()) ? openDigest() : null;
-    },
-    async createDigest() {
-      const hax = await me();
-      if (!hax) return null;
-      const actor = { type: "agent" as const, agentId: hax.agentId, channelId: hax.channelId ?? "" };
-      try {
-        const made = await createIssue(deps, actor, orgId, {
-          title: DIGEST_TITLE,
-          description: "Integrations TraceLever verifies as failing. One entry per client and integration; a person closes it.",
-          assignees: [hax.agentId],
-        });
-        return made.id;
-      } catch (err) {
-        // The unique digest index turned a concurrent failure away: the task it raced with is the one to use.
-        const raced = await openDigest();
-        if (raced) return raced;
-        throw err;
+    const pendingEvents: [string, RealtimeEvent][] = [];
+    const writes = {
+      db: tx as unknown as Database,
+      pubsub: {
+        ...deps.pubsub,
+        publish: async (topic: string, event: RealtimeEvent) => void pendingEvents.push([topic, event]),
+      },
+    };
+    const actor = { type: "agent" as const, agentId: agent.id, channelId: ops?.id ?? "" };
+    if (decision.action === "recovered") {
+      if (open) {
+        const text = `${decision.key}\n${lastOkAt ?? new Date().toISOString()}`;
+        await commentIssue(writes, actor, orgId, open.id, `recovered\n${untrustedBlock("TraceLever", text)}`);
       }
-    },
-    async comment(issueId, body) {
-      const hax = await me();
-      if (!hax) return;
-      await commentIssue(deps, { type: "agent" as const, agentId: hax.agentId, channelId: hax.channelId ?? "" }, orgId, issueId, body);
-    },
-    async announce(body) {
-      const hax = await me();
-      if (!hax?.channelId) return;
-      await deps.db
-        .insert(messages)
-        .values({ orgId, channelId: hax.channelId, authorType: "agent", authorAgentId: hax.agentId, body });
-    },
-  };
+    } else {
+      const issue =
+        open ??
+        (await createIssue(writes, actor, orgId, {
+          title: DIGEST_TITLE,
+          description:
+            "Integrations TraceLever verifies as failing. One entry per client and integration. Close it when resolved.",
+          assignees: [{ type: "agent", id: agent.id }],
+          source: { type: "webhook", provider: "tracelever" },
+        }));
+      const detail = [decision.key, error, `Event ${eventId}`].filter(Boolean).join("\n");
+      await commentIssue(
+        writes,
+        actor,
+        orgId,
+        issue.id,
+        `TraceLever failure:\n${untrustedBlock("TraceLever", detail)}`,
+      );
+      if (ops) {
+        const detail = `${clientName || clientId} — ${integration}`;
+        const message = await insertMessage(tx, {
+          orgId,
+          channelId: ops.id,
+          author: { type: "agent", agentId: agent.id, runId: null, hop: 1, stretchId: null },
+          body: `TraceLever failure added to ${DIGEST_TITLE}:\n${untrustedBlock("TraceLever", detail)}`,
+        });
+        await publishMessageCreated(writes.pubsub, messageView(message));
+      }
+    }
+
+    await tx.insert(traceleverEvents).values({ orgId, eventId, clientId, integration, state, pendingEvents });
+    return decision;
+  });
+
+  if (result.action === "drop" && result.reason !== "duplicate") return result;
+  await deps.db.transaction(async (tx) => {
+    const [row] = await tx.select().from(traceleverEvents).where(receipt).for("update");
+    if (!row?.pendingEvents.length) return;
+    // A failed publish leaves these same event IDs available for the next delivery.
+    for (const [topic, event] of row.pendingEvents) await deps.pubsub.publish(topic, event);
+    await tx.update(traceleverEvents).set({ pendingEvents: [] }).where(eq(traceleverEvents.id, row.id));
+  });
+  return result;
 }

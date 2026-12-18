@@ -154,6 +154,9 @@ export const issues = pgTable(
     index().on(t.parentIssueId),
     index().on(t.afterIssueId),
     uniqueIndex().on(t.conversationChannelId),
+    uniqueIndex("issues_one_tracelever_digest")
+      .on(t.orgId)
+      .where(sql`title = 'TraceLever failing integrations' AND status NOT IN ('done', 'canceled')`),
   ],
 );
 

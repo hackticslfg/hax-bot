@@ -612,6 +612,11 @@ export const envVars = {
     section: "Security",
     example: "100.64.0.0/10,fd7a:115c:a1e0::/48",
   },
+  TRACELEVER_CLIENT_IDS: {
+    schema: commaList((id) => id.length <= 200, "each client ID must be at most 200 characters").optional(),
+    description: "Comma-separated TraceLever client IDs permitted to start or update a failure digest. Unset: none.",
+    section: "Security",
+  },
   WEBHOOK_LIMIT_PER_WORKSPACE: {
     schema: z.coerce.number().int().min(0).default(1200),
     description:

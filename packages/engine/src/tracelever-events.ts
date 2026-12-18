@@ -21,10 +21,18 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 export function parseTraceLeverEvent(payload: Record<string, unknown>): TraceLeverEvent | null {
   const state = str(payload.state);
   if (state !== "failing" && state !== "ok") return null;
-  const eventId = str(payload.event_id).slice(0, 200);
-  const clientId = str(payload.client_id).slice(0, 200);
-  const integration = str(payload.integration).slice(0, 100);
-  if (!eventId || !clientId || !integration) return null;
+  const eventId = str(payload.event_id);
+  const clientId = str(payload.client_id);
+  const integration = str(payload.integration);
+  if (
+    !eventId ||
+    eventId.length > 200 ||
+    !clientId ||
+    clientId.length > 200 ||
+    !integration ||
+    integration.length > 100
+  )
+    return null;
   return {
     eventId,
     clientId,
@@ -39,7 +47,7 @@ export function parseTraceLeverEvent(payload: Record<string, unknown>): TraceLev
 }
 
 export type TraceLeverDecision =
-  | { action: "drop"; reason: "bad_payload" | "unknown_client" | "duplicate" }
+  | { action: "drop"; reason: "bad_payload" | "unknown_client" | "duplicate" | "missing_agent" }
   | { action: "failing"; key: string; event: TraceLeverEvent }
   | { action: "recovered"; key: string; event: TraceLeverEvent };
 
@@ -60,72 +68,16 @@ export function decideTraceLeverEvent(input: {
   if (!event) return { action: "drop", reason: "bad_payload" };
   if (!configuredClients.includes(event.clientId)) return { action: "drop", reason: "unknown_client" };
   const key = `${event.clientId}:${event.integration}`;
-  return event.state === "failing"
-    ? { action: "failing", key, event }
-    : { action: "recovered", key, event };
+  return event.state === "failing" ? { action: "failing", key, event } : { action: "recovered", key, event };
 }
 
-/** The one board task failing integrations are added to; a person closes it (POA-42 §3). */
+/** The one board task failing integrations are added to; a person closes it. */
 export const DIGEST_TITLE = "TraceLever failing integrations";
-
-/**
- * What the handler needs from the workspace: one method per side effect, so the order of the writes is testable
- * without a database. `record` is the idempotency store (the unique `event_id`), the rest are the digest task.
- */
-export interface TraceLeverPort {
-  /** Writes the event once; false when this `event_id` was already there (at-least-once delivery, §2). */
-  record(event: TraceLeverEvent): Promise<boolean>;
-  /** The one open digest task, or null. Never creates one (§3, §4). */
-  openDigest(): Promise<string | null>;
-  /** Makes the digest task on the first failure and returns it, or null when the workspace has no seat (§3). */
-  createDigest(): Promise<string | null>;
-  /** One entry on the digest task: the failing integration, or `recovered <time>`. */
-  comment(issueId: string, body: string): Promise<void>;
-  /** Announces a failure at once in #tracelever-ops (§3). */
-  announce(body: string): Promise<void>;
-}
-
-/**
- * A verified TraceLever event end to end (POA-42 §3-§5), in the order the spec requires: the client allowlist and
- * the payload are checked before any write, the duplicate is the insert itself, and `ok` only ever comments.
- */
-export async function runTraceLeverEvent(
-  port: TraceLeverPort,
-  payload: Record<string, unknown>,
-  configured: readonly string[],
-): Promise<TraceLeverDecision> {
-  const event = parseTraceLeverEvent(payload);
-  const decision = decideTraceLeverEvent({ event, configuredClients: configured });
-  if (decision.action === "drop") return decision;
-  if (!(await port.record(decision.event))) return { action: "drop", reason: "duplicate" };
-
-  if (decision.action === "recovered") {
-    const open = await port.openDigest();
-    if (!open) return decision;
-    await port.comment(open, "recovered " + (decision.event.lastOkAt ?? new Date().toISOString()));
-    return decision;
-  }
-
-  const issueId = (await port.openDigest()) ?? (await port.createDigest());
-  if (!issueId) return decision;
-  const failing = decision.event;
-  await port.comment(
-    issueId,
-    "- `" + failing.clientId + "/" + failing.integration + "` failing" +
-      (failing.error ? ": " + failing.error : "") +
-      " (event " + failing.eventId + ")",
-  );
-  await port.announce(
-    "TraceLever: " + (failing.clientName || failing.clientId) + " — " + failing.integration +
-      " failing. Added to \"" + DIGEST_TITLE + "\".",
-  );
-  return decision;
-}
 
 /** `X-TraceLever-Signature`, the same `t=,v1=` contract as Nifty's, per-environment secret (spec §1). */
 export function verifyTraceLeverSignature(
   secret: string,
-  rawBody: string,
+  rawBody: Uint8Array,
   header: string | null,
   nowS?: number,
 ): boolean {

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { KeyWrapper } from "@agenteschat/adapters";
+import type { KeyWrapper, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { activeConnections, type ConnectorDeps } from "./connectors/connections";
@@ -12,8 +12,8 @@ import { githubPrEventOf, queueGitHubRoutineEvent } from "./git/github-routines"
 import { parseRepo } from "./git/repos";
 import { can, requirePermission } from "./organizations";
 import { fireRoutineEvent, type RoutineEvent } from "./routines";
-import { handleTraceLeverEvent } from "./tracelever-handler";
 import { verifyTraceLeverSignature } from "./tracelever-events";
+import { handleTraceLeverEvent } from "./tracelever-handler";
 
 const { webhookEndpoints } = schema;
 
@@ -23,6 +23,8 @@ export const WEBHOOK_PROVIDERS: readonly WebhookProvider[] = ["github", "sentry"
 export interface WebhookDeps {
   db: Database;
   keyWrappers: KeyWrapper[];
+  pubsub?: PubSub;
+  traceleverClientIds?: readonly string[];
   /** Adding the webhook to a GitHub repository from the app: our GitHub App's token, else the GitHub connection's. */
   github?: { app: GitHubAppConfig | null; http: GitHubHttp; connectors: ConnectorDeps };
 }
@@ -313,9 +315,9 @@ function jsonOf(rawBody: string, headers: Headers) {
   return new URLSearchParams(rawBody).get("payload") ?? "";
 }
 
-function validSignature(secret: string, body: string, given: string | null, prefix: string) {
+function validSignature(secret: string, body: Uint8Array, given: string | null, prefix: string) {
   if (!given) return false;
-  const expected = `${prefix}${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
+  const expected = `${prefix}${createHmac("sha256", secret).update(body).digest("hex")}`;
   const a = Buffer.from(expected);
   const b = Buffer.from(given.trim());
   return a.length === b.length && timingSafeEqual(a, b);
@@ -374,7 +376,7 @@ export async function handleWebhook(
   provider: WebhookProvider,
   endpointId: string,
   headers: Headers,
-  rawBody: string,
+  rawBody: Uint8Array,
 ): Promise<{ fired: number; event: RoutineEvent | null }> {
   const [endpoint] = await deps.db
     .select()
@@ -405,7 +407,8 @@ export async function handleWebhook(
   if (!ok) throw new ForbiddenSignatureError();
   let payload: Record<string, unknown>;
   try {
-    payload = JSON.parse(jsonOf(rawBody, headers)) as Record<string, unknown>;
+    payload = JSON.parse(jsonOf(new TextDecoder().decode(rawBody), headers));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error();
   } catch {
     throw new ValidationError("The body is not JSON");
   }
@@ -413,7 +416,13 @@ export async function handleWebhook(
   const pr = provider === "github" ? githubPrEventOf(headers.get("x-github-event"), payload) : null;
   if (pr) return { fired: (await queueGitHubRoutineEvent(deps.db, endpoint.orgId, pr)) ? 1 : 0, event: pr.event };
   if (provider === "tracelever") {
-    const decision = await handleTraceLeverEvent(deps, endpoint.orgId, payload);
+    if (!deps.pubsub) throw new Error("TraceLever needs pub/sub");
+    const decision = await handleTraceLeverEvent(
+      { db: deps.db, pubsub: deps.pubsub },
+      endpoint.orgId,
+      payload,
+      deps.traceleverClientIds ?? [],
+    );
     return { fired: decision.action === "failing" ? 1 : 0, event: null };
   }
   const what = webhookEvent(provider, headers, payload);

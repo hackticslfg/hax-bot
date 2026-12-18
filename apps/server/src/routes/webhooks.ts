@@ -67,7 +67,12 @@ async function admitHook(limiter: RateLimiter, kind: string, ip: string, target:
  * signature-checked; no session), and the admin endpoint that creates one.
  */
 export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
-  const webhookDeps = { db: deps.db, keyWrappers: [deps.adapters.keyWrapper] };
+  const webhookDeps = {
+    db: deps.db,
+    keyWrappers: [deps.adapters.keyWrapper],
+    pubsub: deps.adapters.pubsub,
+    traceleverClientIds: deps.config.TRACELEVER_CLIENT_IDS ?? [],
+  };
   const workspaceLimit = { limit: deps.config.WEBHOOK_LIMIT_PER_WORKSPACE, windowMs: 60_000 };
   const admitWorkspace = async (orgId: string) =>
     workspaceLimit.limit === 0 ||
@@ -158,7 +163,7 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
   api.post("/webhooks/:provider/:endpointId", async (c) => {
     const provider = c.req.param("provider") as WebhookProvider;
     if (!WEBHOOK_PROVIDERS.includes(provider)) return c.json({ error: "unknown provider" }, 404);
-    const raw = await readWebhookText(c.req.raw, 1_000_000);
+    const raw = await readWebhookBytes(c.req.raw, 1_000_000);
     if (raw === null) return c.json({ error: "too large" }, 413);
     try {
       const result = await handleWebhook(webhookDeps, provider, c.req.param("endpointId"), c.req.raw.headers, raw);
