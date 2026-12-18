@@ -34,6 +34,7 @@ export * from "./surfaces";
 export * from "./team-actions";
 export * from "./telemetry";
 export * from "./tenancy";
+export * from "./tracelever";
 export * from "./vault";
 export * from "./voice";
 export * from "./waitlist";

@@ -214,7 +214,7 @@ export function registerRoutineHooks(api: OpenAPIHono, deps: AppDeps) {
   });
 }
 
-const Provider = z.enum(["github", "sentry"]);
+const Provider = z.enum(["github", "sentry", "tracelever"]);
 
 const Setup = z
   .object({
@@ -317,7 +317,7 @@ export function webhookAdminRoutes(deps: AppDeps) {
       tags: ["Routines"],
       security,
       summary: "Create an incoming webhook (GitHub, Sentry); the secret is shown once",
-      request: { params: OrgParams, body: body(z.object({ provider: z.enum(["github", "sentry"]) })) },
+      request: { params: OrgParams, body: body(z.object({ provider: z.enum(["github", "sentry", "tracelever"]) })) },
       responses: {
         201: json(z.object({ id: z.uuid(), provider: z.string(), url: z.string(), secret: z.string() }), "Created"),
         ...errors,
