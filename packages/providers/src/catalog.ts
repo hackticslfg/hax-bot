@@ -463,6 +463,16 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     maxOutputTokens: 65_536,
     serverSideFallback: false,
   },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `google/gemini-helium` on 2026-12-18.
+  "gemini-helium": {
+    provider: "gemini",
+    label: "Gemini Helium",
+    prices: { input: 1500, output: 7500, cacheRead: 75, cacheWrite: 1500 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 65_536,
+    serverSideFallback: false,
+  },
   // Anthropic-compatible providers, from each one's pricing page (2026-10-24). A cache write costs the
   // input rate. DeepSeek stores its peak rates (off-peak is half), so budgets err high. `deepseek-flash` is
   // served by DeepSeek-V4.1-Flash-1017.
