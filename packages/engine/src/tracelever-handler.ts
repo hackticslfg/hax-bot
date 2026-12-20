@@ -1,5 +1,5 @@
 import type { PubSub, RealtimeEvent } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, isNull, notInArray, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { publishMessageCreated } from "./events";
 import { commentIssue, createIssue } from "./issues";
 import { insertMessage, messageView } from "./messages";
@@ -10,6 +10,7 @@ import {
   type TraceLeverDecision,
 } from "./tracelever-events";
 import { untrustedBlock } from "./untrusted";
+import { SIGNATURE_WINDOW_S } from "./webhook-signature";
 
 const { agents, channels, issues, traceleverEvents } = schema;
 
@@ -22,7 +23,11 @@ export async function handleTraceLeverEvent(
 ): Promise<TraceLeverDecision> {
   const decision = decideTraceLeverEvent({ event: parseTraceLeverEvent(payload), configuredClients });
   if (decision.action === "drop") return decision;
-  const { eventId, clientId, clientName, integration, state, error, lastOkAt } = decision.event;
+  const { eventId, clientId, clientName, integration, state, error, firstSeenAt, lastOkAt } = decision.event;
+  // ponytail: undated events follow receipt order. Use an emitter sequence when one is available.
+  const time = Date.parse((state === "ok" ? lastOkAt : firstSeenAt) ?? "");
+  if (time > Date.now() + SIGNATURE_WINDOW_S * 1000) return { action: "drop", reason: "bad_payload" };
+  const observedAt = Number.isFinite(time) ? new Date(time) : null;
   const receipt = and(eq(traceleverEvents.orgId, orgId), eq(traceleverEvents.eventId, eventId));
 
   const result = await deps.db.transaction(async (tx): Promise<TraceLeverDecision> => {
@@ -30,6 +35,27 @@ export async function handleTraceLeverEvent(
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`tracelever:${orgId}`}, 0))`);
     const [previous] = await tx.select({ id: traceleverEvents.id }).from(traceleverEvents).where(receipt);
     if (previous) return { action: "drop", reason: "duplicate" };
+
+    if (observedAt) {
+      const [latest] = await tx
+        .select({ at: traceleverEvents.observedAt, state: traceleverEvents.state })
+        .from(traceleverEvents)
+        .where(
+          and(
+            eq(traceleverEvents.orgId, orgId),
+            eq(traceleverEvents.clientId, clientId),
+            eq(traceleverEvents.integration, integration),
+            isNotNull(traceleverEvents.observedAt),
+          ),
+        )
+        .orderBy(desc(traceleverEvents.observedAt), desc(traceleverEvents.state))
+        .limit(1);
+      if (
+        latest?.at &&
+        (latest.at > observedAt || (latest.at.getTime() === time && latest.state === "ok" && state === "failing"))
+      )
+        return { action: "drop", reason: "stale" };
+    }
 
     const [agent] = await tx
       .select({ id: agents.id })
@@ -43,10 +69,7 @@ export async function handleTraceLeverEvent(
     const [open] = await tx
       .select({ id: issues.id })
       .from(issues)
-      .where(
-        and(eq(issues.orgId, orgId), eq(issues.title, DIGEST_TITLE), notInArray(issues.status, ["done", "canceled"])),
-      )
-      .orderBy(desc(issues.createdAt))
+      .where(and(eq(issues.orgId, orgId), schema.traceLeverOpenDigest))
       .limit(1);
     const pendingEvents: [string, RealtimeEvent][] = [];
     const writes = {
@@ -70,6 +93,7 @@ export async function handleTraceLeverEvent(
           description:
             "Integrations TraceLever verifies as failing. One entry per client and integration. Close it when resolved.",
           assignees: [{ type: "agent", id: agent.id }],
+          audience: { mode: "everyone" },
           source: { type: "webhook", provider: "tracelever" },
         }));
       const detail = [decision.key, error, `Event ${eventId}`].filter(Boolean).join("\n");
@@ -92,7 +116,9 @@ export async function handleTraceLeverEvent(
       }
     }
 
-    await tx.insert(traceleverEvents).values({ orgId, eventId, clientId, integration, state, pendingEvents });
+    await tx
+      .insert(traceleverEvents)
+      .values({ orgId, eventId, clientId, integration, state, observedAt, pendingEvents });
     return decision;
   });
 

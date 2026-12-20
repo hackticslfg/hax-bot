@@ -377,7 +377,11 @@ export async function handleWebhook(
   endpointId: string,
   headers: Headers,
   rawBody: Uint8Array,
-): Promise<{ fired: number; event: RoutineEvent | null }> {
+): Promise<{
+  fired: number;
+  event: RoutineEvent | null;
+  refusal?: "bad_payload" | "unknown_client" | "missing_agent";
+}> {
   const [endpoint] = await deps.db
     .select()
     .from(webhookEndpoints)
@@ -423,6 +427,9 @@ export async function handleWebhook(
       payload,
       deps.traceleverClientIds ?? [],
     );
+    if (decision.action === "drop" && decision.reason !== "duplicate" && decision.reason !== "stale") {
+      return { fired: 0, event: null, refusal: decision.reason };
+    }
     return { fired: decision.action === "failing" ? 1 : 0, event: null };
   }
   const what = webhookEvent(provider, headers, payload);

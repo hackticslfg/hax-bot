@@ -15,7 +15,8 @@ async function world({ seat = true, ops = true, clients = " other, , client-1 " 
   const server = await createTestServer({ env: { TRACELEVER_CLIENT_IDS: clients } });
   t = server;
   const owner = browser(server);
-  await signUp(owner, "owner@example.com");
+  const signup = await signUp(owner, "owner@example.com");
+  const { user } = (await signup.json()) as { user: { id: string } };
   const { orgId, channelId, agentId } = await seedOrg(owner);
   if (seat) await server.db.update(schema.agents).set({ handle: "hax" }).where(eq(schema.agents.id, agentId));
   if (ops)
@@ -48,6 +49,8 @@ async function world({ seat = true, ops = true, clients = " other, , client-1 " 
     });
   return {
     ...server,
+    owner,
+    ownerId: user.id,
     orgId,
     channelId,
     agentId,
@@ -99,9 +102,11 @@ test("replays unpublished failure and recovery events without rewriting their me
   const w = await world();
   const publish = w.adapters.pubsub.publish;
   const sent = new Set<unknown>();
+  const attempts: RealtimeEvent[] = [];
   let messagesUntilFailure = 2;
   w.adapters.pubsub.publish = async (topic, e) => {
     if (e.type === "message.created") {
+      attempts.push(e);
       if (--messagesUntilFailure === 0) {
         throw new Error("synthetic pub/sub failure");
       }
@@ -115,6 +120,7 @@ test("replays unpublished failure and recovery events without rewriting their me
   expect(sent.size).toBe(1);
   expect((await w.send()).status).toBe(202);
   expect(sent.size).toBe(2);
+  expect(attempts.slice(2, 4)).toEqual(attempts.slice(0, 2));
   expect(await w.digests()).toHaveLength(1);
 
   const recovery = { event_id: "recovery", state: "ok", last_ok_at: "2026-12-18T00:00:00Z" };
@@ -124,6 +130,7 @@ test("replays unpublished failure and recovery events without rewriting their me
   expect((await w.send(recovery)).status).toBe(202);
   expect((await w.send(recovery)).status).toBe(202);
   expect(sent.size).toBe(3);
+  expect(attempts[5]).toEqual(attempts[4]);
   expect(await w.digests()).toHaveLength(1);
   const rows = await w.db.select().from(schema.messages);
   expect(rows.filter((r) => r.body.startsWith("TraceLever failure"))).toHaveLength(2);
@@ -134,8 +141,11 @@ test("replays unpublished failure and recovery events without rewriting their me
 test("checks the configured allowlist and the hax seat before recording a receipt", async () => {
   const w = await world({ seat: false });
   expect(w.config.TRACELEVER_CLIENT_IDS).toEqual(["other", "client-1"]);
-  expect(await (await w.send({ client_id: "unlisted" })).json()).toMatchObject({ fired: 0 });
-  expect(await (await w.send()).json()).toMatchObject({ fired: 0 });
+  expect((await w.send({ client_id: "unlisted" })).status).toBe(403);
+  expect((await w.send({ event_id: "" })).status).toBe(400);
+  const missing = await w.send();
+  expect(missing.status).toBe(503);
+  expect(missing.headers.get("retry-after")).not.toBeNull();
   expect(await w.receipts()).toHaveLength(0);
   await w.db.update(schema.agents).set({ handle: "hax" }).where(eq(schema.agents.id, w.agentId));
   expect(await (await w.send()).json()).toMatchObject({ fired: 1 });
@@ -166,6 +176,7 @@ test("concurrent failures share one assigned digest, and recovery alone never op
       title: DIGEST,
       createdByType: "agent",
       createdById: w.agentId,
+      source: { type: "webhook", provider: "tracelever" },
     })
     .execute()
     .catch((error: unknown) => error);
@@ -182,4 +193,58 @@ test("checks raw signed bytes before decoding the payload", async () => {
   const recoded = new TextEncoder().encode(new TextDecoder().decode(bytes));
   expect((await w.sendBytes(bytes, w.sign(recoded))).status).toBe(401);
   expect((await w.sendBytes(bytes)).status).toBe(202);
+});
+
+test("uses its own workspace digest when a person has a private task with the same title", async () => {
+  const w = await world({ ops: false });
+  const issue = await w.owner(`/api/app/organizations/${w.orgId}/issues`, {
+    json: { title: DIGEST, audience: { mode: "people", userIds: [w.ownerId] } },
+  });
+  expect(issue.status).toBe(201);
+  const { id } = (await issue.json()) as { id: string };
+  expect(await (await w.send()).json()).toMatchObject({ fired: 1 });
+  const tasks = await w.digests();
+  expect(tasks).toHaveLength(2);
+  expect(tasks.find((task) => task.id === id)).toMatchObject({
+    restricted: true,
+    conversationChannelId: null,
+  });
+  expect(tasks.find((task) => task.source.provider === "tracelever")).toMatchObject({
+    restricted: false,
+    channelId: null,
+  });
+});
+
+test("ignores stale transitions for one integration while allowing a new failure and other integrations", async () => {
+  const w = await world({ ops: false });
+  const prior = "2026-12-18T01:00:00Z";
+  const recovered = "2026-12-18T02:00:00Z";
+  const next = "2026-12-18T03:00:00Z";
+  expect((await w.send({ event_id: "ok", state: "ok", last_ok_at: recovered })).status).toBe(202);
+  expect(await (await w.send({ event_id: "old", first_seen_at: prior })).json()).toMatchObject({ fired: 0 });
+  expect(await w.digests()).toHaveLength(0);
+
+  expect(await (await w.send({ event_id: "other", integration: "other", first_seen_at: prior })).json()).toMatchObject({
+    fired: 1,
+  });
+  expect(await (await w.send({ event_id: "new", first_seen_at: next })).json()).toMatchObject({ fired: 1 });
+  expect((await w.send({ event_id: "late-ok", state: "ok", last_ok_at: recovered })).status).toBe(202);
+  expect((await w.receipts()).map((row) => row.eventId).sort()).toEqual(["new", "ok", "other"]);
+  expect((await w.db.select().from(schema.messages)).filter((row) => row.body.startsWith("recovered\n"))).toHaveLength(
+    0,
+  );
+});
+
+test("opens a new digest for a distinct failure at the same time and refuses future timestamps", async () => {
+  const w = await world({ ops: false });
+  const observed = "2026-12-18T01:00:00Z";
+  const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  expect((await w.send({ event_id: "future", first_seen_at: future })).status).toBe(400);
+  expect(await w.receipts()).toHaveLength(0);
+  expect(await (await w.send({ event_id: "first", first_seen_at: observed })).json()).toMatchObject({ fired: 1 });
+  const [first] = await w.digests();
+  if (!first) throw new Error("missing first digest");
+  await w.db.update(schema.issues).set({ status: "done" }).where(eq(schema.issues.id, first.id));
+  expect(await (await w.send({ event_id: "second", first_seen_at: observed })).json()).toMatchObject({ fired: 1 });
+  expect((await w.digests()).map((digest) => digest.status).sort()).toEqual(["done", "todo"]);
 });

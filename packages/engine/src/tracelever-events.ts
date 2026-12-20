@@ -47,7 +47,7 @@ export function parseTraceLeverEvent(payload: Record<string, unknown>): TraceLev
 }
 
 export type TraceLeverDecision =
-  | { action: "drop"; reason: "bad_payload" | "unknown_client" | "duplicate" | "missing_agent" }
+  | { action: "drop"; reason: "bad_payload" | "unknown_client" | "duplicate" | "stale" | "missing_agent" }
   | { action: "failing"; key: string; event: TraceLeverEvent }
   | { action: "recovered"; key: string; event: TraceLeverEvent };
 

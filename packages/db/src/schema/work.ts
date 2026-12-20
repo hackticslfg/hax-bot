@@ -78,6 +78,10 @@ export const issueProjects = pgTable(
   (t) => [uniqueIndex("issue_projects_org_name").on(t.orgId, sql`lower(${t.name})`)],
 );
 
+export const traceLeverOpenDigest = sql`title = 'TraceLever failing integrations'
+  AND source @> '{"type":"webhook","provider":"tracelever"}'::jsonb
+  AND channel_id IS NULL AND NOT restricted AND status NOT IN ('done', 'canceled')`;
+
 /**
  * Native issues. Visible to the whole org, or like the conversation they came from (`channel_id`: a DM or a private
  * channel, set by "Transformar em issue" and by an agent's `create_issue` there). Acceptance criteria are a checklist;
@@ -154,9 +158,7 @@ export const issues = pgTable(
     index().on(t.parentIssueId),
     index().on(t.afterIssueId),
     uniqueIndex().on(t.conversationChannelId),
-    uniqueIndex("issues_one_tracelever_digest")
-      .on(t.orgId)
-      .where(sql`title = 'TraceLever failing integrations' AND status NOT IN ('done', 'canceled')`),
+    uniqueIndex("issues_one_tracelever_workspace_digest").on(t.orgId).where(traceLeverOpenDigest),
   ],
 );
 

@@ -121,3 +121,50 @@ test("the open jobs' key index: one built by hand is kept, one a cut-short build
     await close();
   }
 });
+
+test("TraceLever 0455 renames existing duplicate digests and retains all rows", async () => {
+  const before = migrations.findIndex((migration) =>
+    migration.sql.some((statement) => statement.includes('CREATE TABLE "tracelever_events"')),
+  );
+  expect(before).toBeGreaterThan(0);
+  const pg = new PGlite({ extensions: { vector } });
+  const db = drizzle(pg);
+  const orgId = crypto.randomUUID();
+  const title = "TraceLever failing integrations";
+  try {
+    await migrateInSteps(db, migrationsFolder, before);
+    await pg.query("insert into organizations (id, name) values ($1, 'TraceLever migration fixture')", [orgId]);
+    const { rows: existing } = await pg.query<{ id: string; number: number }>(
+      `insert into issues (id, org_id, number, title, status, created_by_type, created_by_id)
+         select gen_random_uuid(), $1, n, $2, stage::issue_status, 'person', 'fixture'
+         from (values (1, 'todo'), (2, 'in_progress'), (3, 'done')) as seed(n, stage)
+         returning id, number`,
+      [orgId, title],
+    );
+    await migrateInSteps(db, migrationsFolder, before + 1);
+    const after = () =>
+      pg.query("select id, number, title, status from issues where org_id = $1 order by number", [orgId]);
+    const expected = [
+      { ...existing[0], title, status: "todo" },
+      { ...existing[1], title: `${title} (duplicate 2)`, status: "in_progress" },
+      { ...existing[2], title, status: "done" },
+    ];
+    expect((await after()).rows).toEqual(expected);
+    await pg.query(
+      `update issues set source = '{"type":"webhook","provider":"tracelever"}'::jsonb
+      where org_id = $1 and number = 1`,
+      [orgId],
+    );
+    await migrateInSteps(db, migrationsFolder);
+    expect((await after()).rows).toEqual(expected);
+    const managed = await pg.query(
+      `select number, source from issues
+      where org_id = $1 and title = $2 and channel_id is null and not restricted
+        and status not in ('done', 'canceled')`,
+      [orgId, title],
+    );
+    expect(managed.rows).toEqual([{ number: 1, source: { type: "webhook", provider: "tracelever" } }]);
+  } finally {
+    await pg.close();
+  }
+}, 180_000);

@@ -167,6 +167,15 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
     if (raw === null) return c.json({ error: "too large" }, 413);
     try {
       const result = await handleWebhook(webhookDeps, provider, c.req.param("endpointId"), c.req.raw.headers, raw);
+      if (result.refusal) {
+        deps.log?.warn("TraceLever webhook refused", { reason: result.refusal });
+        if (result.refusal === "missing_agent") {
+          c.header("retry-after", "60");
+          return c.json({ error: "TraceLever agent unavailable" }, 503);
+        }
+        if (result.refusal === "unknown_client") return c.json({ error: "TraceLever client not enabled" }, 403);
+        return c.json({ error: "invalid TraceLever event" }, 400);
+      }
       if (result.fired > 0) deps.wakeWorkers?.();
       return c.json({ ok: true, event: result.event, fired: result.fired }, 202);
     } catch (error) {
@@ -321,8 +330,8 @@ export function webhookAdminRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/webhooks",
       tags: ["Routines"],
       security,
-      summary: "Create an incoming webhook (GitHub, Sentry); the secret is shown once",
-      request: { params: OrgParams, body: body(z.object({ provider: z.enum(["github", "sentry", "tracelever"]) })) },
+      summary: "Create an incoming webhook and show the secret once",
+      request: { params: OrgParams, body: body(z.object({ provider: Provider })) },
       responses: {
         201: json(z.object({ id: z.uuid(), provider: z.string(), url: z.string(), secret: z.string() }), "Created"),
         ...errors,
