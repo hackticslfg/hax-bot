@@ -33,7 +33,7 @@ export const agentNiftyBindings = pgTable(
   ],
 );
 
-/** One Nifty task/doc/chat thread an agent keeps: repeat mentions resume the same haxbot `threadId`. */
+/** The Nifty items an agent received, with the latest delivery time. */
 export const niftyItems = pgTable(
   "nifty_items",
   {
@@ -44,6 +44,7 @@ export const niftyItems = pgTable(
     agentId: uuid()
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
+    // ponytail: notices use the member's DM. Populate this when Nifty items have dedicated threads.
     threadId: uuid(),
     teamId: text().notNull(),
     kind: text().notNull(),
